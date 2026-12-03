@@ -706,7 +706,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.4.98'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.4.99'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -6797,7 +6797,7 @@ async function adminApproveDriver(id){
   try { await api('/api/approve-driver', { token: store.token, driver_id: id }); toast('Chofer aprobado. Ya puede ir en línea.'); renderAdminDriverRequests(); }
   catch(e){ toast(e.message); }
 }
-/* --- Solicitudes de negocio: el negocio nuevo pide entrar; el admin lo activa --- */
+/* --- Solicitudes de negocio: el negocio nuevo pide entrar; el admin lo activa (v1.4.99: solo la cola de solicitudes; los negocios ya aprobados se gestionan en Tiendas) --- */
 async function renderAdminBusinessRequests(){
   const page = $('#admin-page');
   page.innerHTML = adminBack('Solicitudes de negocio') + '<div id="admin-body"><p class="muted mt">Cargando…</p></div>';
@@ -6805,10 +6805,6 @@ async function renderAdminBusinessRequests(){
   try {
     const j = await api('/api/admin-business-requests?token=' + encodeURIComponent(store.token));
     const list = j.businesses || [];
-    const act = await api('/api/businesses?token=' + encodeURIComponent(store.token));
-    const active = act.businesses || [];
-    const allBiz = await api('/api/admin-businesses?token=' + encodeURIComponent(store.token));
-    const suspended = (allBiz.businesses||[]).filter(b=>b.status==='suspendido');
     body.innerHTML = (list.length
       ? '<p class="muted mt">'+list.length+' negocio(s) esperando activación. Solo al activarlos aparecen en Negocios.</p>'
         + list.map(b=>'<div class="card white"><div class="flex">'
@@ -6817,44 +6813,29 @@ async function renderAdminBusinessRequests(){
           + '<span class="chip amber">Pendiente</span></div>'
           + '<div class="btnrow"><button class="btn small" onclick="adminApproveBusiness('+b.id+')">Activar</button>'
           + '<button class="btn danger small" onclick="adminRejectBusiness('+b.id+')">Rechazar</button></div></div>').join('')
-      : '<p class="muted center mt">No hay solicitudes de negocio pendientes.</p>')
-      + '<h3 class="mt2">Negocios activos ('+active.length+')</h3>'
-      + (active.length ? active.map(b=>'<div class="card white"><div class="flex"><div class="flex1"><b>'+esc(b.name)+'</b>'
-        + (b.is_premium ? ' <span class="chip amber">★ Premium · Verificado</span>' : '')
-        + '<div class="muted">'+bizTypeLabel(b.type)+' · '+(b.is_premium ? 'Premium · vence el '+new Date(b.premium_until).toLocaleDateString('es-MX') : 'Gratis')+'</div></div></div>'
-        + '<div class="btnrow"><button class="btn ghost small" onclick="openBusinessManage('+b.id+', true)">Abrir su panel</button>'
-        + '<button class="btn amber small" onclick="adminActivateBizPremium('+b.id+')">'+(b.is_premium?'Renovar Premium · $100/mes':'Activar Premium · $100/mes')+'</button></div>'
-        + '<div class="btnrow"><button class="btn ghost small" onclick="adminSuspendBusiness('+b.id+')">Suspender</button>'
-        + '<button class="btn danger small" onclick="adminDeleteBusiness('+b.id+', \''+esc(b.name).replace(/'/g,"")+'\')">Eliminar</button></div></div>').join('')
-        : '<p class="muted center mt">Todavía no hay negocios aceptados en la app.</p>')
-      + (suspended.length ? '<h3 class="mt2">Negocios suspendidos ('+suspended.length+')</h3><p class="muted mt">No se ven en Negocios, pero conservan todos sus datos y se pueden reactivar.</p>'
-        + suspended.map(b=>'<div class="card white"><div class="flex"><div class="flex1"><b>'+esc(b.name)+'</b>'
-        + (b.is_premium ? ' <span class="chip amber">★ Premium · Verificado</span>' : '')
-        + '<div class="muted">'+bizTypeLabel(b.type)+'</div></div><span class="chip red">Suspendido</span></div>'
-        + '<div class="btnrow"><button class="btn small" onclick="adminSuspendBusiness('+b.id+')">Reactivar</button>'
-        + '<button class="btn danger small" onclick="adminDeleteBusiness('+b.id+', \''+esc(b.name).replace(/'/g,"")+'\')">Eliminar</button></div></div>').join('') : '');
+      : '<p class="muted center mt">No hay solicitudes de negocio pendientes.</p>');
   } catch(e){ body.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
 async function adminApproveBusiness(id){
-  try { await api('/api/approve-business', { token: store.token, business_id: id }); toast('Negocio activado. Ya aparece en Negocios.'); renderAdminBusinessRequests(); }
+  try { await api('/api/approve-business', { token: store.token, business_id: id }); toast('Negocio activado. Ya aparece en Negocios.'); renderAdmin(); }
   catch(e){ toast(e.message); }
 }
 async function adminRejectBusiness(id){
   if(!confirm('¿Rechazar esta solicitud de negocio?')) return;
-  try { await api('/api/reject-business', { token: store.token, business_id: id }); toast('Solicitud rechazada.'); renderAdminBusinessRequests(); }
+  try { await api('/api/reject-business', { token: store.token, business_id: id }); toast('Solicitud rechazada.'); renderAdmin(); }
   catch(e){ toast(e.message); }
 }
 async function adminActivateBizPremium(id){
-  try { const j = await api('/api/subscribe-business', { token: store.token, business_id: id }); const until = j.business && j.business.premium_until ? new Date(j.business.premium_until) : null; toast('Paquete Premium activado por 30 días' + (until ? ' · vence el '+until.toLocaleDateString('es-MX') : '') + '.'); renderAdminBusinessRequests(); }
+  try { const j = await api('/api/subscribe-business', { token: store.token, business_id: id }); const until = j.business && j.business.premium_until ? new Date(j.business.premium_until) : null; toast('Paquete Premium activado por 30 días' + (until ? ' · vence el '+until.toLocaleDateString('es-MX') : '') + '.'); renderAdmin(); }
   catch(e){ toast(e.message); }
 }
 async function adminSuspendBusiness(id){
-  try { const j = await api('/api/admin/suspend-business', { token: store.token, business_id: id }); toast(j.business && j.business.status==='suspendido' ? 'Negocio suspendido: ya no se ve en Negocios.' : 'Negocio reactivado: ya se ve en Negocios.'); renderAdminBusinessRequests(); }
+  try { const j = await api('/api/admin/suspend-business', { token: store.token, business_id: id }); toast(j.business && j.business.status==='suspendido' ? 'Negocio suspendido: ya no se ve en Negocios.' : 'Negocio reactivado: ya se ve en Negocios.'); renderAdmin(); }
   catch(e){ toast(e.message); }
 }
 async function adminDeleteBusiness(id, name){
   if(!confirm('¿Eliminar "'+name+'"? Se borran el negocio, sus productos, sus servicios, sus pedidos y sus citas. Esta acción no se puede deshacer.')) return;
-  try { await api('/api/admin/delete-business', { token: store.token, business_id: id }); toast('Negocio eliminado.'); renderAdminBusinessRequests(); }
+  try { await api('/api/admin/delete-business', { token: store.token, business_id: id }); toast('Negocio eliminado.'); renderAdmin(); }
   catch(e){ toast(e.message); }
 }
 /* --- Administrar choferes --- */
@@ -7249,19 +7230,54 @@ async function deleteAd(id){
   try { await api('/api/delete-ad', { token: store.token, ad_id: id }); toast('Anuncio borrado.'); renderAdminAds(); }
   catch(e){ toast(e.message); }
 }
-/* --- Tiendas (catálogo viejo; Negocios vive en su propia sección) --- */
+/* --- Tiendas: negocios ya aprobados (activos y suspendidos), con catálogo, plan, suspender/reactivar y eliminar (v1.4.99; antes leía la tabla vieja de tiendas, siempre vacía) --- */
 async function renderAdminStores(){
   const page = $('#admin-page');
   page.innerHTML = adminBack('Tiendas') + '<div id="admin-body"><p class="muted mt">Cargando…</p></div>';
   const body = $('#admin-body'); if(!body) return;
   try {
-    const j = await api('/api/admin-stores?token=' + encodeURIComponent(store.token));
-    const list = j.stores || [];
-    body.innerHTML = '<div class="card"><b>Tiendas</b><p class="muted mt">El catálogo de tiendas con sus productos. Los negocios nuevos se administran desde Negocios (solicitudes y activación).</p></div>'
-      + (list.length ? list.map(s=>'<div class="card white"><b>'+esc(s.name)+'</b>'
-        + (s.description?'<p class="muted mt">'+esc(s.description)+'</p>':'')
-        + ((s.products||[]).length ? '<div class="mt">'+s.products.map(pr=>'<div class="kv"><span>'+esc(pr.name)+'</span><b>'+fmt$(pr.price||0)+'</b></div>').join('')+'</div>' : '<p class="muted mt">Sin productos.</p>')
-        + '</div>').join('') : '<p class="muted center mt">No hay tiendas registradas todavía.</p>');
+    const j = await api('/api/admin-businesses?token=' + encodeURIComponent(store.token));
+    const list = (j.businesses||[]).filter(b=>b.status==='activo'||b.status==='suspendido');
+    body.innerHTML = '<div class="card"><b>Tiendas</b><p class="muted mt">Los negocios ya aprobados en SanFerGo. Pica uno para ver su catálogo de productos y servicios; desde aquí los suspendes, los reactivas, les pones su plan o los eliminas.</p></div>'
+      + (list.length ? list.map(b=>'<div class="card white"><div class="flex">'
+        + (b.photo?'<img class="avatar" src="'+b.photo+'">':'<div class="avatar"></div>')
+        + '<div class="flex1"><b>'+esc(b.name)+'</b>'
+        + (b.is_premium ? ' <span class="chip amber">★ Premium · Verificado</span>' : '')
+        + '<div class="muted">'+bizTypeLabel(b.type)+' · '+(b.is_premium ? 'Premium · vence el '+new Date(b.premium_until).toLocaleDateString('es-MX') : 'Gratis')+'</div></div>'
+        + (b.status==='suspendido' ? '<span class="chip red">Suspendido</span>' : '')
+        + '</div>'
+        + '<div class="btnrow"><button class="btn small" onclick="adminViewBizCatalog('+b.id+')">Ver catálogo</button>'
+        + '<button class="btn amber small" onclick="adminActivateBizPremium('+b.id+')">'+(b.is_premium?'Renovar Premium · $100/mes':'Activar Premium · $100/mes')+'</button></div>'
+        + '<div class="btnrow"><button class="btn ghost small" onclick="adminSuspendBusiness('+b.id+')">'+(b.status==='suspendido'?'Reactivar':'Suspender')+'</button>'
+        + '<button class="btn danger small" onclick="adminDeleteBusiness('+b.id+', \''+esc(b.name).replace(/'/g,"")+'\')">Eliminar</button></div></div>').join('')
+        : '<p class="muted center mt">Todavía no hay negocios aceptados en la app.</p>');
+  } catch(e){ body.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
+}
+/* --- Catálogo de un negocio (solo lectura, desde Tiendas) (v1.4.99) --- */
+async function adminViewBizCatalog(id){
+  const page = $('#admin-page');
+  page.innerHTML = '<button class="backpill" onclick="renderAdminStores()">‹ Regresar</button><div id="admin-body"><p class="muted mt">Cargando…</p></div>';
+  const body = $('#admin-body'); if(!body) return;
+  try {
+    const j = await api('/api/admin-businesses?token=' + encodeURIComponent(store.token));
+    const b = (j.businesses||[]).find(x=>x.id===id);
+    if(!b){ body.innerHTML = '<p class="muted center mt">No se encontró el negocio.</p>'; return; }
+    const prods = b.products||[];
+    const servs = b.services||[];
+    body.innerHTML = '<h1>'+esc(b.name)+'</h1>'
+      + '<p class="muted mt">'+bizTypeLabel(b.type)+' · '+(b.is_premium ? '★ Premium · vence el '+new Date(b.premium_until).toLocaleDateString('es-MX') : 'Gratis')+(b.status==='suspendido' ? ' · Suspendido' : '')+'</p>'
+      + '<h3 class="mt2">Productos ('+prods.length+')</h3>'
+      + (prods.length ? prods.map(pr=>'<div class="card white"><div class="flex">'
+        + (pr.image?'<img class="avatar" src="'+pr.image+'">':'<div class="avatar"></div>')
+        + '<div class="flex1"><b>'+esc(pr.name)+'</b>'+(pr.description?'<div class="muted">'+esc(pr.description)+'</div>':'')+'</div>'
+        + '<b>'+fmt$(pr.price||0)+'</b></div>'
+        + (pr.available===0 ? '<p class="mt" style="color:#dc2626">No disponible</p>' : '')
+        + '</div>').join('') : '<p class="muted center mt">Sin productos todavía.</p>')
+      + '<h3 class="mt2">Servicios ('+servs.length+')</h3>'
+      + (servs.length ? servs.map(sv=>'<div class="card white"><div class="flex"><div class="flex1"><b>'+esc(sv.name)+'</b>'
+        + '<div class="muted">'+(sv.duration_minutes?sv.duration_minutes+' min · ':'')+fmt$(sv.price||0)+'</div></div>'
+        + (sv.available===0 ? '<span class="chip red">No disponible</span>' : '')
+        + '</div></div>').join('') : '<p class="muted center mt">Sin servicios todavía.</p>');
   } catch(e){ body.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
 
