@@ -1,9 +1,16 @@
-# SanFerGo — versión pública (v1.4.98)
+# SanFerGo — versión pública (v1.4.99)
 
 App real de SanFerGo para San Fernando, Chiapas: viajes en mototaxi y
 mandados en moto/mototaxi, con precio puesto por el pasajero y regateo en
 los dos sentidos. Un solo enlace público, datos compartidos en el servidor
 (las solicitudes de los pasajeros les llegan a los choferes de verdad).
+
+## v1.4.99 (2026-12-03) — Tiendas del admin muestra los negocios ya aprobados; Solicitudes solo la cola para aprobar (el usuario lo pidió en vivo)
+
+- Tiendas leía la tabla vieja de `stores`, que nunca se usó, por eso siempre decía "No hay tiendas registradas todavía". Ahora lista los negocios ya aprobados de Negocios (activos y suspendidos, desde `/api/admin-businesses`, que ya trae productos y servicios): cada tarjeta tiene foto, tipo y plan (Gratis o ★ Premium con vencimiento), chip rojo de Suspendido, y botones Ver catálogo, Activar/Renovar Premium · $100/mes, Suspender/Reactivar y Eliminar. Al picar Ver catálogo se abre la vista de solo lectura con sus productos (foto, nombre, precio, "No disponible" en rojo) y servicios (nombre, duración, precio), sin botones de editar ni borrar.
+- Solicitudes de negocio ya no muestra la lista de negocios activos ni la de suspendidos: solo la cola de solicitudes pendientes con Activar/Rechazar, para irlas aprobando.
+- Las acciones del admin (aprobar, rechazar, Premium, suspender/reactivar, eliminar) ahora re-renderizan la pantalla del admin en curso (`renderAdmin()`), en vez de volver siempre a Solicitudes. Sin cambios al servidor (no hay endpoints nuevos), a la tarifa, a los mapas ni a lo demás.
+- Pruebas: suite completa contra BD limpia: **1524 OK, 0 FAIL** (1517 de antes + 7 nuevas de la 1.4.99: 7 estáticas — Tiendas ya no lee /api/admin-stores, lista desde /api/admin-businesses con filtro activo/suspendido, tarjetas con Ver catálogo + plan + Suspender/Reactivar + Eliminar, catálogo de solo lectura sin botones de acción, Solicitudes solo la cola pendiente, acciones re-renderizan la pantalla en curso; checks actualizados: 8 de versión a 1.4.99 y 3 viejos re-apuntados al nuevo diseño — 2 de la v1.4.58 a Tiendas y 1 de la v1.4.64 al conteo de token).
 
 ## v1.4.98 (2026-11-27) — El mapa de Quiero fase 2 se ve como el taxímetro, cerquita (corrige la 1.4.97, el usuario lo pidió en vivo)
 

@@ -377,7 +377,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.4.98 en /api/health', h.ok && h.version === '1.4.98', JSON.stringify(h));
+  check('versión 1.4.99 en /api/health', h.ok && h.version === '1.4.99', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -478,7 +478,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.4.87', h134.ok && h134.version === '1.4.98', JSON.stringify(h134));
+  check('versión 1.4.87', h134.ok && h134.version === '1.4.99', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -640,7 +640,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.4.98)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.4.98';") && h.version === '1.4.98', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.4.99)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.4.99';") && h.version === '1.4.99', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -1434,7 +1434,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.4.98 en /api/health (sección)', h27.ok && h27.version === '1.4.98', JSON.stringify(h27));
+  check('versión 1.4.99 en /api/health (sección)', h27.ok && h27.version === '1.4.99', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 5 pasos (v1.4.54: nombre+categoría en su propio paso con botones), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && html.includes('onclick="nbNext(3)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('onclick="showBizStep(3)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function setBizType('));
@@ -1479,7 +1479,7 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.4.98 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.4.98', JSON.stringify(h28));
+  check('versión 1.4.99 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.4.99', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
   check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('id="biz-options-row"') && rbmBody.indexOf('id="biz-options-row"') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
@@ -1493,7 +1493,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.4.98 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.4.98', JSON.stringify(h29));
+  check('versión 1.4.99 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.4.99', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -1502,7 +1502,7 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.4.98 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.4.98', JSON.stringify(h30));
+  check('versión 1.4.99 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.4.99', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
@@ -3003,8 +3003,8 @@ async function api(path, body) {
   for (let i = 0; i < 6; i++) { const t = await tripFor(drv58.driver.id, 25); if (!t.ok) sub58Trips = false; }
   check('v1.4.58: en vivo, el chofer suscrito confirma 6 servicios seguidos: el límite gratis de 5 NO le aplica', sub58Trips);
   // (3) Premium de negocios desde el panel (estático + en vivo).
-  const bizReqSec = html.slice(html.indexOf('async function renderAdminBusinessRequests'), html.indexOf('async function adminApproveBusiness'));
-  check('v1.4.58: la lista de negocios activos del panel tiene Activar/Renovar Premium · $100/mes con fecha de vencimiento', bizReqSec.includes('adminActivateBizPremium') && bizReqSec.includes('Activar Premium · $100/mes') && bizReqSec.includes('Renovar Premium · $100/mes') && bizReqSec.includes("Premium · vence el '+new Date(b.premium_until)") && html.includes("'/api/subscribe-business'"));
+  const tiendasSec = html.slice(html.indexOf('async function renderAdminStores'), html.indexOf('async function adminViewBizCatalog'));
+  check('v1.4.58: la lista de negocios activos del panel tiene Activar/Renovar Premium · $100/mes con fecha de vencimiento (v1.4.99: la lista vive en Tiendas)', tiendasSec.includes('adminActivateBizPremium') && tiendasSec.includes('Activar Premium · $100/mes') && tiendasSec.includes('Renovar Premium · $100/mes') && tiendasSec.includes("Premium · vence el '+new Date(b.premium_until)") && html.includes("'/api/subscribe-business'"));
   const acc58b = await api('/api/register-account', { name: 'Biz 58P', username: 'biz58p_' + RUN, phone: '961581' + RUN.slice(0, 4), password: 'secreta123' });
   const biz58p = await api('/api/request-business', { token: acc58b.token, name: 'Tienda 58P ' + RUN, type: 'entrega', whatsapp: '9610000058', category: 'Comida', colony: 'Centro', schedule: 'Lunes a sábado, 9 AM a 7 PM', delivery_fee: 20, description: 'Premium 58' });
   await api('/api/approve-business', { token: admLogin.token, business_id: biz58p.business.id });
@@ -3057,7 +3057,7 @@ async function api(path, body) {
   const delSec = srv.slice(srv.indexOf("'/api/admin/delete-business'"), srv.indexOf('// Ficha del negocio'));
   check('v1.4.58: /api/admin/suspend-business existe, solo admin, y alterna activo <-> suspendido', suspSec.includes("a.role !== 'admin'") && suspSec.includes("'suspendido'") && suspSec.includes("'activo'") && suspSec.includes('Solo el administrador'));
   check('v1.4.58: /api/admin/delete-business existe, solo admin, y borra negocio + productos/servicios/pedidos/citas, dejando sus anuncios como libres', delSec.includes("a.role !== 'admin'") && delSec.includes('DELETE FROM business_products') && delSec.includes('DELETE FROM business_services') && delSec.includes('DELETE FROM business_appointments') && delSec.includes('DELETE FROM business_orders') && delSec.includes('UPDATE ads SET business_id=NULL') && delSec.includes('DELETE FROM businesses'));
-  check('v1.4.58: el panel tiene Suspender / Eliminar por negocio, sección de suspendidos con Reactivar y confirmación al eliminar', bizReqSec.includes('Suspender') && bizReqSec.includes('Eliminar') && bizReqSec.includes('Negocios suspendidos') && bizReqSec.includes('Reactivar') && bizReqSec.includes('adminDeleteBusiness') && html.includes("confirm('¿Eliminar"));
+  check('v1.4.58: el panel tiene Suspender / Eliminar por negocio, suspendidos con Reactivar y confirmación al eliminar (v1.4.99: en Tiendas, en la misma lista con chip de Suspendido, sin sección aparte)', tiendasSec.includes('Suspender') && tiendasSec.includes('Eliminar') && tiendasSec.includes('chip red">Suspendido') && tiendasSec.includes('Reactivar') && tiendasSec.includes('adminDeleteBusiness') && html.includes("confirm('¿Eliminar"));
   const sus58No = await api('/api/admin/suspend-business', { token: acc57a.token, business_id: biz58p.business.id });
   check('v1.4.58: en vivo, una cuenta que no es admin NO puede suspender (403)', !sus58No.ok && /Solo el administrador/.test(sus58No.error || ''), JSON.stringify(sus58No));
   const sus58 = await api('/api/admin/suspend-business', { token: admLogin.token, business_id: biz58p.business.id });
@@ -3693,7 +3693,7 @@ async function api(path, body) {
   check('v1.4.64: el cliente guarda el candado al iniciar sesión y la exención es admin o @thegrafferz10', html.includes("let negociosLocked = true;") && html.includes("negociosLocked = !!j.negocios_locked;") && html.includes("function negociosCanEnter(){ return !negociosLocked || (myAccount && (myAccount.role==='admin' || myAccount.username==='thegrafferz10')); }"));
   check('v1.4.64: el inicio muestra 🔒 + Próximamente en la tarjeta de Negocios cuando está bloqueado y la cuenta no es la del dueño', (()=>{ const h0 = html.indexOf('function renderHome(){'); const h1 = html.indexOf('function renderViajes', h0); const s = html.slice(h0, h1); return s.includes('negociosCanEnter()') && s.includes('🔒') && s.includes('Próximamente') && s.includes('Negocios está bloqueado por ahora.'); })());
   check('v1.4.64: openNegocios no entra con el candado puesto (avisa y vuelve, no va a Negocios)', html.includes("function openNegocios(){ if(!negociosCanEnter()){ toast('Negocios está bloqueado por ahora.'); return; }"));
-  check('v1.4.64: el listado y la ficha ya no son públicos — renderBizMain, la ficha, el carrito y las dos pantallas del admin pasan el token', html.includes("api('/api/businesses?token=' + encodeURIComponent(store.token || ''))") && html.includes("api('/api/business?id=' + id + '&token=' + encodeURIComponent(store.token || ''))") && html.includes("api('/api/business?id=' + bizCurrent + '&token=' + encodeURIComponent(store.token || ''))") && (html.split("api('/api/businesses?token=' + encodeURIComponent(store.token))").length - 1) === 2 && !html.includes("api('/api/businesses')") && !html.includes("api('/api/business?id=' + id)") && !html.includes("api('/api/business?id=' + bizCurrent)"));
+  check('v1.4.64: el listado y la ficha ya no son públicos — renderBizMain, la ficha, el carrito y las pantallas del admin pasan el token (v1.4.99: la lista de negocios del admin vive en Tiendas, con /api/admin-businesses)', html.includes("api('/api/businesses?token=' + encodeURIComponent(store.token || ''))") && html.includes("api('/api/business?id=' + id + '&token=' + encodeURIComponent(store.token || ''))") && html.includes("api('/api/business?id=' + bizCurrent + '&token=' + encodeURIComponent(store.token || ''))") && (html.split("api('/api/businesses?token=' + encodeURIComponent(store.token))").length - 1) === 1 && html.includes("api('/api/admin-businesses?token=' + encodeURIComponent(store.token))") && !html.includes("api('/api/businesses')") && !html.includes("api('/api/business?id=' + id)") && !html.includes("api('/api/business?id=' + bizCurrent)"));
   check('v1.4.64: con el candado puesto, renderBizMain muestra la tarjeta del candado en vez del feed vacío', html.includes("if(e && e.data && e.data.locked)") && html.includes("Negocios bloqueado por ahora"));
   check('v1.4.64: el panel del admin tiene el interruptor del candado con su estado (bloqueado/abierto) y el botón para abrir/bloquear', html.includes("toggleNegociosLock()") && html.includes("Negocios bloqueado") && html.includes("Negocios abierto") && html.includes("Abrir Negocios") && html.includes("Bloquear Negocios") && html.includes("'/api/admin/set-negocios-locked'"));
   // --- Evaluado: la lógica de exención (función real del cliente) ---
@@ -4827,7 +4827,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.4.98 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.4.98', JSON.stringify(h85));
+  check('versión 1.4.99 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.4.99', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
@@ -5556,6 +5556,19 @@ async function api(path, body) {
   check('v1.4.98: se quitó el tope de zoom 16 de la 1.4.97 — no queda Math.min(proxZoom, 16) ni recentrado a 16 en Quiero, y liveRecenter vuelve a 17 para todos', !html.includes('Math.min(proxZoom, 16)') && !html.includes('isQuieroMandado(liveReq) ? 16 : 17') && html.includes("if(c) liveMap.easeTo({ center: [c.lng, c.lat], zoom: 17, padding: liveFollowPadding(), duration: 500 });"), '');
   check('v1.4.98: la normalización del teléfono de la 1.4.97 sigue intacta (mdNormPhone en campo, validaciones, wa.me y guardado)', html.includes("function mdNormPhone(v){ const d = String(v||'').replace(/\\D/g,''); return d.length>10 ? d.slice(-10) : d; }") && html.includes('oninput="md.recipient=mdNormPhone(this.value);this.value=md.recipient;mdToggleAskBtn()"') && html.includes("wa.me/52'+phone") && html.includes('recipient_phone: mdNormPhone(md.recipient),'), '');
   check('v1.4.98: Enviar y viajes sin cambio — liveTargetZoom sigue 16/17/18 y el encuadre de ruta (fitPoints, maxZoom 16) no se tocó', html.includes("function liveTargetZoom(distM){\n  if(distM==null || distM>1000) return null;\n  if(distM>500) return 16;\n  if(distM>200) return 17;\n  return 18;\n}") && html.includes('map.fitBounds(b, { padding: pad || 70, maxZoom: 16 });') && html.includes('fitPoints(liveMap, liveRouteCoords, liveFollowPadding());'), '');
+
+  // ===== v1.4.99 (2026-12-03): Tiendas del admin muestra los negocios ya aprobados; Solicitudes solo la cola para aprobar =====
+  console.log('== v1.4.99: Tiendas y Solicitudes del admin ==');
+  const tiendas99Sec = html.slice(html.indexOf('async function renderAdminStores(){'), html.indexOf('/* ===== NEGOCIOS (v1.3.5) ===== */'));
+  const solSec = html.slice(html.indexOf('async function renderAdminBusinessRequests(){'), html.indexOf('async function adminApproveBusiness(id){'));
+  const bizActionsSec = html.slice(html.indexOf('async function adminApproveBusiness(id){'), html.indexOf('/* --- Administrar choferes ---'));
+  check('v1.4.99: Tiendas ya no lee la tabla vieja de tiendas — no queda /api/admin-stores en el cliente', !html.includes('/api/admin-stores'), '');
+  check('v1.4.99: Tiendas lista los negocios aprobados desde /api/admin-businesses (activos y suspendidos, sin pendientes ni rechazados)', tiendas99Sec.includes("api('/api/admin-businesses?token='") && tiendas99Sec.includes(".filter(b=>b.status==='activo'||b.status==='suspendido')"), '');
+  check('v1.4.99: cada tarjeta de Tiendas tiene Ver catálogo, plan Premium, Suspender/Reactivar y Eliminar, con chip de Suspendido', tiendas99Sec.includes('adminViewBizCatalog(') && tiendas99Sec.includes('Ver catálogo') && tiendas99Sec.includes('Renovar Premium · $100/mes') && tiendas99Sec.includes('Activar Premium · $100/mes') && tiendas99Sec.includes("'Reactivar':'Suspender'") && tiendas99Sec.includes('Eliminar') && tiendas99Sec.includes('Suspendido'), '');
+  check('v1.4.99: Ver catálogo abre vista de solo lectura con productos y servicios, sin botones de editar/borrar, y regresa a Tiendas', html.includes('async function adminViewBizCatalog(id){') && html.includes("onclick=\"renderAdminStores()\"") && html.includes('Sin productos todavía.') && html.includes('Sin servicios todavía.') && html.includes('No disponible'), '');
+  check('v1.4.99: la vista de catálogo no tiene botones de acción sobre el negocio (sin suspender, eliminar ni plan)', (()=>{ const cat = html.slice(html.indexOf('async function adminViewBizCatalog(id){'), html.indexOf('/* ===== NEGOCIOS (v1.3.5) ===== */')); return !cat.includes('adminSuspendBusiness') && !cat.includes('adminDeleteBusiness') && !cat.includes('adminActivateBizPremium'); })(), '');
+  check('v1.4.99: Solicitudes ya no muestra negocios activos ni suspendidos — solo la cola pendiente con Activar/Rechazar', !solSec.includes('Negocios activos') && !solSec.includes('Negocios suspendidos') && !solSec.includes("api('/api/businesses?token='") && !solSec.includes("api('/api/admin-businesses?token='") && solSec.includes('No hay solicitudes de negocio pendientes.'), '');
+  check('v1.4.99: las acciones de negocio (aprobar, rechazar, Premium, suspender, eliminar) re-renderizan la pantalla del admin en curso', bizActionsSec.includes('renderAdmin();') && !bizActionsSec.includes('renderAdminBusinessRequests()'), '');
 
   console.log('== Listados ==');
   const all = await api('/api/requests');
