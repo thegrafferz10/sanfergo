@@ -706,7 +706,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.4.99'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.5.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1346,12 +1346,15 @@ function renderHome(){
     const complete = myDriver.selfie && myDriver.vehicle_photo;
     const blocked = myDriver.is_blocked;
     const pending = myDriver.status === 'pendiente';
-    const label = pending ? 'Completar mi registro de conductor' : (complete ? 'Trabajar como chofer' : 'Completar mi registro de conductor');
-    const hint = pending ? esc(myDriver.name)+' · tu registro está pendiente de aprobación del administrador'
+    const rejected = myDriver.status === 'rechazado';
+    const label = rejected ? 'Corregir mi registro de conductor' : (pending ? 'Completar mi registro de conductor' : (complete ? 'Trabajar como chofer' : 'Completar mi registro de conductor'));
+    const hint = rejected ? esc(myDriver.name)+' · tu solicitud fue rechazada: '+esc(myDriver.reject_reason||'—')+' · corrígela y vuelve a mandarla'
+      : (pending ? esc(myDriver.name)+' · tu registro está pendiente de aprobación del administrador'
       : (complete ? esc(myDriver.name)+' · '+(myDriver.online?'En línea':'Fuera de línea')+' · entra para recibir viajes y mandados'
-      : 'Regístrate gratis y empieza a recibir viajes y mandados.');
-    db.innerHTML = '<button class="driver-card" onclick="'+(pending || !complete ? 'openRegistro(\'chofer\')' : 'enterDriverMode()')+'"><span class="chev">›</span><b>'+label+'</b><span class="hint">'+hint+'</span></button>'
-      + (blocked ? '<div class="card red"><b>Estás bloqueado</b><p class="muted mt">'+esc(myDriver.block_reason||'infracción')+'. Habla con el administrador de SanFerGo.</p></div>' : '');
+      : 'Regístrate gratis y empieza a recibir viajes y mandados.'));
+    db.innerHTML = '<button class="driver-card" onclick="'+(rejected || pending || !complete ? 'openRegistro(\'chofer\')' : 'enterDriverMode()')+'"><span class="chev">›</span><b>'+label+'</b><span class="hint">'+hint+'</span></button>'
+      + (blocked ? '<div class="card red"><b>Estás bloqueado</b><p class="muted mt">'+esc(myDriver.block_reason||'infracción')+'. Habla con el administrador de SanFerGo.</p></div>' : '')
+      + (rejected ? '<div class="card red"><b>Tu solicitud fue rechazada</b><p class="muted mt">Te falta: '+esc(myDriver.reject_reason||'—')+'</p></div>' : '');
   } else {
     db.innerHTML = '<button class="driver-card" onclick="openRegistro(\'chofer\')"><span class="chev">›</span><b>Registrarse como conductor</b><span class="hint">Regístrate gratis y empieza a recibir viajes y mandados.</span></button>';
   }
@@ -5883,6 +5886,7 @@ function renderDriverHome(){
   const canGoOnline = !blocked && approved && complete;
   let onlineWhy = '';
   if(blocked) onlineWhy = 'Estás bloqueado por el administrador: no puedes ponerte en línea.';
+  else if(d.status === 'rechazado') onlineWhy = 'Tu solicitud fue rechazada: corrígela y vuelve a mandarla.';
   else if(!approved) onlineWhy = 'Tu registro está pendiente de aprobación del administrador.';
   else if(!complete) onlineWhy = 'Tu registro está incompleto: sube tus dos fotos para ponerte en línea.';
   if(driverHomeExpanded){
@@ -5902,6 +5906,7 @@ function renderDriverHome(){
     + '<div class="mt" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="chip '+(d.online?'':'red')+'">'+(d.online?'● EN LÍNEA':'● FUERA DE LÍNEA')+'</span><span class="muted">WhatsApp '+esc(d.phone)+'</span></div>'
     + (blocked ? '<div class="card red"><b>Estás bloqueado</b><p class="muted mt">'+esc(d.block_reason||'infracción')+'. Habla con el administrador de SanFerGo.</p></div>' : '')
     + (d.status === 'pendiente' ? '<div class="card warn"><b>Tu registro está pendiente de aprobación</b><p class="muted mt">Tu solicitud de chofer llegó al administrador de SanFerGo y la está revisando. En cuanto la acepte, tu cuenta se activa y podrás ponerte en línea para recibir viajes y mandados.</p></div>' : '')
+    + (d.status === 'rechazado' ? '<div class="card red"><b>Tu solicitud fue rechazada</b><p class="muted mt">Te falta: '+esc(d.reject_reason||'—')+'</p><button class="btn small" onclick="openRegistro(\'chofer\',\'chofer\')">Corregir y volver a mandar</button></div>' : '')
     + (!complete ? '<div class="card warn"><b>Registro incompleto</b><p class="muted mt">Falta tu foto o la foto de tu vehículo. Sin las dos no puedes ponerte en línea.</p><button class="btn small" onclick="openRegistro(\'chofer\',\'chofer\')">Completar mi registro</button></div>' : '')
     + '<button class="btn '+(d.online?'danger':'')+'" '+(canGoOnline?'':'disabled')+' onclick="toggleOnline()">'+(d.online?'Ponerme fuera de línea':'Ponerme en línea')+'</button>'
     + (onlineWhy ? '<p class="muted center mt">'+onlineWhy+'</p>' : '')
@@ -6004,6 +6009,7 @@ async function toggleOnline(){
   const d = myDriver;
   if(!d) return;
   if(d.is_blocked){ toast('Estás bloqueado por el administrador: no puedes ponerte en línea.'); renderDriverHome(); return; }
+  if(d.status === 'rechazado'){ toast('Tu solicitud fue rechazada: corrígela y vuelve a mandarla.'); renderDriverHome(); return; }
   if(d.status !== 'aprobado'){ toast('Tu registro de chofer está pendiente de aprobación por el administrador de SanFerGo.'); renderDriverHome(); return; }
   try { const j = await api('/api/set-driver-online', { driver_id: d.id, online: !d.online }); myDriver = j.driver; if(myDriver.online) requestNotificationPermission(); renderDriverHome(); toast(myDriver.online ? 'Ya estás en línea. Te llegarán solicitudes.' : 'Fuera de línea.'); }
   catch(e){ toast(e.message); renderDriverHome(); }
@@ -6777,6 +6783,7 @@ async function renderAdminDriverRequests(){
       + (d.vehicle_photo?'<img src="'+d.vehicle_photo+'" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px;margin-top:10px">':'<div class="card warn" style="margin-top:10px"><b>Sin foto del vehículo todavía.</b></div>')
       + '<p class="muted mt">'+(complete ? 'Registro completo: ya subió sus dos fotos.' : 'Registro incompleto: le falta subir sus fotos (podrá subirlas desde su panel, pero no ponerse en línea hasta tenerlas).')+'</p>'
       + '<div class="btnrow"><button class="btn small" onclick="adminApproveDriver('+d.id+')">Aceptar y activar su cuenta</button>'
+      + '<button class="btn danger small" onclick="adminRejectDriverDialog('+d.id+')">Rechazar solicitud</button>'
       + '<button class="btn ghost small" onclick="adminShowDriver('+d.id+')">Ver ficha completa</button></div></div>'
       + '<div class="pager"><button class="btn ghost small" style="width:auto" '+(adminReqIdx===0?'disabled':'')+' onclick="adminReqIdx--;renderAdminDriverRequests()">‹ Anterior</button>'
       + '<span class="pg">'+(adminReqIdx+1)+' / '+list.length+'</span>'
@@ -6795,6 +6802,26 @@ async function adminShowDriver(id){
 }
 async function adminApproveDriver(id){
   try { await api('/api/approve-driver', { token: store.token, driver_id: id }); toast('Chofer aprobado. Ya puede ir en línea.'); renderAdminDriverRequests(); }
+  catch(e){ toast(e.message); }
+}
+/* v1.5.0: rechazar la solicitud con motivo — el chofer lo ve en su panel
+   para corregirlo y volver a mandarla (la fila NO se borra). */
+function adminRejectDriverDialog(id){
+  openDialog('<div class="flex" style="justify-content:space-between;align-items:center"><b>Rechazar solicitud</b><button class="x" onclick="closeDialog()">✕</button></div>'
+  + '<label class="mt">¿Qué le hace falta?</label><textarea id="admin-reject-reason" rows="3" placeholder="Escribe el motivo..."></textarea>'
+  + '<p class="muted mt">El chofer verá el motivo en su panel para corregirlo y volver a mandar su solicitud.</p>'
+  + '<div class="btnrow"><button class="btn danger" onclick="adminRejectDriver('+id+')">Enviar rechazo</button><button class="btn ghost" onclick="closeDialog()">Cancelar</button></div>');
+}
+async function adminRejectDriver(id){
+  const reason = (document.getElementById('admin-reject-reason').value||'').trim();
+  if(!reason) return toast('Escribe qué le hace falta para avisarle al chofer.');
+  try { await api('/api/reject-driver', { token: store.token, driver_id: id, reason }); closeDialog(); toast('Solicitud rechazada. Se le avisó al chofer qué le falta.'); renderAdminDriverRequests(); }
+  catch(e){ toast(e.message); }
+}
+async function adminRejectDriverDetail(did){
+  const reason = (document.getElementById('admin-reject-reason').value||'').trim();
+  if(!reason) return toast('Escribe qué le hace falta para avisarle al chofer.');
+  try { await api('/api/reject-driver', { token: store.token, driver_id: did, reason }); toast('Solicitud rechazada. Se le avisó al chofer qué le falta.'); adminRejectStep=false; adminDetail=null; renderAdminDrivers(); }
   catch(e){ toast(e.message); }
 }
 /* --- Solicitudes de negocio: el negocio nuevo pide entrar; el admin lo activa (v1.4.99: solo la cola de solicitudes; los negocios ya aprobados se gestionan en Tiendas) --- */
@@ -6872,7 +6899,7 @@ async function renderAdminDrivers(){
       + '<button class="btn ghost small" style="width:auto" '+(adminIdx===adminDrivers.length-1?'disabled':'')+' onclick="adminIdx++;renderAdminDrivers()">Siguiente ›</button></div>';
   } catch(e){ $('#admin-list').innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
-let adminBlockStep = false, adminDeleteStep = false;
+let adminBlockStep = false, adminDeleteStep = false, adminRejectStep = false;
 // v1.4.94: botón manual del admin para avisarle a un chofer por WhatsApp
 // (gracias por registrarse + hay viaje o mandado disponible). Solo abre
 // WhatsApp con el mensaje prellenado; nada se manda sin el toque del admin.
@@ -6906,7 +6933,7 @@ async function renderAdminDetail(){
     ? '<b>Suscripción de paga activa · Servicios ilimitados · Taxímetro ilimitado · '+(d.taxi_runs_today||0)+' recorridos de taxímetro hoy · vence el '+new Date(d.subscription_until).toLocaleDateString('es-MX')+' · le quedan '+daysLeft+' días</b>' + (d.subscription_start ? '<p class="muted mt">Activa desde el '+new Date(d.subscription_start).toLocaleDateString('es-MX')+'.</p>' : '')
     : '<b>Plan gratis · '+todayCount+' de '+FREE_DAILY_LIMIT+' servicios de hoy · '+(d.taxi_runs_today||0)+' de '+FREE_DAILY_LIMIT+' recorridos de taxímetro de hoy · '+(todayCount>=FREE_DAILY_LIMIT ? 'ya llegó a su límite de hoy' : 'todavía puede aceptar más hoy')+'</b>'
       + '<p class="muted mt">Precios de la suscripción: $50 por semana · $150 por mes · $500 por año (el chofer elige y paga por transferencia).</p>';
-  body.innerHTML = '<button class="backpill" onclick="adminDetail=null;adminBlockStep=false;adminDeleteStep=false;renderAdminDrivers()">Regresar a la lista de choferes</button>'
+  body.innerHTML = '<button class="backpill" onclick="adminDetail=null;adminBlockStep=false;adminDeleteStep=false;adminRejectStep=false;renderAdminDrivers()">Regresar a la lista de choferes</button>'
     + '<h1>Ficha del chofer</h1>'
     + '<div class="card white"><div class="flex">'
     + (d.selfie?'<img style="width:112px;height:112px;border-radius:12px;object-fit:cover;background:#e5e7eb" src="'+d.selfie+'">':'<div style="width:112px;height:112px;border-radius:12px;background:#e5e7eb;display:flex;align-items:center;justify-content:center">👤</div>')
@@ -6925,6 +6952,9 @@ async function renderAdminDetail(){
     + (d.is_blocked ? '<div class="card red"><b>Bloqueado</b><p class="mt">Motivo: '+esc(d.block_reason||'—')+'</p><p class="muted mt">Bloqueado el '+fmtDateTime(d.blocked_at)+'. No puede ponerse en línea ni recibir viajes o mandados nuevos hasta que lo desbloquees.</p></div>'
         + '<button class="btn" onclick="adminUnblock('+d.id+')">Desbloquear conductor</button>' : '')
     + (d.status==='pendiente' ? '<div class="card warn"><b>Registro pendiente de aprobación</b><p class="muted mt">Revisa su registro y actívalo para que pueda ponerse en línea.</p><button class="btn small" onclick="adminApproveDriver('+d.id+');adminDetail=null;renderAdminDrivers()">Aceptar y activar su cuenta</button></div>' : '')
+    + (d.status==='pendiente' ? (adminRejectStep
+        ? '<div class="card white" style="border:2px solid var(--red)"><h3>Rechazar solicitud</h3><label class="mt">¿Qué le hace falta?</label><p class="muted mt">Escríbelo: el chofer lo verá en su panel para corregirlo y volver a mandar su solicitud.</p><textarea id="admin-reject-reason" rows="3" placeholder="Ej.: la foto del vehículo no se ve bien"></textarea><div class="btnrow"><button class="btn danger" onclick="adminRejectDriverDetail('+d.id+')">Enviar rechazo</button><button class="btn ghost" onclick="adminRejectStep=false;renderAdminDetail()">Cancelar</button></div></div>'
+        : '<button class="btn danger" onclick="adminRejectStep=true;renderAdminDetail()">Rechazar solicitud</button>') : '')
     + '<button class="btn amber" onclick="adminDriverTrips('+d.id+', \''+esc(d.name).replace(/'/g,"")+'\')">Ver sus viajes y mandados ('+tripsCount+')</button>'
     + '<div id="admin-trips"></div>'
     + (!d.is_blocked ? (adminBlockStep
