@@ -549,6 +549,9 @@ input[type=file]{padding:8px}
    se elige con botones bonitos como los del tipo, en rejilla de 2 columnas. */
 .radio-card .cat-check{display:none;float:right;width:22px;height:22px;border-radius:50%;background:var(--green);color:#fff;font-size:14px;font-weight:800;line-height:22px;text-align:center}
 .radio-card.sel .cat-check{display:inline-block}
+/* (v1.6.0) Bolitas de días del horario (registro y perfil del negocio). */
+.nb-day{width:44px;height:44px;border-radius:99px;border:2px solid var(--line);background:#fff;font-weight:700;color:#111827}
+.nb-day.on{background:var(--green);border-color:var(--green);color:#fff}
 .cat-pill{display:inline-block;padding:8px 14px;border:1.5px solid var(--line);border-radius:999px;background:#fff;font-size:14px;font-weight:700;margin:4px 4px 0 0}
 .cat-pill.sel{background:#14532d;color:#fff;border-color:#14532d}
 /* Negocios estilo tienda (v1.4.57, petición del usuario con capturas de
@@ -706,7 +709,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.5.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.6.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7532,6 +7535,29 @@ async function renderBizAdsCarousel(wrapId){
     }, 5000);
   }
 }
+// (v1.6.0) Estado del perfil del negocio (una sola página estilo
+// Facebook: la dueña edita desde ahí mismo, el cliente solo ve/pide).
+let bizDetailBiz = null, bizProfileEditSchedule = false, bizProfileShowAdd = null, bizProfileItemPhoto = null;
+let bizSchedDays = [0,1,2,3,4,5], bizSchedOpen = 540, bizSchedClose = 1140;
+// Agrupa productos/servicios por apartado, en el orden en que aparece
+// cada apartado; los que no tienen apartado van primero, sin título.
+function bizGroupItems(items){
+  const groups = [], bySec = {};
+  let plain = null;
+  for(const it of (items||[])){
+    const sec = (it.section||'').trim();
+    if(!sec){ if(!plain){ plain = { section:'', items:[] }; } plain.items.push(it); continue; }
+    if(!bySec[sec]){ bySec[sec] = { section:sec, items:[] }; groups.push(bySec[sec]); }
+    bySec[sec].items.push(it);
+  }
+  return plain ? [plain].concat(groups) : groups;
+}
+function bizSectionsOf(b, kind){
+  const items = kind==='product' ? (b.products||[]) : (b.services||[]);
+  const out = [];
+  for(const it of items){ const s = (it.section||'').trim(); if(s && !out.includes(s)) out.push(s); }
+  return out;
+}
 async function renderBizDetail(){
   const page = $('#negocios-page');
   const id = bizCurrent;
@@ -7540,20 +7566,13 @@ async function renderBizDetail(){
   try {
     const j = await api('/api/business?id=' + id + '&token=' + encodeURIComponent(store.token || ''));
     const b = j.business;
+    bizDetailBiz = b;
+    const isMine = !!(myAccount && b.owner_account_id === myAccount.id);
+    const isOwner = !!b.is_owner;
     const waMsg = 'Hola, vi ' + b.name + ' en SanFerGo y quiero información.';
     const waLink = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent(waMsg);
-    let html = ''
-      + (b.photo?'<img src="'+b.photo+'" style="width:100%;height:192px;object-fit:cover;border-radius:14px;display:block">':'<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#9ca3af">Sin foto</div>')
-      + '<h2 class="mt">'+esc(b.name)+'</h2>'
-      + (b.is_premium ? '<p><span class="chip amber">★ PREMIUM · VERIFICADO</span></p>' : '')
-      + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span class="chip">'+bizTypeLabel(b.type)+'</span>'
-      + (b.category ? '<span class="chip">'+esc(b.category)+'</span>' : '')
-      + '<span class="chip '+(b.open?'':'red')+'">'+(b.open?'ABIERTO':'CERRADO')+'</span></div>'
-      + (b.description?'<p class="mt">'+esc(b.description)+'</p>':'')
-      + (b.colony ? '<p class="muted mt">Está en: '+esc(b.colony)+'</p>' : '')
-      + (b.schedule ? '<p class="muted">Horario: '+esc(b.schedule)+'</p>' : '')
-      + '<div class="btnrow"><a class="btn small" style="text-decoration:none;text-align:center" href="'+waLink+'">WhatsApp</a>'
-      + '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="tel:'+esc(b.whatsapp||'')+'">Llamar</a></div>';
+    const mapsUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(((b.colony||'') ? b.colony + ', ' : '') + 'San Fernando, Chiapas, México');
+    let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl);
     if(!b.open){ html += '<div class="card warn"><b>Este negocio está cerrado ahorita: puedes ver su catálogo, pero los pedidos se reciben cuando abra ('+esc(b.schedule||'pregunta por WhatsApp')+').</b></div>'; }
     if(bizOrderDone){
       html += '<div class="card white" style="border:2px solid #16a34a;background:#f0fdf4"><h2>¡Pedido enviado!</h2>'
@@ -7563,48 +7582,27 @@ async function renderBizDetail(){
       return;
     }
     if(b.type === 'entrega'){
-      const prods = b.products || [];
-      html += '<h3 class="mt2" id="biz-menu">Sus productos</h3>'
-        + (prods.length ? prods.map(p=>{
-          const qty = bizCart[p.id] || 0;
-          return '<div class="card white"><div class="flex">'
-            + (p.image?'<img src="'+p.image+'" style="width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
-            + '<div class="flex1"><b>'+esc(p.name)+'</b><div class="muted">'+fmt$(p.price)+'</div>'
-            + (p.description?'<div class="muted">'+esc(p.description)+'</div>':'')
-            + (p.available ? '' : '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible hoy</div>')
-            + '</div>'
-            + (p.available ? (qty ? '<div class="stepper" style="margin:0"><button class="pm" onclick="bizCartSet('+p.id+',-1)">−</button><span class="val">'+qty+'</span><button class="pm" onclick="bizCartSet('+p.id+',1)">+</button></div>'
-              : '<button class="btn small" style="width:auto" onclick="bizCartSet('+p.id+',1)">Agregar al pedido</button>') : '')
-            + '</div></div>';
-        }).join('') : '<p class="muted center mt">Este negocio aún no sube sus productos.</p>')
-        + '<div id="biz-cart"></div>';
+      html += '<button class="btn" style="margin-top:12px" onclick="scrollBizMenu()">🛺 Pedir a domicilio</button>'
+        + '<p class="muted center" style="margin-top:6px">Tu pedido se hace desde la app y lo lleva un mototaxi de SanFerGo.</p>';
+      html += bizProfileMenuHtml(b, 'product', isOwner, true);
+      html += '<div id="biz-cart"></div>';
+      html += bizProfilePhotosHtml(b, isOwner);
       box.innerHTML = html;
       renderBizCart(b);
       scrollBizMenu();
       return;
     }
     if(b.type === 'catalogo'){
-      const prods = b.products || [], servs = b.services || [];
-      const itemCard = (it, isService) => '<div class="card white"><div class="flex">'
-        + (it.image?'<img src="'+it.image+'" style="width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
-        + '<div class="flex1"><b>'+esc(it.name)+'</b><div class="muted">'+fmt$(it.price)+(isService && it.duration_minutes ? ' · dura aprox. '+it.duration_minutes+' min' : '')+'</div>'
-        + (it.description?'<div class="muted">'+esc(it.description)+'</div>':'')
-        + (it.available===0 ? '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible hoy</div>' : '')
-        + '</div></div>'
-        + '<a class="btn ghost small" style="text-decoration:none;text-align:center;margin-top:8px" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+it.name+'» ('+fmt$(it.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a></div>';
-      html += '<h3 class="mt2" id="biz-menu">Sus productos</h3>'
-        + (prods.length ? prods.map(p=>itemCard(p,false)).join('') : '<p class="muted center mt">Este negocio todavía no sube productos.</p>')
-        + '<h3 class="mt2">Sus servicios</h3>'
-        + (servs.length ? servs.map(sv=>itemCard(sv,true)).join('') : '<p class="muted center mt">Este negocio todavía no sube servicios.</p>')
-        + ((!prods.length && !servs.length) ? '<p class="muted center mt">Este negocio todavía no sube su catálogo a la app. Puedes escribirle o llamarle con los botones de arriba.</p>' : '')
-        + '<p class="muted center mt">Este negocio muestra su catálogo aquí, en la app, y se le contacta por WhatsApp o llamada para acordar la compra y la entrega.</p>';
+      html += bizProfileMenuHtml(b, 'product', isOwner, true);
+      html += bizProfileMenuHtml(b, 'service', isOwner, false);
+      html += '<p class="muted center mt">Este negocio muestra su catálogo aquí, en la app, y se le contacta por WhatsApp o llamada para acordar la compra y la entrega.</p>';
+      html += bizProfilePhotosHtml(b, isOwner);
       box.innerHTML = html;
       scrollBizMenu();
       return;
     }
     // citas
     const servs = b.services || [];
-    html += '<h3 class="mt2" id="biz-menu">Sus servicios</h3>';
     if(bizBookId){
       const sv = servs.find(x=>x.id===bizBookId);
       if(sv){
@@ -7625,18 +7623,241 @@ async function renderBizDetail(){
       }
       bizBookId = null;
     }
-    html += (servs.length ? servs.map(sv=>'<div class="card white"><div class="flex">'
-      + (sv.image?'<img src="'+sv.image+'" style="width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
-      + '<div class="flex1"><b>'+esc(sv.name)+'</b><div class="muted">'+fmt$(sv.price)+'</div>'
-      + (sv.description?'<div class="muted">'+esc(sv.description)+'</div>':'')
-      + '<div class="muted">Dura aprox. '+(sv.duration_minutes||60)+' min</div>'
-      + (sv.available===0 ? '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible ahorita</div>' : '')
-      + '</div></div>'
-      + (sv.available===0 ? '' : '<button class="btn small" style="margin-top:8px" onclick="bizBookId='+sv.id+';renderBizDetail()">Reservar cita</button>')+'</div>').join('')
-      : '<p class="muted center mt">Este negocio aún no sube sus servicios.</p>');
+    html += bizProfileMenuHtml(b, 'service', isOwner, true);
+    html += bizProfilePhotosHtml(b, isOwner);
     box.innerHTML = html;
     scrollBizMenu();
   } catch(e){ box.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
+}
+// (v1.6.0) Cabecera del perfil: portada, logo centrado, nombre, fila de
+// Seguir/Me gusta/Compartir (solo cliente), etiquetas, descripción,
+// horario, WhatsApp/Llamar/Cómo llegar y el aviso de pendiente (dueña).
+function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
+  let h = '<div style="position:relative">'
+    + (b.photo?'<img src="'+b.photo+'" style="width:100%;height:210px;object-fit:cover;border-radius:14px;display:block">':'<div style="height:210px;background:#f3f4f6;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#9ca3af">Sin foto de portada</div>')
+    + (isOwner ? '<button type="button" class="btn small" style="position:absolute;top:10px;right:10px;width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827" onclick="document.getElementById(\'biz-cover-input\').click()">📷 Cambiar portada</button>' : '')
+    + '</div>'
+    + '<input type="file" id="biz-cover-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'photo\')">'
+    + '<input type="file" id="biz-logo-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'logo\')">';
+  const initials = esc((b.name||'?').trim().charAt(0).toUpperCase());
+  h += '<div style="display:flex;justify-content:center;margin-top:-52px;position:relative">'
+    + (b.logo?'<img src="'+b.logo+'" style="width:104px;height:104px;border-radius:50%;object-fit:cover;border:4px solid #fff;background:#fff">':'<div style="width:104px;height:104px;border-radius:50%;background:var(--green);color:#fff;border:4px solid #fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">'+initials+'</div>')
+    + (isOwner ? '<button type="button" title="Cambiar logo" style="position:absolute;left:calc(50% + 26px);bottom:4px;width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:#e5e7eb;font-size:16px;line-height:30px" onclick="document.getElementById(\'biz-logo-input\').click()">📷</button>' : '')
+    + '</div>'
+    + (isOwner ? '<div class="center"><button type="button" class="linklike" onclick="document.getElementById(\'biz-logo-input\').click()">Cambiar logo</button></div>' : '');
+  h += '<h2 class="mt" style="text-align:center">'+esc(b.name)+'</h2>'
+    + (b.is_premium ? '<p class="center"><span class="chip amber">★ PREMIUM · VERIFICADO</span></p>' : '');
+  if(!isMine){
+    h += '<div style="display:flex;gap:8px;margin-top:10px">'
+      + '<button type="button" class="btn" style="flex:1" onclick="bizFollow('+b.id+')">'+(b.following ? '✓ Siguiendo' : '+ Seguir')+'</button>'
+      + '<button type="button" class="btn" style="flex:1;background:'+(b.liked ? '#dc2626' : '#ef4444')+'" onclick="bizLike('+b.id+')">'+(b.liked ? '♥ Te gusta' : '♥ Me gusta')+'</button>'
+      + '<button type="button" class="btn ghost" style="flex:1" onclick="bizShare()">↗ Compartir</button></div>'
+      + '<p class="muted center" style="margin-top:6px">'+(b.followers||0)+' seguidores · '+(b.likes||0)+' me gusta</p>';
+  }
+  h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;justify-content:center"><span class="chip">'+bizTypeLabel(b.type)+'</span>'
+    + (b.category ? '<span class="chip">'+esc(b.category)+'</span>' : '')
+    + '<span class="chip '+(b.open?'':'red')+'">'+(b.open?'ABIERTO':'CERRADO')+'</span></div>'
+    + (b.description?'<p class="mt" style="text-align:center">'+esc(b.description)+'</p>':'')
+    + (b.colony ? '<p class="muted mt" style="text-align:center">Está en: '+esc(b.colony)+'</p>' : '');
+  if(bizProfileEditSchedule){
+    h += bizScheduleEditorHtml(b);
+  } else {
+    h += '<p class="muted" style="text-align:center">'+(b.schedule ? 'Horario: '+esc(b.schedule) : 'Horario: pregunta por WhatsApp')
+      + (isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenScheduleEditor()">Editar horario</button>' : '')+'</p>';
+  }
+  h += '<div class="btnrow"><a class="btn small" style="text-decoration:none;text-align:center" href="'+waLink+'">WhatsApp</a>'
+    + '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="tel:'+esc(b.whatsapp||'')+'">Llamar</a>'
+    + '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="'+mapsUrl+'" target="_blank" rel="noopener">Cómo llegar</a></div>';
+  if(isMine && b.status!=='activo'){
+    h += '<div class="card warn"><b>Tu negocio todavía está pendiente de que el administrador lo active. Ya puedes dejar listo todo: sube tus servicios/productos y tu ficha; en cuanto te activen, los clientes lo verán así.</b></div>';
+  }
+  return h;
+}
+// Menú agrupado por apartados (v1.6.0). kind: 'product' | 'service'.
+function bizProfileMenuHtml(b, kind, isOwner, anchor){
+  const isProd = kind==='product';
+  const items = isProd ? (b.products||[]) : (b.services||[]);
+  const groups = bizGroupItems(items);
+  const title = isProd ? 'Sus productos' : 'Sus servicios';
+  let h = '<h3 class="mt2"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
+  if(!groups.length){
+    h += '<p class="muted center mt">'+(isProd ? 'Este negocio aún no sube sus productos.' : 'Este negocio aún no sube sus servicios.')+'</p>';
+  } else {
+    h += groups.map(g=>{
+      let s = (g.section ? '<h4 class="mt2">'+esc(g.section)+'</h4>' : '');
+      s += g.items.map(it=> isProd ? bizProfileProductCard(b, it, isOwner) : bizProfileServiceCard(b, it, isOwner)).join('');
+      return s;
+    }).join('');
+  }
+  if(isOwner){
+    h += '<button class="btn small" style="width:auto" onclick="bizProfileShowAdd=\''+kind+'\';renderBizDetail()">+ Agregar '+(isProd?'producto':'servicio')+'</button>';
+    if(bizProfileShowAdd===kind) h += bizProfileAddFormHtml(b, kind);
+  }
+  return h;
+}
+function bizProfileProductCard(b, p, isOwner){
+  const qty = bizCart[p.id] || 0;
+  let h = '<div class="card white"><div class="flex">'
+    + (p.image?'<img src="'+p.image+'" style="width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
+    + '<div class="flex1"><b>'+esc(p.name)+'</b><div class="muted">'+fmt$(p.price)+'</div>'
+    + (p.description?'<div class="muted">'+esc(p.description)+'</div>':'')
+    + (p.available ? '' : '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible hoy</div>')
+    + '</div>';
+  if(!isOwner){
+    if(b.type==='entrega'){
+      h += p.available ? (qty ? '<div class="stepper" style="margin:0"><button class="pm" onclick="bizCartSet('+p.id+',-1)">−</button><span class="val">'+qty+'</span><button class="pm" onclick="bizCartSet('+p.id+',1)">+</button></div>'
+        : '<button class="btn small" style="width:auto" onclick="bizCartSet('+p.id+',1)">Agregar al pedido</button>') : '';
+    } else {
+      h += '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+p.name+'» ('+fmt$(p.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a>';
+    }
+  }
+  h += '</div>';
+  if(isOwner) h += bizProfileItemManageHtml(b, 'product', p);
+  return h + '</div>';
+}
+function bizProfileServiceCard(b, sv, isOwner){
+  let h = '<div class="card white"><div class="flex">'
+    + (sv.image?'<img src="'+sv.image+'" style="width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
+    + '<div class="flex1"><b>'+esc(sv.name)+'</b><div class="muted">'+fmt$(sv.price)+(sv.duration_minutes?' · dura aprox. '+sv.duration_minutes+' min':'')+'</div>'
+    + (sv.description?'<div class="muted">'+esc(sv.description)+'</div>':'')
+    + (sv.available===0 ? '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible ahorita</div>' : '')
+    + '</div></div>';
+  if(!isOwner){
+    if(b.type==='citas' && sv.available!==0) h += '<button class="btn small" style="margin-top:8px" onclick="bizBookId='+sv.id+';renderBizDetail()">Reservar cita</button>';
+    if(b.type==='catalogo') h += '<a class="btn ghost small" style="text-decoration:none;text-align:center;margin-top:8px" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+sv.name+'» ('+fmt$(sv.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a>';
+  }
+  if(isOwner) h += bizProfileItemManageHtml(b, 'service', sv);
+  return h + '</div>';
+}
+// Controles de la dueña en cada platillo/servicio: cambiar de apartado,
+// disponibilidad y borrar (reusan los endpoints del panel de administrar).
+function bizProfileItemManageHtml(b, kind, it){
+  const sections = bizSectionsOf(b, kind);
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">'
+    + '<select onchange="bizSetItemSection(\''+kind+'\','+it.id+',this.value)" style="flex:1;min-width:130px"><option value="">Sin apartado</option>'
+    + sections.map(s=>'<option value="'+esc(s)+'"'+(it.section===s?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select>'
+    + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizToggleAvail(\''+kind+'\','+it.id+','+(it.available===0?1:0)+')">'+(it.available===0?'Disponible':'No disponible')+'</button>'
+    + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItem(\''+kind+'\','+it.id+')">Borrar</button></div>';
+}
+async function bizSetItemSection(kind, id, section){
+  try { await api(kind==='product' ? '/api/set-product-section' : '/api/set-service-section', { token: store.token, [kind==='product'?'product_id':'service_id']: id, section }); renderBizDetail(); }
+  catch(e){ toast(e.message); }
+}
+// Formulario inline para subir un platillo/servicio con su apartado
+// (v1.6.0): el apartado se crea escribiendo su nombre; la lista sugiere
+// los que el negocio ya tiene.
+function bizProfileAddFormHtml(b, kind){
+  const isProd = kind==='product';
+  const sections = bizSectionsOf(b, kind);
+  return '<div class="card white"><h3>Agregar '+(isProd?'producto':'servicio')+'</h3>'
+    + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
+    + '<label class="mt">Apartado</label><input id="bp-section" list="bp-sections" placeholder="Ej. Tacos">'
+    + '<datalist id="bp-sections">'+sections.map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>'
+    + '<p class="muted">Escribe un apartado nuevo (Ej. Tacos, Bebidas) o elige uno que ya tengas.</p>'
+    + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="Ej. Con queso y pepperoni">'
+    + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="120">'
+    + (isProd ? '<label class="chk"><input type="checkbox" id="bp-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bp-dur" type="number" min="5" placeholder="30">')
+    + '<div class="photobox"><b>Foto (opcional)</b><div id="bp-prev"></div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizProfileItemPhoto=d; document.getElementById(\'bp-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
+    + '<button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">Agregar '+(isProd?'producto':'servicio')+'</button></div>';
+}
+async function bizProfileAddItem(id, kind){
+  const name = ($('#bp-name').value||'').trim(), desc = ($('#bp-desc').value||'').trim(), price = parseFloat($('#bp-price').value), section = ($('#bp-section').value||'').trim();
+  if(!name || !price) return toast('Pon el nombre y el precio.');
+  try {
+    if(kind==='product'){
+      const avail = document.getElementById('bp-avail') ? (document.getElementById('bp-avail').checked ? 1 : 0) : 1;
+      await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizProfileItemPhoto, section });
+    } else {
+      const dur = parseInt(($('#bp-dur')||{}).value || '', 10);
+      await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizProfileItemPhoto, section });
+    }
+    bizProfileItemPhoto = null; bizProfileShowAdd = null;
+    toast(kind==='product' ? 'Producto agregado.' : 'Servicio agregado.');
+    renderBizDetail();
+  } catch(e){ toast(e.message); }
+}
+// Galería del negocio: la portada + las fotos subidas (v1.6.0).
+function bizProfilePhotosHtml(b, isOwner){
+  const imgs = [];
+  if(b.photo) imgs.push({ src:b.photo, id:null });
+  (b.photos||[]).forEach(ph=>imgs.push({ src:ph.image, id:ph.id }));
+  let h = '<h3 class="mt2">Fotos del negocio</h3>';
+  if(isOwner) h += '<button class="btn small" style="width:auto" onclick="document.getElementById(\'biz-gallery-input\').click()">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" class="hidden" onchange="bizProfileAddPhoto(this)">';
+  if(!imgs.length) h += '<p class="muted center mt">Aún no hay fotos.</p>';
+  else h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">'+imgs.map(im=>'<div style="position:relative"><img src="'+im.src+'" style="width:100%;height:110px;object-fit:cover;border-radius:12px;display:block">'+(isOwner&&im.id?'<button type="button" style="position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:14px" onclick="bizProfileDelPhoto('+im.id+')">✕</button>':'')+'</div>').join('')+'</div>';
+  return h;
+}
+async function bizProfileAddPhoto(input){
+  const b = bizDetailBiz; if(!b) return;
+  fileToPhoto(input, async d=>{
+    try { await api('/api/add-business-photo', { token: store.token, business_id: b.id, image: d }); toast('Foto agregada.'); renderBizDetail(); }
+    catch(e){ toast(e.message); }
+  }, true);
+}
+async function bizProfileDelPhoto(id){
+  if(!confirm('¿Borrar esta foto?')) return;
+  try { await api('/api/delete-business-photo', { token: store.token, photo_id: id }); renderBizDetail(); }
+  catch(e){ toast(e.message); }
+}
+async function bizProfileSetPhoto(input, which){
+  const b = bizDetailBiz; if(!b) return;
+  fileToPhoto(input, async d=>{
+    try {
+      await api('/api/update-business', { token: store.token, business_id: b.id, [which]: d });
+      toast(which==='photo' ? 'Portada actualizada.' : 'Logo actualizado.');
+      renderBizDetail();
+    } catch(e){ toast(e.message); }
+  }, true);
+}
+// Seguir / Me gusta / Compartir (v1.6.0, solo clientes).
+async function bizFollow(id){
+  if(!store.token){ toast('Primero inicia sesión.'); openLogin('login'); return; }
+  try { const j = await api('/api/business-follow', { token: store.token, business_id: id }); toast(j.following ? 'Ahora sigues a este negocio.' : 'Dejaste de seguir a este negocio.'); renderBizDetail(); }
+  catch(e){ toast(e.message); }
+}
+async function bizLike(id){
+  if(!store.token){ toast('Primero inicia sesión.'); openLogin('login'); return; }
+  try { await api('/api/business-like', { token: store.token, business_id: id }); renderBizDetail(); }
+  catch(e){ toast(e.message); }
+}
+async function bizShare(){
+  const b = bizDetailBiz; if(!b) return;
+  const text = 'Mira ' + b.name + ' en SanFerGo: https://sanfernandogo.com';
+  try {
+    if(navigator.share){ await navigator.share({ title: b.name, text: text }); return; }
+  } catch(e){ return; }
+  try {
+    if(navigator.clipboard){ await navigator.clipboard.writeText(text); toast('Enlace copiado.'); return; }
+    toast('Comparte este enlace: https://sanfernandogo.com');
+  } catch(e){ toast('No se pudo compartir.'); }
+}
+// Editor de horario en el perfil (dueña): días + abre/cierra, igual que
+// en el registro; guarda el mismo texto de horario.
+function bizProfileOpenScheduleEditor(){
+  const p = nbParseSchedule(bizDetailBiz ? bizDetailBiz.schedule : '');
+  bizSchedDays = p.days; bizSchedOpen = p.openMin; bizSchedClose = p.closeMin;
+  bizProfileEditSchedule = true; renderBizDetail();
+}
+function bizSchedToggleDay(i){
+  const k = bizSchedDays.indexOf(i);
+  if(k>=0) bizSchedDays.splice(k,1); else bizSchedDays.push(i);
+  renderBizDetail();
+}
+function bizScheduleEditorHtml(b){
+  return '<div class="card white"><h3>Horario</h3>'
+    + '<p class="muted mt">¿Qué días abre tu negocio?</p>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+nbDayChipsHtml(bizSchedDays, 'bizSchedToggleDay')+'</div>'
+    + '<div style="display:flex;gap:8px;margin-top:10px"><div class="flex1"><label class="mt">Abre</label><select onchange="bizSchedOpen=parseInt(this.value,10)">'+nbTimeOptions(bizSchedOpen)+'</select></div>'
+    + '<div class="flex1"><label class="mt">Cierra</label><select onchange="bizSchedClose=parseInt(this.value,10)">'+nbTimeOptions(bizSchedClose)+'</select></div></div>'
+    + '<div class="btnrow"><button class="btn small" onclick="bizProfileSaveSchedule('+b.id+')">Guardar horario</button><button class="btn ghost small" onclick="bizProfileEditSchedule=false;renderBizDetail()">Cancelar</button></div></div>';
+}
+async function bizProfileSaveSchedule(id){
+  if(!bizSchedDays.length) return toast('Elige al menos un día de atención.');
+  if(bizSchedClose <= bizSchedOpen) return toast('La hora de cierre debe ser después de la de apertura.');
+  try {
+    await api('/api/update-business', { token: store.token, business_id: id, schedule: nbScheduleText(bizSchedDays, bizSchedOpen, bizSchedClose) });
+    bizProfileEditSchedule = false; toast('Horario guardado.'); renderBizDetail();
+  } catch(e){ toast(e.message); }
 }
 function bizCartAdd(pid){ bizCartSet(pid, 1); }
 function bizCartDel(pid){
@@ -7778,19 +7999,65 @@ async function bizBookConfirm(bid, sid){
       + '<button class="btn ghost" onclick="bizScreen=\'detail\';renderNegocios()">Volver a los servicios</button>';
   } catch(e){ toast(e.message); }
 }
+// (v1.6.0) Horario con días y horas: los selectores producen el mismo
+// texto de horario que la app ya mostraba ("Lunes a sábado, 9 AM a 7 PM").
+const NB_DAY_NAMES = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const NB_DAY_SHORT = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+function nbFmtTime(min){ let h = Math.floor(min/60), m = min%60; const ap = h>=12?'PM':'AM'; let hh = h%12; if(hh===0) hh=12; return hh+(m?':'+String(m).padStart(2,'0'):'')+' '+ap; }
+function nbScheduleText(days, openMin, closeMin){
+  const ds = [...days].sort((a,b)=>a-b);
+  if(!ds.length) return '';
+  let range;
+  const contig = ds.length>1 && ds.every((d,i)=> i===0 || d===ds[i-1]+1);
+  if(contig){
+    if(ds.length===7) range = 'Lunes a domingo';
+    else range = NB_DAY_NAMES[ds[0]] + ' a ' + NB_DAY_NAMES[ds[ds.length-1]].toLowerCase();
+  } else if(ds.length===1) range = NB_DAY_NAMES[ds[0]];
+  else {
+    const names = ds.map(d=>NB_DAY_NAMES[d]);
+    range = names.slice(0,-1).join(', ') + ' y ' + names[names.length-1];
+  }
+  return range + ', ' + nbFmtTime(openMin) + ' a ' + nbFmtTime(closeMin);
+}
+// Lee un horario escrito con el formato de nbScheduleText (para abrir el
+// editor del perfil con los días y horas que el negocio ya tiene).
+function nbParseSchedule(s){
+  const d = { days:[0,1,2,3,4,5], openMin:540, closeMin:1140 };
+  if(!s) return d;
+  const t = String(s);
+  const tm = [...t.matchAll(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/gi)];
+  if(tm.length>=2){
+    const toMin = m=>{ let h = parseInt(m[1],10)%12; if(/PM/i.test(m[3])) h+=12; return h*60 + parseInt(m[2]||'0',10); };
+    d.openMin = toMin(tm[0]); d.closeMin = toMin(tm[1]);
+  }
+  const idx = n=>NB_DAY_NAMES.findIndex(x=>x.toLowerCase()===n.toLowerCase());
+  const rm = t.match(/(Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo)\s+a\s+(lunes|martes|miércoles|jueves|viernes|sábado|domingo)/i);
+  if(rm){ const a=idx(rm[1]), b=idx(rm[2]); if(a>=0 && b>=a){ d.days=[]; for(let i=a;i<=b;i++) d.days.push(i); } return d; }
+  const found = NB_DAY_NAMES.map((n,i)=>({n,i})).filter(x=>new RegExp(x.n, 'i').test(t)).map(x=>x.i);
+  if(found.length) d.days = found;
+  return d;
+}
+function nbTimeOptions(sel){
+  let o='';
+  for(let m=360;m<=1380;m+=30){ o+='<option value="'+m+'"'+(m===sel?' selected':'')+'>'+nbFmtTime(m)+'</option>'; }
+  return o;
+}
+function nbDayChipsHtml(days, fnName){
+  return NB_DAY_SHORT.map((d,i)=>'<button type="button" class="nb-day'+(days.includes(i)?' on':'')+'" onclick="'+fnName+'('+i+')">'+d+'</button>').join('');
+}
+// (v1.6.0) Estado del registro: días Lun–Sáb, abre 9 AM, cierra 7 PM.
+let nbDays = [0,1,2,3,4,5], nbOpenMin = 540, nbCloseMin = 1140;
 function renderBizCreateForm(){
-  // La pregunta de tipo es el PRIMER CAMPO dentro del mismo formulario
-  // (app real): 3 tarjetas radio, la elegida en verde.
   const page = $('#negocios-page');
-  bizPhoto = null;
-  bizStep = 0;
-  bizCategory = bizCatsForType(bizCreateType)[0];
+  // (v1.6.0) Registro en 4 pasos: tipo → categoría → nombre/datos →
+  // vista previa + horario + foto. La colonia y el costo de envío ya no
+  // se preguntan aquí: se ponen después en «Mi negocio» (la ficha).
+  bizPhoto = null; nbDays = [0,1,2,3,4,5]; nbOpenMin = 540; nbCloseMin = 1140;
   const typeCard = (t, icon, title, desc) => '<button type="button" id="nb-type-'+t+'" class="radio-card'+(bizCreateType===t?' sel':'')+'" onclick="setBizType(\''+t+'\')">'
-    + '<span style="font-size:26px">'+icon+'</span><span><b>'+title+'</b><span class="muted">'+desc+'</span></span></button>';
+    + '<span class="cat-check">✓</span><span style="font-size:26px">'+icon+'</span><span><b>'+title+'</b><span class="muted">'+desc+'</span></span></button>';
   page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()")
     + '<h2>Crear un negocio</h2>'
     + '<p class="muted mt">Primero dinos de qué tipo es tu negocio: de eso depende cómo te ven los clientes y qué vas a administrar en la app.</p>'
-    + '<div class="card warn"><b>Versión gratis: solo puedes crear un negocio en SanFerGo. Con el Paquete Premium ($100 al mes) puedes crear más negocios y tu negocio sale destacado, con insignia y sin límites.</b></div>'
     + '<div id="biz-create-gate"></div>'
     + '<div id="nb-steps-ind" style="margin-top:10px"></div>'
     + '<div id="nb-step0">'
@@ -7799,36 +8066,34 @@ function renderBizCreateForm(){
     + typeCard('catalogo','📖','Solo quiero mostrar mi catálogo','Tus productos y servicios se ven dentro de la app, con foto y precio. El cliente te contacta con el botón de WhatsApp o de llamada.')
     + typeCard('citas','📅','Trabajo con citas','Para uñas, pestañas, peluquería y servicios por hora: tus servicios se ven aquí con precio y duración, y el cliente reserva su cita en la app.')
     + '<button class="btn" onclick="nbNext(0)">Siguiente</button>'
+    // (v1.6.0) El aviso de la versión gratis vive ABAJO del paso 1, no
+    // arriba de todos los pasos.
+    + '<div class="card warn" style="margin-top:14px"><b>Versión gratis: solo puedes crear un negocio en SanFerGo. Con el Paquete Premium ($100 al mes) puedes crear más negocios y hacerle publicidad a tu negocio y llegar a más clientes.</b></div>'
     + '</div>'
-    // (v1.4.54) Nombre y categoría viven en su propio paso (antes iban
-    // en el paso 1 con el tipo): el nombre sigue siendo un campo de
-    // texto y la categoría son botones bonitos en rejilla de 2 columnas.
+    // (v1.6.0) Paso 2: solo la categoría (el nombre se movió al paso 3).
     + '<div id="nb-step1" class="hidden">'
-    + '<label class="mt">Nombre del negocio</label><input id="nb-name" placeholder="Ej. Tacos El Buen Sabor">'
     + '<label class="mt">Categoría</label>'
     + '<div id="nb-cat-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'+bizCatsForType(bizCreateType).map(c=>catCard(c)).join('')+'</div>'
     + '<input type="hidden" id="nb-cat" value="'+esc(bizCategory)+'">'
     + '<button class="btn" onclick="nbNext(1)">Siguiente</button>'
     + '<button class="btn ghost" onclick="showBizStep(0)">Regresar</button>'
     + '</div>'
+    // (v1.6.0) Paso 3: nombre + qué vende + WhatsApp.
     + '<div id="nb-step2" class="hidden">'
+    + '<label class="mt">Nombre del negocio</label><input id="nb-name" placeholder="Ej. Tacos El Buen Sabor">'
     + '<label class="mt">¿Qué vende o qué hace tu negocio?</label><input id="nb-desc" placeholder="Ej. Tacos de pastor y de bistec, quesadillas y aguas frescas.">'
     + '<label class="mt">WhatsApp del negocio</label><input id="nb-wa" placeholder="Ej. 961 000 0000" inputmode="tel">'
     + '<button class="btn" onclick="nbNext(2)">Siguiente</button>'
     + '<button class="btn ghost" onclick="showBizStep(1)">Regresar</button>'
     + '</div>'
+    // (v1.6.0) Paso 4: vista previa como la ven los clientes + horario
+    // con días y horas + foto de portada + enviar.
     + '<div id="nb-step3" class="hidden">'
-    + '<label class="mt">¿En qué colonia está tu negocio?</label><select id="nb-colony"><option value="">Elige una colonia…</option>'+bizZoneOptions('')+'</select>'
-    + '<label class="mt">Horario</label><input id="nb-schedule" placeholder="Ej. Lunes a sábado, 9 AM a 7 PM">'
-    + '<div id="nb-fee-wrap"'+(bizCreateType==='entrega'?'':' class="hidden"')+'><label class="mt">Costo del envío a domicilio (lo paga el cliente al mototaxista)</label><input id="nb-fee" type="number" min="20" step="5" value="20" inputmode="numeric"><p class="muted mt">De $20 en adelante, de cinco en cinco. El dinero de tus productos es tuyo; el envío es para el mototaxista.</p></div>'
-    + '<button class="btn" onclick="nbNext(3)">Siguiente</button>'
-    + '<button class="btn ghost" onclick="showBizStep(2)">Regresar</button>'
-    + '</div>'
-    + '<div id="nb-step4" class="hidden">' 
-    + '<div class="photobox"><b>Foto de tu negocio o de tu producto</b><div id="nb-prev"></div>'
-    + '<input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizPhoto=d; document.getElementById(\'nb-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
+    + '<div id="nb-preview"></div>'
+    + '<div id="nb-schedule-box"></div>'
+    + '<input type="file" id="nb-photo-input" accept="image/*" class="hidden" onchange="fileToPhoto(this, d=>{bizPhoto=d; renderNbPreview();}, true)">'
     + '<button class="btn" onclick="submitBusiness()">Enviar la solicitud de mi negocio</button>'
-    + '<button class="btn ghost" onclick="showBizStep(3)">Regresar</button>'
+    + '<button class="btn ghost" onclick="showBizStep(2)">Regresar</button>'
     + '</div>';
   showBizStep(0);
   // Puerta de la versión gratis: con 1 negocio y sin premium/admin, el
@@ -7850,8 +8115,8 @@ function renderBizCreateForm(){
 }
 function showBizStep(n){
   bizStep = n;
-  for(let i=0;i<5;i++){ const el = document.getElementById('nb-step'+i); if(el) el.classList.toggle('hidden', i!==n); }
-  const ind = document.getElementById('nb-steps-ind'); if(ind) ind.innerHTML = wizSteps(n, 5);
+  for(let i=0;i<4;i++){ const el = document.getElementById('nb-step'+i); if(el) el.classList.toggle('hidden', i!==n); }
+  const ind = document.getElementById('nb-steps-ind'); if(ind) ind.innerHTML = wizSteps(n, 4);
   // (v1.5.1) Al entrar al paso 2 se repinta la rejilla de categorías según
   // el tipo elegido en el paso 1 (el usuario puede volver y cambiarlo).
   if(n===1){
@@ -7860,6 +8125,7 @@ function showBizStep(n){
     if(grid) grid.innerHTML = cats.map(c=>catCard(c)).join('');
     if(!cats.includes(bizCategory)){ bizCategory = cats[0]; const hid = document.getElementById('nb-cat'); if(hid) hid.value = bizCategory; }
   }
+  if(n===3) renderNbPreview();
 }
 function nbNext(step){
   if(!validateBizStep(step)) return;
@@ -7871,23 +8137,18 @@ function validateBizStep(step){
     return true;
   }
   if(step===1){
-    // (v1.4.54) Nombre y categoría viven en su propio paso: los dos son
-    // obligatorios para avanzar.
-    const name = ($('#nb-name').value||'').trim();
+    // (v1.6.0) El paso 2 es solo la categoría.
     const cat = ($('#nb-cat').value||'').trim();
-    if(name.length < 2) return toast('Escribe el nombre de tu negocio.'), false;
     if(!cat) return toast('Elige la categoría de tu negocio.'), false;
   }
   if(step===2){
+    // (v1.6.0) El paso 3 es nombre + qué vende + WhatsApp.
+    const name = ($('#nb-name').value||'').trim();
     const sells = ($('#nb-desc').value||'').trim();
     const wa = ($('#nb-wa').value||'').replace(/\D/g,'');
+    if(name.length < 2) return toast('Escribe el nombre de tu negocio.'), false;
     if(sells.length < 3) return toast('Cuéntanos qué vende o qué hace tu negocio.'), false;
     if(wa.length < 10) return toast('Escribe tu WhatsApp completo a 10 dígitos.'), false;
-  }
-  if(step===3 && bizCreateType==='entrega'){
-    const feeEl = document.getElementById('nb-fee');
-    const fee = feeEl ? parseInt(feeEl.value, 10) : 20;
-    if(isNaN(fee) || fee < 20 || fee % 5 !== 0) return toast('El costo del envío va de $20 en adelante, de cinco en cinco.'), false;
   }
   return true;
 }
@@ -7912,26 +8173,61 @@ function setBizType(t){
   // restablece a la primera válida (showBizStep(1) repinta la rejilla).
   const cats = bizCatsForType(t);
   if(!cats.includes(bizCategory)){ bizCategory = cats[0]; const hid = document.getElementById('nb-cat'); if(hid) hid.value = bizCategory; }
-  const fw = document.getElementById('nb-fee-wrap');
-  if(fw) fw.classList.toggle('hidden', t!=='entrega');
+}
+// (v1.6.0) Vista previa del paso 4: así se verá el negocio para los
+// clientes, con su portada, su nombre, sus etiquetas, su descripción, su
+// horario y su botón de WhatsApp.
+function renderNbPreview(){
+  const box = document.getElementById('nb-preview'); if(!box) return;
+  const name = (($('#nb-name')||{}).value||'').trim() || 'Tu negocio';
+  const desc = (($('#nb-desc')||{}).value||'').trim();
+  const sched = nbScheduleText(nbDays, nbOpenMin, nbCloseMin);
+  box.innerHTML = '<h3 class="mt2">Así se verá tu negocio</h3>'
+    + '<div class="card white">'
+    + (bizPhoto ? '<img src="'+bizPhoto+'" style="width:100%;height:192px;object-fit:cover;border-radius:14px;display:block">'
+      : '<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#9ca3af"><span>Sin foto</span><button type="button" class="btn" style="background:#f59e0b;width:auto" onclick="document.getElementById(\'nb-photo-input\').click()">Subir foto de portada</button></div>')
+    + (bizPhoto ? '<button type="button" class="btn ghost small" style="margin-top:8px" onclick="document.getElementById(\'nb-photo-input\').click()">Cambiar foto de portada</button>' : '')
+    + '<h2 class="mt">'+esc(name)+'</h2>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span class="chip">'+bizTypeLabel(bizCreateType)+'</span>'
+    + (bizCategory ? '<span class="chip">'+esc(bizCategory)+'</span>' : '')
+    + '<span class="chip">ABIERTO</span></div>'
+    + (desc?'<p class="mt">'+esc(desc)+'</p>':'')
+    + (sched?'<p class="muted">Horario: '+esc(sched)+'</p>':'')
+    + '<button type="button" class="btn small" style="width:auto">WhatsApp</button>'
+    + '</div>';
+  const sb = document.getElementById('nb-schedule-box');
+  if(sb) sb.innerHTML = '<h3 class="mt2">Horario</h3>'
+    + '<p class="muted mt">¿Qué días abre tu negocio?</p>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+nbDayChipsHtml(nbDays, 'nbToggleDay')+'</div>'
+    + '<div style="display:flex;gap:8px;margin-top:10px"><div class="flex1"><label class="mt">Abre</label><select onchange="nbOpenMin=parseInt(this.value,10);renderNbPreview()">'+nbTimeOptions(nbOpenMin)+'</select></div>'
+    + '<div class="flex1"><label class="mt">Cierra</label><select onchange="nbCloseMin=parseInt(this.value,10);renderNbPreview()">'+nbTimeOptions(nbCloseMin)+'</select></div></div>';
+}
+function nbToggleDay(i){
+  const k = nbDays.indexOf(i);
+  if(k>=0) nbDays.splice(k,1); else nbDays.push(i);
+  renderNbPreview();
 }
 async function submitBusiness(){
   if(!myAccount){ toast('Primero inicia sesión.'); openLogin('login'); return; }
   const name = ($('#nb-name').value||'').trim(), desc = ($('#nb-desc').value||'').trim(), wa = ($('#nb-wa').value||'').trim();
-  const category = ($('#nb-cat').value||'').trim(), colony = ($('#nb-colony').value||'').trim(), schedule = ($('#nb-schedule').value||'').trim();
-  let fee = 20;
-  const feeEl = document.getElementById('nb-fee');
-  if(feeEl){ fee = parseInt(feeEl.value, 10); if(isNaN(fee) || fee < 20 || fee % 5 !== 0) return toast('El costo del envío va de $20 en adelante, de cinco en cinco.'); }
+  const category = ($('#nb-cat').value||'').trim();
+  const schedule = nbScheduleText(nbDays, nbOpenMin, nbCloseMin);
   if(name.length < 2) return toast('Pon el nombre del negocio.');
   if(!wa) return toast('Pon el WhatsApp del negocio.');
+  if(!nbDays.length) return toast('Elige al menos un día de atención.');
+  if(nbCloseMin <= nbOpenMin) return toast('La hora de cierre debe ser después de la de apertura.');
   try {
-    await api('/api/request-business', { token: store.token, name, type: bizCreateType, description: desc, whatsapp: wa, photo: bizPhoto, category, colony, schedule, delivery_fee: fee });
+    // (v1.6.0) La colonia y el costo de envío ya no se preguntan en el
+    // registro: colonia vacía y envío $20 por defecto; se ponen después
+    // en «Mi negocio» (la ficha).
+    const j = await api('/api/request-business', { token: store.token, name, type: bizCreateType, description: desc, whatsapp: wa, photo: bizPhoto, category, colony: '', schedule, delivery_fee: 20 });
+    const id = j.business && j.business.id;
     const page = $('#negocios-page');
-    page.innerHTML = backPill('Volver a Negocios', "bizScreen='main';renderNegocios()")
+    page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()")
       + '<h2>¡Solicitud enviada!</h2>'
       + '<p class="mt">Tu negocio quedó pendiente de revisión. El administrador de SanFerGo lo revisa y, cuando lo acepte, aparecerá en esta sección para todos los clientes.</p>'
       + '<p class="muted mt">Mientras tanto ya puedes ir preparando tu negocio: en la pantalla de Negocios, en «Mi negocio», sube tus productos/servicios y deja lista tu ficha para que, en cuanto te activen, los clientes lo vean así.</p>'
-      + '<button class="btn" onclick="bizScreen=\'main\';renderNegocios()">Volver a Negocios</button>';
+      + (id ? '<button class="btn" onclick="openBusiness('+id+')">Terminar de configurar tu negocio</button>' : '<button class="btn" onclick="bizScreen=\'main\';renderNegocios()">Volver a Negocios</button>');
   } catch(e){ toast(e.message); }
 }
 async function renderBizMine(){
@@ -8015,10 +8311,11 @@ async function renderBizManage(){
       bizItemPhoto = null; // la foto es por producto/servicio: al repintar la pestaña no queda la del anterior
       tab.innerHTML = '<div class="card white"><h3>'+(isProd?'Productos':'Servicios')+'</h3>'
         + '<p class="muted mt">'+(b.is_premium ? (isProd?'Productos ilimitados · Paquete Premium':'Servicios ilimitados · Paquete Premium') : items.length+' de '+max+' '+(isProd?'productos':'servicios')+' · Versión gratis (con el Paquete Premium son ilimitados)')+'</p>'
-        + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
+        + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(it.section?' · '+esc(it.section):'')+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
           + '<span><button class="btn ghost small" style="width:auto;margin:0" onclick="bizToggleAvail(\''+(isProd?'product':'service')+'\','+it.id+','+(it.available===0?1:0)+')">'+(it.available===0?'Disponible':'No disponible')+'</button> '
           + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItem(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></div>').join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
         + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
+        + '<label class="mt">Apartado (opcional)</label><input id="bi-section" list="bi-sections" placeholder="Ej. Tacos"><datalist id="bi-sections">'+bizSectionsOf(b, isProd?'product':'service').map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>'
         + '<label class="mt">Descripción (opcional)</label><input id="bi-desc" placeholder="Ej. Con queso y pepperoni">'
         + '<label class="mt">Precio</label><input id="bi-price" type="number" min="1" placeholder="120">'
         + (isProd ? '<label class="chk"><input type="checkbox" id="bi-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bi-dur" type="number" min="5" placeholder="30">')
@@ -8097,15 +8394,15 @@ async function bizSaveFicha(id){
   } catch(e){ toast(e.message); }
 }
 async function bizAddItem(id, kind){
-  const name = ($('#bi-name').value||'').trim(), desc = ($('#bi-desc').value||'').trim(), price = parseFloat($('#bi-price').value);
+  const name = ($('#bi-name').value||'').trim(), desc = ($('#bi-desc').value||'').trim(), price = parseFloat($('#bi-price').value), section = ($('#bi-section').value||'').trim();
   if(!name || !price) return toast('Pon el nombre y el precio.');
   try {
     if(kind==='product'){
       const avail = document.getElementById('bi-avail') ? (document.getElementById('bi-avail').checked ? 1 : 0) : 1;
-      await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizItemPhoto });
+      await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizItemPhoto, section });
     } else {
       const dur = parseInt(($('#bi-dur')||{}).value || '', 10);
-      await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizItemPhoto });
+      await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizItemPhoto, section });
     }
     bizItemPhoto = null;
     toast(kind==='product' ? 'Producto agregado.' : 'Servicio agregado.');
@@ -8115,12 +8412,12 @@ async function bizAddItem(id, kind){
 async function bizToggleAvail(kind, id, val){
   try {
     await api(kind==='product' ? '/api/set-product-available' : '/api/set-service-available', { token: store.token, [kind==='product'?'product_id':'service_id']: id, available: val });
-    renderBizManage();
+    renderNegocios();
   } catch(e){ toast(e.message); }
 }
 async function bizDelItem(kind, id){
   if(!confirm('¿Borrar este '+(kind==='product'?'producto':'servicio')+'?')) return;
-  try { await api(kind==='product' ? '/api/delete-product' : '/api/delete-service', { token: store.token, [kind==='product'?'product_id':'service_id']: id }); renderBizManage(); }
+  try { await api(kind==='product' ? '/api/delete-product' : '/api/delete-service', { token: store.token, [kind==='product'?'product_id':'service_id']: id }); renderNegocios(); }
   catch(e){ toast(e.message); }
 }
 async function bizCancelApptOwner(id){
@@ -8132,7 +8429,7 @@ async function bizSetOrder(oid, status){
   catch(e){ toast(e.message); }
 }
 async function bizToggleOpen(id, open){
-  try { await api('/api/update-business', { token: store.token, business_id: id, open }); toast(open ? 'Negocio abierto.' : 'Negocio cerrado.'); renderBizManage(); }
+  try { await api('/api/update-business', { token: store.token, business_id: id, open }); toast(open ? 'Negocio abierto.' : 'Negocio cerrado.'); renderNegocios(); }
   catch(e){ toast(e.message); }
 }
 function bizOrderStatusText(o){
@@ -8392,3 +8689,5 @@ document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && myDri
 </script>
 </body>
 </html>
+
+
