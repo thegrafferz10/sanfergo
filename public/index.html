@@ -722,7 +722,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.6.5'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.6.6'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7464,6 +7464,7 @@ function scrollBizMenu(){ if(!bizDetailMenu) return; bizDetailMenu = false; cons
 function renderNegocios(){
   const page = $('#negocios-page'); if(!page) return;
   if(bizScreen==='detail') return renderBizDetail();
+  if(bizScreen==='cover') return renderBizCoverGuide();
   if(bizScreen==='create') return renderBizCreateForm();
   if(bizScreen==='mine') return renderBizMine();
   if(bizScreen==='manage') return renderBizManage();
@@ -7783,7 +7784,7 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
     + '<button type="button" class="backpill" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;margin:0;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18)" onclick="bizScreen=\'main\';renderNegocios()">‹ Regresar</button>'
     + (isOwner ? '<button type="button" class="btn small" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827" onclick="document.getElementById(\'biz-cover-input\').click()">📷 Cambiar portada</button>' : '')
     + '</div>'
-    + '<input type="file" id="biz-cover-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'photo\')">'
+    + '<input type="file" id="biz-cover-input" accept="image/*" class="hidden" onchange="bizCoverStart(this, \'profile\')">'
     + '<input type="file" id="biz-logo-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'logo\')">';
   const initials = esc((b.name||'?').trim().charAt(0).toUpperCase());
   // (v1.6.5 rev, diseño aprobado v5) Fila del logo con los conteos a la
@@ -8029,6 +8030,173 @@ async function bizProfileSetPhoto(input, which){
     } catch(e){ toast(e.message); }
   }, true);
 }
+// (v1.6.6) Guía para subir la foto de portada (diseño aprobado): al
+// elegir la foto, en vez de guardarla directo, se abre esta pantalla de
+// vista previa: la portada tal como se verá (280px, con el logo REAL del
+// negocio encima), se arrastra para acomodar lo que se ve, y al confirmar
+// se endereza según EXIF, se recorta a la proporción de la portada en la
+// posición elegida y se baja a 1600px de ancho. Sirve igual para
+// "Cambiar portada" del perfil y para el paso 4 del registro; el logo NO
+// pasa por aquí (sigue directo con bizProfileSetPhoto).
+let bizCoverPick = null, bizCoverDraft = null;
+function bizCoverStart(input, ctx){
+  const f = input.files && input.files[0];
+  input.value = ''; // permite volver a elegir el mismo archivo
+  if(!f) return;
+  if(!/^image\//.test(f.type || '')) return toast('Elige una imagen.');
+  // En el registro, el formulario se reconstruye al volver, así que se
+  // guarda un borrador con lo ya escrito para restaurarlo.
+  if(ctx === 'create' && !bizCoverDraft){
+    bizCoverDraft = {
+      name: (($('#nb-name') || {}).value || '').trim(),
+      desc: (($('#nb-desc') || {}).value || '').trim(),
+      wa: (($('#nb-wa') || {}).value || '').trim(),
+      cat: bizCategory, type: bizCreateType,
+      days: nbDays.slice(), openMin: nbOpenMin, closeMin: nbCloseMin,
+      logo: bizLogo, photo: bizPhoto
+    };
+  }
+  if(bizCoverPick && bizCoverPick.url) URL.revokeObjectURL(bizCoverPick.url);
+  bizCoverPick = {
+    file: f, url: URL.createObjectURL(f), posY: 50, ctx,
+    logo: ctx === 'profile' ? (bizDetailBiz && bizDetailBiz.logo) : (bizCoverDraft ? bizCoverDraft.logo : bizLogo),
+    name: ctx === 'profile' ? (bizDetailBiz && bizDetailBiz.name) : ((bizCoverDraft && bizCoverDraft.name) || 'Tu negocio')
+  };
+  bizScreen = 'cover';
+  renderNegocios();
+}
+function bizCoverBack(){
+  const ctx = bizCoverPick ? bizCoverPick.ctx : 'profile';
+  if(bizCoverPick && bizCoverPick.url) URL.revokeObjectURL(bizCoverPick.url);
+  bizCoverPick = null;
+  if(ctx === 'create') return bizCoverBackToCreate();
+  bizScreen = 'detail'; renderBizDetail();
+}
+function bizCoverBackToCreate(){
+  const d = bizCoverDraft || {};
+  bizCoverDraft = null;
+  bizScreen = 'create';
+  bizCreateType = d.type || 'entrega'; bizCategory = d.cat || 'Panadería';
+  renderBizCreateForm();
+  bizPhoto = d.photo || null; bizLogo = d.logo || null;
+  nbDays = (d.days || [0, 1, 2, 3, 4, 5]).slice(); nbOpenMin = d.openMin || 540; nbCloseMin = d.closeMin || 1140;
+  const set = (id, v)=>{ const el = document.getElementById(id); if(el) el.value = v || ''; };
+  set('nb-name', d.name); set('nb-desc', d.desc); set('nb-wa', d.wa); set('nb-cat', d.cat);
+  showBizStep(3);
+}
+function bizCoverPickAgain(){
+  const inp = document.getElementById('biz-cover-pick-input');
+  if(inp) inp.click();
+}
+function bizCoverPickFile(input){
+  const ctx = bizCoverPick ? bizCoverPick.ctx : 'profile';
+  bizCoverStart(input, ctx);
+}
+function renderBizCoverGuide(){
+  const page = $('#negocios-page'); if(!page) return;
+  const pick = bizCoverPick;
+  if(!pick){ if(bizCoverDraft) return bizCoverBackToCreate(); return bizCoverBack(); }
+  const initial = esc(((pick.name || '?').trim().charAt(0) || '?').toUpperCase());
+  page.innerHTML = backPill('Foto de portada', "bizCoverBack()")
+    + '<div style="position:relative;margin:14px -16px 0">'
+    + '<div id="biz-cover-guide-strip" style="width:100%;height:280px;overflow:hidden;position:relative;touch-action:none;cursor:grab">'
+    + '<img id="biz-cover-guide-img" src="' + pick.url + '" draggable="false" style="width:100%;height:280px;object-fit:cover;object-position:50% ' + pick.posY + '%;display:block;pointer-events:none">'
+    + '</div></div>'
+    + '<div style="display:flex;align-items:flex-end;margin-top:-52px;position:relative">'
+    + '<div style="flex:1;min-width:0"></div>'
+    + '<div style="position:relative;flex:none;background:linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%">'
+    + (pick.logo ? '<img src="' + pick.logo + '" style="width:104px;height:104px;border-radius:50%;object-fit:cover;display:block;background:#fff">' : '<div style="width:104px;height:104px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">' + initial + '</div>')
+    + '</div>'
+    + '<div style="flex:1;min-width:0"></div>'
+    + '</div>'
+    + '<p class="muted center" style="margin-top:8px">↕ Arrastra la foto para acomodar lo que se ve</p>'
+    + '<div class="card warn" style="margin-top:8px">💡 <b>Tip:</b> usa una foto horizontal de 1600 x 1150 o más grande, con el texto y el logo centrados</div>'
+    + '<div style="margin-top:12px"><button class="btn" onclick="bizCoverUse()">Usar esta foto</button>'
+    + '<button class="btn ghost" onclick="bizCoverPickAgain()">Elegir otra foto</button></div>'
+    + '<input type="file" id="biz-cover-pick-input" accept="image/*" class="hidden" onchange="bizCoverPickFile(this)">';
+  bizCoverDragInit();
+}
+function bizCoverDragInit(){
+  const strip = document.getElementById('biz-cover-guide-strip');
+  const img = document.getElementById('biz-cover-guide-img');
+  if(!strip || !img || !bizCoverPick) return;
+  let dragging = false, startY = 0, startPos = 50;
+  const overflow = ()=>{
+    const cw = strip.clientWidth, ch = strip.clientHeight;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    if(!iw || !ih || !cw || !ch) return 0;
+    const s = Math.max(cw / iw, ch / ih);
+    return Math.max(0, ih * s - ch);
+  };
+  strip.addEventListener('pointerdown', e=>{
+    dragging = true; startY = e.clientY; startPos = bizCoverPick.posY;
+    try{ strip.setPointerCapture(e.pointerId); }catch(err){}
+    strip.style.cursor = 'grabbing';
+  });
+  strip.addEventListener('pointermove', e=>{
+    if(!dragging) return;
+    const ov = overflow();
+    if(!ov) return;
+    // Arrastrar hacia abajo muestra más de arriba: la posición baja.
+    bizCoverPick.posY = Math.max(0, Math.min(100, startPos - ((e.clientY - startY) / ov) * 100));
+    img.style.objectPosition = '50% ' + bizCoverPick.posY + '%';
+  });
+  const end = ()=>{ dragging = false; strip.style.cursor = 'grab'; };
+  strip.addEventListener('pointerup', end);
+  strip.addEventListener('pointercancel', end);
+}
+async function bizCoverProcess(file, posY){
+  // Endereza según EXIF (createImageBitmap con imageOrientation, con
+  // Image normal de respaldo), recorta a la proporción de la tira de
+  // vista previa en la posición vertical elegida y baja a 1600px de
+  // ancho como máximo, JPEG 0.85. Nunca agranda la foto.
+  let src = null, w = 0, h = 0, url = null;
+  try {
+    if(window.createImageBitmap) src = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch(e){ src = null; }
+  if(src){ w = src.width; h = src.height; }
+  else {
+    url = URL.createObjectURL(file);
+    src = await new Promise((res, rej)=>{ const im = new Image(); im.onload = ()=>res(im); im.onerror = ()=>rej(new Error('No se pudo leer la foto.')); im.src = url; });
+    w = src.naturalWidth; h = src.naturalHeight;
+  }
+  try {
+    const strip = document.getElementById('biz-cover-guide-strip');
+    let A = 1600 / 1150;
+    if(strip && strip.clientWidth && strip.clientHeight) A = strip.clientWidth / strip.clientHeight;
+    let cw = w, ch = w / A;
+    if(ch > h){ ch = h; cw = h * A; }
+    const sx = (w - cw) / 2;
+    const sy = Math.max(0, Math.min(h - ch, (posY / 100) * (h - ch)));
+    const outW = Math.min(1600, Math.round(cw));
+    const outH = Math.max(1, Math.round(outW / A));
+    const cv = document.createElement('canvas');
+    cv.width = outW; cv.height = outH;
+    cv.getContext('2d').drawImage(src, sx, sy, cw, ch, 0, 0, outW, outH);
+    return cv.toDataURL('image/jpeg', 0.85);
+  } finally {
+    if(url) URL.revokeObjectURL(url);
+    if(src && src.close) src.close();
+  }
+}
+async function bizCoverUse(){
+  const pick = bizCoverPick;
+  if(!pick || !pick.file) return;
+  try {
+    const dataUrl = await bizCoverProcess(pick.file, pick.posY);
+    if(pick.ctx === 'create'){
+      if(bizCoverDraft) bizCoverDraft.photo = dataUrl;
+      bizPhoto = dataUrl;
+      bizCoverPick = null;
+      return bizCoverBackToCreate();
+    }
+    const b = bizDetailBiz; if(!b) return;
+    await api('/api/update-business', { token: store.token, business_id: b.id, photo: dataUrl });
+    toast('Portada actualizada.');
+    bizCoverPick = null;
+    bizScreen = 'detail'; renderBizDetail();
+  } catch(e){ toast(e.message || 'No se pudo subir la foto.'); }
+}
 // Seguir / Me gusta / Compartir (v1.6.0, solo clientes).
 async function bizFollow(id){
   if(!store.token){ toast('Primero inicia sesión.'); openLogin('login'); return; }
@@ -8084,7 +8252,14 @@ async function bizProfileSaveSchedule(id){
 function bizGearItem(icon, label, fn){
   return '<button type="button" style="display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:12px 10px;font-size:15px;font-weight:600;border-radius:10px" onclick="'+fn+'"><span style="font-size:18px">'+icon+'</span>'+esc(label)+'</button>';
 }
-function bizGearToggle(){ bizGearOpen = !bizGearOpen; renderBizDetail(); }
+// (v1.6.6) Al abrir el engranaje se cierra el diálogo de publicidad: si
+// no, su título quedaba suelto detrás del menú, abajo de los botones de
+// contacto. El anuncio solo se sube desde el menú del engranaje.
+function bizGearToggle(){
+  bizGearOpen = !bizGearOpen;
+  if(bizGearOpen){ bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; }
+  renderBizDetail();
+}
 function bizGearGo(tab){
   const b = bizDetailBiz; if(!b) return;
   bizGearOpen = false; bizTab = tab; openBusinessManage(b.id, false);
@@ -8410,7 +8585,7 @@ function renderBizCreateForm(){
     + '<div id="nb-step3" class="hidden">'
     + '<div id="nb-preview"></div>'
     + '<div id="nb-schedule-box"></div>'
-    + '<input type="file" id="nb-photo-input" accept="image/*" class="hidden" onchange="fileToPhoto(this, d=>{bizPhoto=d; renderNbPreview();}, true)">'
+    + '<input type="file" id="nb-photo-input" accept="image/*" class="hidden" onchange="bizCoverStart(this, \'create\')">'
     + '<input type="file" id="nb-logo-input" accept="image/*" class="hidden" onchange="fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)">'
     + '<button class="btn" onclick="submitBusiness()">Enviar la solicitud de mi negocio</button>'
     + '<button class="btn ghost" onclick="showBizStep(2)">Regresar</button>'
