@@ -549,6 +549,9 @@ input[type=file]{padding:8px}
    se elige con botones bonitos como los del tipo, en rejilla de 2 columnas. */
 .radio-card .cat-check{display:none;float:right;width:22px;height:22px;border-radius:50%;background:var(--green);color:#fff;font-size:14px;font-weight:800;line-height:22px;text-align:center}
 .radio-card.sel .cat-check{display:inline-block}
+/* (v1.6.1) Tarjetas de categoría en rejilla de 2 columnas: el contenido
+   no debe empujar la columna fuera de la pantalla. */
+#nb-cat-grid .radio-card{min-width:0;overflow-wrap:break-word}
 /* (v1.6.0) Bolitas de días del horario (registro y perfil del negocio). */
 .nb-day{width:44px;height:44px;border-radius:99px;border:2px solid var(--line);background:#fff;font-weight:700;color:#111827}
 .nb-day.on{background:var(--green);border-color:var(--green);color:#fff}
@@ -709,7 +712,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.6.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.6.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7331,7 +7334,7 @@ async function adminViewBizCatalog(id){
    servicios ilimitados, pedidos y citas ilimitados, estadísticas,
    publicidad gratis. Topes gratis: 10 productos, 10 servicios,
    30 pedidos/citas al mes. */
-let bizScreen = 'main', bizCurrent = null, bizCreateType = 'entrega', bizCategory = 'Panadería', bizCart = {}, bizPhoto = null, bizItemPhoto = null, bizFromAdmin = false, bizStep = 0;
+let bizScreen = 'main', bizCurrent = null, bizCreateType = 'entrega', bizCategory = 'Panadería', bizCart = {}, bizPhoto = null, bizLogo = null, bizItemPhoto = null, bizFromAdmin = false, bizStep = 0;
 let bizOrderShow = false, bizBookId = null, bizOrderDone = null;
 function bizTypeLabel(t){ return t==='entrega' ? 'Pedir a domicilio' : t==='catalogo' ? 'Catálogo y contacto' : 'Reservar cita'; }
 let bizCatFilter = 'Todas';
@@ -7352,7 +7355,9 @@ function bizCatsForType(t){ return BIZ_CATS_BY_TYPE[t] || BIZ_CATEGORIES; }
 // rejilla de 2 columnas, con palomita verde en la elegida. El valor vive en
 // #nb-cat (oculto) para que submitBusiness lo lea igual que antes.
 const BIZ_CAT_META = {'Panadería':['🍞','Pan y repostería'],'Comida':['🍽️','Restaurantes y antojitos'],'Tienda / Abarrotes':['🛒','Tienda y abarrotes'],'Uñas':['💅','Manicura y pedicura'],'Pestañas':['👁️','Pestañas y cejas'],'Peluquería / Barbería':['💈','Cortes y barbería'],'Farmacia':['💊','Medicinas y farmacia'],'Otro':['✨','Otro tipo de negocio']};
-const catCard = (c) => { const m = BIZ_CAT_META[c] || ['✨','']; return '<button type="button" id="nb-cat-'+esc(c)+'" class="radio-card'+(bizCategory===c?' sel':'')+'" style="margin-top:0" onclick="setBizCat(\''+esc(c)+'\')"><span class="cat-check">✓</span><span style="font-size:26px">'+m[0]+'</span><span><b>'+esc(c)+'</b><span class="muted">'+m[1]+'</span></span></button>'; };
+const catCard = (c) => { const m = BIZ_CAT_META[c] || ['✨','']; return '<button type="button" id="nb-cat-'+esc(c)+'" class="radio-card'+(bizCategory===c?' sel':'')+'" style="margin-top:0;min-width:0" onclick="setBizCat(\''+esc(c)+'\')"><span class="cat-check">✓</span><span style="display:block;font-size:26px;line-height:1.2">'+m[0]+'</span><b style="display:block;margin-top:6px">'+esc(c)+'</b><span class="muted" style="display:block;margin-top:2px">'+m[1]+'</span></button>'; };
+// (v1.6.1) Las tarjetas de categoría van en rejilla de 2 columnas: el
+// contenido no debe empujar la columna fuera de la pantalla.
 function bizZoneOptions(sel){
   return (PLACES||[]).map(p=>'<option value="'+esc(p.name)+'"'+(sel===p.name?' selected':'')+'>'+esc(p.name)+'</option>').join('');
 }
@@ -8052,15 +8057,15 @@ function renderBizCreateForm(){
   // (v1.6.0) Registro en 4 pasos: tipo → categoría → nombre/datos →
   // vista previa + horario + foto. La colonia y el costo de envío ya no
   // se preguntan aquí: se ponen después en «Mi negocio» (la ficha).
-  bizPhoto = null; nbDays = [0,1,2,3,4,5]; nbOpenMin = 540; nbCloseMin = 1140;
+  bizPhoto = null; bizLogo = null; nbDays = [0,1,2,3,4,5]; nbOpenMin = 540; nbCloseMin = 1140;
   const typeCard = (t, icon, title, desc) => '<button type="button" id="nb-type-'+t+'" class="radio-card'+(bizCreateType===t?' sel':'')+'" onclick="setBizType(\''+t+'\')">'
-    + '<span class="cat-check">✓</span><span style="font-size:26px">'+icon+'</span><span><b>'+title+'</b><span class="muted">'+desc+'</span></span></button>';
+    + '<span class="cat-check">✓</span><span style="display:block;font-size:26px;line-height:1.2">'+icon+'</span><b style="display:block;margin-top:6px">'+title+'</b><span class="muted" style="display:block;margin-top:2px">'+desc+'</span></button>';
   page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()")
     + '<h2>Crear un negocio</h2>'
-    + '<p class="muted mt">Primero dinos de qué tipo es tu negocio: de eso depende cómo te ven los clientes y qué vas a administrar en la app.</p>'
     + '<div id="biz-create-gate"></div>'
     + '<div id="nb-steps-ind" style="margin-top:10px"></div>'
     + '<div id="nb-step0">'
+    + '<p class="muted mt">Primero dinos de qué tipo es tu negocio: de eso depende cómo te ven los clientes y qué vas a administrar en la app.</p>'
     + '<label class="mt">¿De qué tipo es tu negocio?</label>'
     + typeCard('entrega','🚚','Vendo productos y quiero entrega a domicilio','Tus productos se venden dentro de la app, con foto y precio. El cliente pide aquí y un mototaxi de SanFerGo lo lleva a su casa.')
     + typeCard('catalogo','📖','Solo quiero mostrar mi catálogo','Tus productos y servicios se ven dentro de la app, con foto y precio. El cliente te contacta con el botón de WhatsApp o de llamada.')
@@ -8092,6 +8097,7 @@ function renderBizCreateForm(){
     + '<div id="nb-preview"></div>'
     + '<div id="nb-schedule-box"></div>'
     + '<input type="file" id="nb-photo-input" accept="image/*" class="hidden" onchange="fileToPhoto(this, d=>{bizPhoto=d; renderNbPreview();}, true)">'
+    + '<input type="file" id="nb-logo-input" accept="image/*" class="hidden" onchange="fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)">'
     + '<button class="btn" onclick="submitBusiness()">Enviar la solicitud de mi negocio</button>'
     + '<button class="btn ghost" onclick="showBizStep(2)">Regresar</button>'
     + '</div>';
@@ -8186,6 +8192,12 @@ function renderNbPreview(){
     + '<div class="card white">'
     + (bizPhoto ? '<img src="'+bizPhoto+'" style="width:100%;height:192px;object-fit:cover;border-radius:14px;display:block">'
       : '<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#9ca3af"><span>Sin foto</span><button type="button" class="btn" style="background:#f59e0b;width:auto" onclick="document.getElementById(\'nb-photo-input\').click()">Subir foto de portada</button></div>')
+    // (v1.6.1) Logo/foto de perfil en la vista previa, como en el perfil
+    // del negocio: círculo centrado sobre la portada + botón Subir logo.
+    + '<div style="display:flex;justify-content:center;margin-top:-52px"><div style="width:104px;height:104px;border-radius:50%;border:4px solid #fff;background:#e5e7eb;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:#6b7280">'
+    + (bizLogo ? '<img src="'+bizLogo+'" style="width:100%;height:100%;object-fit:cover;display:block">' : esc((name||'N')[0]||'N'))
+    + '</div></div>'
+    + '<div style="text-align:center"><button type="button" class="btn ghost small" style="margin-top:8px" onclick="document.getElementById(\'nb-logo-input\').click()">'+(bizLogo?'Cambiar logo':'Subir logo')+'</button></div>'
     + (bizPhoto ? '<button type="button" class="btn ghost small" style="margin-top:8px" onclick="document.getElementById(\'nb-photo-input\').click()">Cambiar foto de portada</button>' : '')
     + '<h2 class="mt">'+esc(name)+'</h2>'
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span class="chip">'+bizTypeLabel(bizCreateType)+'</span>'
@@ -8220,7 +8232,7 @@ async function submitBusiness(){
     // (v1.6.0) La colonia y el costo de envío ya no se preguntan en el
     // registro: colonia vacía y envío $20 por defecto; se ponen después
     // en «Mi negocio» (la ficha).
-    const j = await api('/api/request-business', { token: store.token, name, type: bizCreateType, description: desc, whatsapp: wa, photo: bizPhoto, category, colony: '', schedule, delivery_fee: 20 });
+    const j = await api('/api/request-business', { token: store.token, name, type: bizCreateType, description: desc, whatsapp: wa, photo: bizPhoto, logo: bizLogo, category, colony: '', schedule, delivery_fee: 20 });
     const id = j.business && j.business.id;
     const page = $('#negocios-page');
     page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()")
