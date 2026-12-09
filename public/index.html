@@ -20,7 +20,7 @@
 <link rel="icon" href="/icon.png" type="image/png">
 <link rel="stylesheet" href="maplibre-gl.css">
 <style>
-:root{--green:#0f7a3d;--green2:#12a150;--amber:#f2a81d;--dark:#111827;--muted:#6b7280;--line:#e5e7eb;--bg:#ffffff;--card:#f9fafb;--blue:#2b7de9;--red:#dc2626}
+:root{--green:#0f7a3d;--green2:#12a150;--orange:#f97316;--amber:#f2a81d;--dark:#111827;--muted:#6b7280;--line:#e5e7eb;--bg:#ffffff;--card:#f9fafb;--blue:#2b7de9;--red:#dc2626}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--dark);-webkit-tap-highlight-color:transparent}
@@ -36,6 +36,7 @@ h1{font-size:26px}h2{font-size:20px}h3{font-size:17px}
 .badge{background:var(--red);color:#fff;border-radius:999px;min-width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;padding:0 6px}
 .btn{display:block;width:100%;text-align:center;padding:15px 18px;border-radius:14px;font-size:17px;font-weight:700;background:var(--green);color:#fff;margin-top:12px}
 .btn.amber{background:var(--amber);color:#111}
+.btn.orange{background:var(--orange);color:#fff}
 .btn.blue{background:var(--blue)}
 .btn.ghost{background:#fff;color:var(--dark);border:1.5px solid var(--line)}
 .btn.danger{background:var(--red)}
@@ -50,6 +51,8 @@ h1{font-size:26px}h2{font-size:20px}h3{font-size:17px}
 .big{font-size:34px;font-weight:800}
 .price{font-size:30px;font-weight:800;color:var(--green)}
 .chip{display:inline-block;background:#e8f5ee;color:var(--green);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.green{background:var(--green);color:#fff}
+.chip.orange{background:var(--orange);color:#fff}
 .chip.amber{background:#fef3c7;color:#92400e}
 .chip.blue{background:#dbeafe;color:#1d4ed8}
 .chip.red{background:#fee2e2;color:#991b1b}
@@ -603,6 +606,8 @@ label.chk{display:flex;gap:8px;align-items:center;font-size:15px;margin-top:8px}
 textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff}
 .tabbtn{flex:1;padding:12px 6px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-weight:700;font-size:14px}
 .tabbtn.on{background:#14532d;color:#fff;border-color:#14532d}
+/* (v1.6.3) Títulos de sección del perfil con barra verde, como el diseño aprobado. */
+.biz-sec{border-left:4px solid var(--green2);padding-left:10px}
 .admingrid .count{position:absolute;top:8px;right:8px;background:var(--amber);color:#fff;border-radius:999px;padding:2px 8px;font-size:12px;font-weight:800}
 </style>
 </head>
@@ -712,7 +717,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.6.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.6.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7274,7 +7279,20 @@ async function renderAdminStores(){
   try {
     const j = await api('/api/admin-businesses?token=' + encodeURIComponent(store.token));
     const list = (j.businesses||[]).filter(b=>b.status==='activo'||b.status==='suspendido');
+    // (v1.6.3) Publicidad que suben los negocios desde su perfil: la
+    // pendiente se aprueba o se rechaza aquí; la aprobada ya sale en el
+    // carrusel de Negocios y se puede quitar del carrusel.
+    let adsHtml = '';
+    try {
+      const ja = await api('/api/admin-business-ads?token=' + encodeURIComponent(store.token));
+      const ads = ja.ads || [];
+      const pend = ads.filter(a=>a.status==='pendiente');
+      const appr = ads.filter(a=>a.status==='aprobado');
+      if(pend.length) adsHtml += '<h3 class="mt2">Publicidad por revisar ('+pend.length+')</h3>' + pend.map(bizAdAdminCard).join('');
+      if(appr.length) adsHtml += '<h3 class="mt2">Publicidad aprobada ('+appr.length+')</h3>' + appr.map(bizAdAdminCard).join('');
+    } catch(e){}
     body.innerHTML = '<div class="card"><b>Tiendas</b><p class="muted mt">Los negocios ya aprobados en SanFerGo. Pica uno para ver su catálogo de productos y servicios; desde aquí los suspendes, los reactivas, les pones su plan o los eliminas.</p></div>'
+      + adsHtml
       + (list.length ? list.map(b=>'<div class="card white"><div class="flex">'
         + (b.photo?'<img class="avatar" src="'+b.photo+'">':'<div class="avatar"></div>')
         + '<div class="flex1"><b>'+esc(b.name)+'</b>'
@@ -7290,6 +7308,25 @@ async function renderAdminStores(){
   } catch(e){ body.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
 /* --- Catálogo de un negocio (solo lectura, desde Tiendas) (v1.4.99) --- */
+// (v1.6.3) Tarjeta de una publicidad subida por un negocio, en Tiendas.
+function bizAdAdminCard(a){
+  return '<div class="card white"><div class="flex">'
+    + '<img src="'+a.image+'" style="width:96px;height:60px;object-fit:cover;border-radius:12px">'
+    + '<div class="flex1"><b>'+esc(a.business_name||('Negocio #'+a.business_id))+'</b>'
+    + (a.text ? '<div class="muted">'+esc(a.text)+'</div>' : '')
+    + '<div class="muted">'+esc(a.status)+' · '+fmtDateTime(a.created_at)+'</div></div></div>'
+    + (a.status==='pendiente'
+      ? '<div class="btnrow"><button class="btn small" onclick="adminSetBizAd('+a.id+',\'aprobado\')">Aprobar</button><button class="btn danger small" onclick="adminSetBizAd('+a.id+',\'rechazado\')">Rechazar</button></div>'
+      : '<div class="btnrow"><button class="btn ghost small" onclick="adminSetBizAd('+a.id+',\'rechazado\')">Quitar del carrusel</button></div>')
+    + '</div>';
+}
+async function adminSetBizAd(id, status){
+  try {
+    await api('/api/set-business-ad-status', { token: store.token, ad_id: id, status });
+    toast(status==='aprobado' ? 'Publicidad aprobada: ya sale en el carrusel de Negocios.' : 'Publicidad rechazada.');
+    renderAdminStores();
+  } catch(e){ toast(e.message); }
+}
 async function adminViewBizCatalog(id){
   const page = $('#admin-page');
   page.innerHTML = '<button class="backpill" onclick="renderAdminStores()">‹ Regresar</button><div id="admin-body"><p class="muted mt">Cargando…</p></div>';
@@ -7364,7 +7401,10 @@ function bizZoneOptions(sel){
 function openNegocios(){ if(!negociosCanEnter()){ toast('Negocios está bloqueado por ahora.'); return; } bizScreen = 'main'; bizCurrent = null; bizFromAdmin = false; go('negocios'); }
 function openMandados(){ if(!mandadosCanEnter()){ toast('Mandados está bloqueado por ahora.'); return; } go('mandados'); } // v1.4.79: espejo de openNegocios (v1.4.64)
 let bizDetailMenu = false; // (v1.4.58) al abrir desde un anuncio, la ficha baja directo al menú (sus productos/servicios)
-function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizBookId = null; bizOrderDone = null; go('negocios'); }
+function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizBookId = null; bizOrderDone = null;
+  // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
+  // diálogos de edición empiezan cerrados.
+  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; go('negocios'); }
 // (v1.6.2) "Administrar" va directo al perfil del negocio, sin la pantalla
 // intermedia: con 1 negocio abre su perfil; sin negocio abre el registro;
 // con varios muestra la lista para elegir.
@@ -7556,6 +7596,9 @@ async function renderBizAdsCarousel(wrapId){
 // (v1.6.0) Estado del perfil del negocio (una sola página estilo
 // Facebook: la dueña edita desde ahí mismo, el cliente solo ve/pide).
 let bizDetailBiz = null, bizProfileEditSchedule = false, bizProfileShowAdd = null, bizProfileItemPhoto = null;
+// (v1.6.3) Estado del rediseño del perfil: menú del engranaje, diálogo
+// de publicidad, y editores de descripción y contacto/ubicación.
+let bizGearOpen = false, bizAdOpen = false, bizAdPhoto = null, bizProfileEditDesc = false, bizProfileEditContact = false;
 let bizSchedDays = [0,1,2,3,4,5], bizSchedOpen = 540, bizSchedClose = 1140;
 // Agrupa productos/servicios por apartado, en el orden en que aparece
 // cada apartado; los que no tienen apartado van primero, sin título.
@@ -7591,6 +7634,7 @@ async function renderBizDetail(){
     const waLink = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent(waMsg);
     const mapsUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(((b.colony||'') ? b.colony + ', ' : '') + 'San Fernando, Chiapas, México');
     let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl);
+    if(bizAdOpen && isOwner) html += bizAdDialogHtml(b);
     if(!b.open){ html += '<div class="card warn"><b>Este negocio está cerrado ahorita: puedes ver su catálogo, pero los pedidos se reciben cuando abra ('+esc(b.schedule||'pregunta por WhatsApp')+').</b></div>'; }
     if(bizOrderDone){
       html += '<div class="card white" style="border:2px solid #16a34a;background:#f0fdf4"><h2>¡Pedido enviado!</h2>'
@@ -7600,11 +7644,17 @@ async function renderBizDetail(){
       return;
     }
     if(b.type === 'entrega'){
-      html += '<button class="btn" style="margin-top:12px" onclick="scrollBizMenu()">🛺 Pedir a domicilio</button>'
-        + '<p class="muted center" style="margin-top:6px">Tu pedido se hace desde la app y lo lleva un mototaxi de SanFerGo.</p>';
       html += bizProfileMenuHtml(b, 'product', isOwner, true);
       html += '<div id="biz-cart"></div>';
       html += bizProfilePhotosHtml(b, isOwner);
+      // (v1.6.3) "Pedir a domicilio" ya no va en medio del perfil: es una
+      // barra flotante abajo, siempre visible mientras se ve el perfil
+      // (dueña y clientes). La vista de Negocios no tiene barra de
+      // navegación abajo, así que va pegada al borde inferior.
+      html += '<div style="height:120px"></div>'
+        + '<div id="biz-order-bar" style="position:fixed;left:0;right:0;bottom:0;z-index:35;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px))">'
+        + '<div style="max-width:640px;margin:0 auto"><button class="btn" style="margin:0;background:linear-gradient(90deg,#12a150,#f97316)" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})">🛺 Pedir a domicilio</button>'
+        + '<p class="muted center" style="margin-top:6px">Tu pedido se hace desde la app y lo lleva un mototaxi de SanFerGo.</p></div></div>';
       box.innerHTML = html;
       renderBizCart(b);
       scrollBizMenu();
@@ -7650,44 +7700,85 @@ async function renderBizDetail(){
 // (v1.6.0) Cabecera del perfil: portada, logo centrado, nombre, fila de
 // Seguir/Me gusta/Compartir (solo cliente), etiquetas, descripción,
 // horario, WhatsApp/Llamar/Cómo llegar y el aviso de pendiente (dueña).
+// (v1.6.3) Rediseño aprobado: portada a sangre completa y sin recorte,
+// logo con aro degradado verde→naranja, engranaje junto al nombre con
+// menú flotante, seguidores/me gusta también para la dueña, descripción
+// y contacto editables, colores verde/naranja.
 function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
-  let h = '<div style="position:relative">'
-    + (b.photo?'<img src="'+b.photo+'" style="width:100%;height:210px;object-fit:cover;border-radius:14px;display:block">':'<div style="height:210px;background:#f3f4f6;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#9ca3af">Sin foto de portada</div>')
+  // Portada a sangre completa (sin márgenes laterales ni esquinas
+  // redondeadas, como la portada de Facebook): la foto se muestra
+  // COMPLETA, a lo ancho, con su proporción natural — la altura se
+  // adapta a la imagen. Sin foto, degradado verde→naranja.
+  let h = '<div class="biz-cover" style="position:relative;margin:0 -16px">'
+    + (b.photo?'<img id="biz-cover-photo" src="'+b.photo+'" style="width:100%;display:block">':'<div class="biz-cover-gradient" style="min-height:180px;background:linear-gradient(135deg,#12a150,#f97316)"></div>')
     + (isOwner ? '<button type="button" class="btn small" style="position:absolute;top:10px;right:10px;width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827" onclick="document.getElementById(\'biz-cover-input\').click()">📷 Cambiar portada</button>' : '')
     + '</div>'
     + '<input type="file" id="biz-cover-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'photo\')">'
     + '<input type="file" id="biz-logo-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'logo\')">';
   const initials = esc((b.name||'?').trim().charAt(0).toUpperCase());
   h += '<div style="display:flex;justify-content:center;margin-top:-52px;position:relative">'
-    + (b.logo?'<img src="'+b.logo+'" style="width:104px;height:104px;border-radius:50%;object-fit:cover;border:4px solid #fff;background:#fff">':'<div style="width:104px;height:104px;border-radius:50%;background:var(--green);color:#fff;border:4px solid #fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">'+initials+'</div>')
+    + '<div style="background:linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%">'
+    + (b.logo?'<img src="'+b.logo+'" style="width:104px;height:104px;border-radius:50%;object-fit:cover;display:block;background:#fff">':'<div style="width:104px;height:104px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">'+initials+'</div>')
+    + '</div>'
     + (isOwner ? '<button type="button" title="Cambiar logo" style="position:absolute;left:calc(50% + 26px);bottom:4px;width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:#e5e7eb;font-size:16px;line-height:30px" onclick="document.getElementById(\'biz-logo-input\').click()">📷</button>' : '')
     + '</div>';
-  h += '<h2 class="mt" style="text-align:center">'+esc(b.name)+'</h2>'
-    + (b.is_premium ? '<p class="center"><span class="chip amber">★ PREMIUM · VERIFICADO</span></p>' : '');
+  // (v1.6.3) Nombre con el engranaje al lado (dueña): abre el menú
+  // flotante para configurar el negocio. El botón de "Administrar mi
+  // negocio" ya no sale aparte: todo eso vive en este menú.
+  let nameRow = '<div class="mt" style="display:flex;align-items:center;justify-content:center;gap:8px;position:relative">'
+    + '<h2 style="margin:0;text-align:center">'+esc(b.name)+'</h2>'
+    + (isOwner ? '<button type="button" aria-label="Configurar negocio" style="flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;line-height:1" onclick="bizGearToggle()">⚙️</button>' : '');
+  if(isOwner && bizGearOpen){
+    nameRow += '<div id="biz-gear-menu" style="position:absolute;top:44px;right:0;z-index:50;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.18);min-width:250px;padding:6px;text-align:left">'
+      + bizGearItem('📣','Subir publicidad',"bizAdOpen=true;bizGearOpen=false;renderBizDetail()")
+      + bizGearItem('💳','Administrar suscripción',"bizGearGo('premium')")
+      + bizGearItem('✏️','Editar ficha del negocio',"bizGearGo('ficha')")
+      + bizGearItem('📦','Ver pedidos',"bizGearGo(bizDetailBiz.type==='citas'?'citas':'pedidos')")
+      + bizGearItem('📊','Estadísticas',"bizGearGo('stats')")
+      + bizGearItem('🔗','Compartir mi negocio',"bizGearOpen=false;renderBizDetail();bizShare()")
+      + '</div>';
+  }
+  nameRow += '</div>';
+  h += nameRow;
+  if(isOwner && bizGearOpen) h += '<div style="position:fixed;inset:0;z-index:40" onclick="bizGearOpen=false;renderBizDetail()"></div>';
+  h += (b.is_premium ? '<p class="center"><span class="chip amber">★ PREMIUM · VERIFICADO</span></p>' : '');
   if(!isMine){
     h += '<div style="display:flex;gap:8px;margin-top:10px">'
       + '<button type="button" class="btn" style="flex:1" onclick="bizFollow('+b.id+')">'+(b.following ? '✓ Siguiendo' : '+ Seguir')+'</button>'
       + '<button type="button" class="btn" style="flex:1;background:'+(b.liked ? '#dc2626' : '#ef4444')+'" onclick="bizLike('+b.id+')">'+(b.liked ? '♥ Te gusta' : '♥ Me gusta')+'</button>'
-      + '<button type="button" class="btn ghost" style="flex:1" onclick="bizShare()">↗ Compartir</button></div>'
-      + '<p class="muted center" style="margin-top:6px">'+(b.followers||0)+' seguidores · '+(b.likes||0)+' me gusta</p>';
+      + '<button type="button" class="btn ghost" style="flex:1" onclick="bizShare()">↗ Compartir</button></div>';
   }
+  // (v1.6.3) Seguidores y me gusta también para la dueña, como en
+  // Facebook: antes solo los veía el cliente.
+  h += '<p class="muted center" style="margin-top:6px">'+(b.followers||0)+' seguidores · '+(b.likes||0)+' me gusta</p>';
+  // (v1.6.3) Etiquetas con los colores de la app: ABIERTO verde relleno,
+  // categoría naranja rellena, tipo verde claro.
   h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;justify-content:center"><span class="chip">'+bizTypeLabel(b.type)+'</span>'
-    + (b.category ? '<span class="chip">'+esc(b.category)+'</span>' : '')
-    + '<span class="chip '+(b.open?'':'red')+'">'+(b.open?'ABIERTO':'CERRADO')+'</span></div>'
-    + (b.description?'<p class="mt" style="text-align:center">'+esc(b.description)+'</p>':'')
-    + (b.colony ? '<p class="muted mt" style="text-align:center">Está en: '+esc(b.colony)+'</p>' : '');
+    + (b.category ? '<span class="chip orange">'+esc(b.category)+'</span>' : '')
+    + '<span class="chip '+(b.open?'green':'red')+'">'+(b.open?'ABIERTO':'CERRADO')+'</span></div>';
+  // (v1.6.3) La dueña edita la descripción desde aquí mismo.
+  if(bizProfileEditDesc){
+    h += bizDescEditorHtml(b);
+  } else if(b.description){
+    h += '<p class="mt" style="text-align:center">'+esc(b.description)
+      + (isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenDescEditor()">Editar</button>' : '')+'</p>';
+  } else if(isOwner){
+    h += '<p class="mt center"><button type="button" class="linklike" onclick="bizProfileOpenDescEditor()">Agregar descripción</button></p>';
+  }
+  h += (b.colony ? '<p class="muted mt" style="text-align:center">Está en: '+esc(b.colony)+'</p>' : '');
   if(bizProfileEditSchedule){
     h += bizScheduleEditorHtml(b);
   } else {
     h += '<p class="muted" style="text-align:center">'+(b.schedule ? 'Horario: '+esc(b.schedule) : 'Horario: pregunta por WhatsApp')
       + (isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenScheduleEditor()">Editar horario</button>' : '')+'</p>';
   }
+  // (v1.6.3) WhatsApp verde, Llamar naranja, Cómo llegar blanco con borde
+  // gris; la dueña edita el contacto y la ubicación desde aquí mismo.
   h += '<div class="btnrow"><a class="btn small" style="text-decoration:none;text-align:center" href="'+waLink+'">WhatsApp</a>'
-    + '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="tel:'+esc(b.whatsapp||'')+'">Llamar</a>'
+    + '<a class="btn small" style="text-decoration:none;text-align:center;background:var(--orange)" href="tel:'+esc(b.whatsapp||'')+'">Llamar</a>'
     + '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="'+mapsUrl+'" target="_blank" rel="noopener">Cómo llegar</a></div>';
-  // (v1.6.2) La dueña administra todo desde su perfil: pedidos, ficha,
-  // estadísticas y Premium viven en las pestañas de administrar.
-  if(isOwner) h += '<button type="button" class="btn ghost" style="margin-top:10px" onclick="openBusinessManage('+b.id+', false)">⚙️ Administrar mi negocio</button>';
+  if(isOwner) h += '<p class="center mt"><button type="button" class="linklike" onclick="bizProfileOpenContactEditor()">Editar contacto y ubicación</button></p>';
+  if(bizProfileEditContact) h += bizContactEditorHtml(b);
   if(isMine && b.status!=='activo'){
     h += '<div class="card warn"><b>Tu negocio todavía está pendiente de que el administrador lo active. Ya puedes dejar listo todo: sube tus servicios/productos y tu ficha; en cuanto te activen, los clientes lo verán así.</b></div>';
   }
@@ -7699,7 +7790,7 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor){
   const items = isProd ? (b.products||[]) : (b.services||[]);
   const groups = bizGroupItems(items);
   const title = isProd ? 'Sus productos' : 'Sus servicios';
-  let h = '<h3 class="mt2"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
+  let h = '<h3 class="mt2 biz-sec"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
   if(!groups.length){
     h += '<p class="muted center mt">'+(isProd ? 'Este negocio aún no sube sus productos.' : 'Este negocio aún no sube sus servicios.')+'</p>';
   } else {
@@ -7710,7 +7801,7 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor){
     }).join('');
   }
   if(isOwner){
-    h += '<button class="btn small" style="width:auto" onclick="bizProfileShowAdd=\''+kind+'\';renderBizDetail()">+ Agregar '+(isProd?'producto':'servicio')+'</button>';
+    h += '<button class="btn orange small" style="width:auto" onclick="bizProfileShowAdd=\''+kind+'\';renderBizDetail()">+ Agregar '+(isProd?'producto':'servicio')+'</button>';
     if(bizProfileShowAdd===kind) h += bizProfileAddFormHtml(b, kind);
   }
   return h;
@@ -7796,13 +7887,13 @@ async function bizProfileAddItem(id, kind){
     renderBizDetail();
   } catch(e){ toast(e.message); }
 }
-// Galería del negocio: la portada + las fotos subidas (v1.6.0).
+// Galería del negocio: SOLO las fotos subidas con "+ Agregar foto"
+// (v1.6.3). La portada ya NO sale aquí: es la foto de arriba.
 function bizProfilePhotosHtml(b, isOwner){
   const imgs = [];
-  if(b.photo) imgs.push({ src:b.photo, id:null });
   (b.photos||[]).forEach(ph=>imgs.push({ src:ph.image, id:ph.id }));
-  let h = '<h3 class="mt2">Fotos del negocio</h3>';
-  if(isOwner) h += '<button class="btn small" style="width:auto" onclick="document.getElementById(\'biz-gallery-input\').click()">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" class="hidden" onchange="bizProfileAddPhoto(this)">';
+  let h = '<h3 class="mt2 biz-sec">Fotos del negocio</h3>';
+  if(isOwner) h += '<button class="btn orange small" style="width:auto" onclick="document.getElementById(\'biz-gallery-input\').click()">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" class="hidden" onchange="bizProfileAddPhoto(this)">';
   if(!imgs.length) h += '<p class="muted center mt">Aún no hay fotos.</p>';
   else h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">'+imgs.map(im=>'<div style="position:relative"><img src="'+im.src+'" style="width:100%;height:110px;object-fit:cover;border-radius:12px;display:block">'+(isOwner&&im.id?'<button type="button" style="position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:14px" onclick="bizProfileDelPhoto('+im.id+')">✕</button>':'')+'</div>').join('')+'</div>';
   return h;
@@ -7877,6 +7968,68 @@ async function bizProfileSaveSchedule(id){
   try {
     await api('/api/update-business', { token: store.token, business_id: id, schedule: nbScheduleText(bizSchedDays, bizSchedOpen, bizSchedClose) });
     bizProfileEditSchedule = false; toast('Horario guardado.'); renderBizDetail();
+  } catch(e){ toast(e.message); }
+}
+// (v1.6.3) Menú flotante del engranaje (dueña): cada opción abre su
+// destino; "Ver pedidos" es "Citas" para negocios de citas.
+function bizGearItem(icon, label, fn){
+  return '<button type="button" style="display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:12px 10px;font-size:15px;font-weight:600;border-radius:10px" onclick="'+fn+'"><span style="font-size:18px">'+icon+'</span>'+esc(label)+'</button>';
+}
+function bizGearToggle(){ bizGearOpen = !bizGearOpen; renderBizDetail(); }
+function bizGearGo(tab){
+  const b = bizDetailBiz; if(!b) return;
+  bizGearOpen = false; bizTab = tab; openBusinessManage(b.id, false);
+}
+// (v1.6.3) Editar la descripción desde el perfil (dueña).
+function bizProfileOpenDescEditor(){ bizProfileEditDesc = true; renderBizDetail(); }
+function bizDescEditorHtml(b){
+  return '<div class="card white"><h3>Descripción de tu negocio</h3>'
+    + '<label class="mt">¿Qué vende o qué hace tu negocio?</label><input id="bd-desc" value="'+esc(b.description||'')+'" placeholder="Ej. Pan recién horneado en horno de leña">'
+    + '<div class="btnrow"><button class="btn small" onclick="bizProfileSaveDesc('+b.id+')">Guardar descripción</button><button class="btn ghost small" onclick="bizProfileEditDesc=false;renderBizDetail()">Cancelar</button></div></div>';
+}
+async function bizProfileSaveDesc(id){
+  const desc = ($('#bd-desc').value||'').trim();
+  try {
+    await api('/api/update-business', { token: store.token, business_id: id, description: desc });
+    bizProfileEditDesc = false; toast('Descripción guardada.'); renderBizDetail();
+  } catch(e){ toast(e.message); }
+}
+// (v1.6.3) Editar contacto y ubicación desde el perfil (dueña): el
+// WhatsApp alimenta el botón de WhatsApp y el de Llamar; la colonia
+// alimenta "Cómo llegar" (colonia + San Fernando, Chiapas, como antes).
+function bizProfileOpenContactEditor(){ bizProfileEditContact = true; renderBizDetail(); }
+function bizContactEditorHtml(b){
+  return '<div class="card white"><h3>Contacto y ubicación</h3>'
+    + '<label class="mt">WhatsApp del negocio</label><input id="bec-wa" inputmode="tel" value="'+esc(b.whatsapp||'')+'" placeholder="Ej. 961 000 0000">'
+    + '<label class="mt">¿En qué colonia está tu negocio?</label><select id="bec-colony"><option value="">—</option>'+bizZoneOptions(b.colony||'')+'</select>'
+    + '<p class="muted mt">La ubicación es la que ven los clientes al picar "Cómo llegar".</p>'
+    + '<div class="btnrow"><button class="btn small" onclick="bizProfileSaveContact('+b.id+')">Guardar contacto</button><button class="btn ghost small" onclick="bizProfileEditContact=false;renderBizDetail()">Cancelar</button></div></div>';
+}
+async function bizProfileSaveContact(id){
+  const wa = ($('#bec-wa').value||'').trim();
+  const colony = ($('#bec-colony').value||'').trim();
+  if(!wa) return toast('Pon el WhatsApp del negocio.');
+  try {
+    await api('/api/update-business', { token: store.token, business_id: id, whatsapp: wa, colony });
+    bizProfileEditContact = false; toast('Contacto y ubicación guardados.'); renderBizDetail();
+  } catch(e){ toast(e.message); }
+}
+// (v1.6.3) Subir publicidad desde el engranaje: imagen horizontal +
+// texto corto; queda pendiente hasta que el admin la apruebe en Tiendas.
+function bizAdDialogHtml(b){
+  return '<div class="card white"><h3>Subir publicidad</h3>'
+    + '<p class="muted mt">Tu anuncio se manda a revisión: cuando el administrador lo apruebe, sale en el carrusel de Negocios y al tocarlo los clientes llegan a tu negocio.</p>'
+    + '<div class="photobox"><b>Imagen horizontal del anuncio *</b><div class="muted">Formato horizontal: es el banner que sale arriba en Negocios. Súbela en horizontal para que se vea completa.</div><div id="biz-ad-prev">'+(bizAdPhoto?'<img src="'+bizAdPhoto+'">':'')+'</div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizAdPhoto=d; document.getElementById(\'biz-ad-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
+    + '<label class="mt">Texto corto (opcional)</label><input id="biz-ad-text" maxlength="120" placeholder="Ej. Pan recién horneado todos los días">'
+    + '<div class="btnrow"><button class="btn small" onclick="bizAdUpload()">Enviar a revisión</button><button class="btn ghost small" onclick="bizAdOpen=false;bizAdPhoto=null;renderBizDetail()">Cancelar</button></div></div>';
+}
+async function bizAdUpload(){
+  const b = bizDetailBiz; if(!b) return;
+  const text = ($('#biz-ad-text').value||'').trim();
+  if(!bizAdPhoto) return toast('Sube la imagen de tu publicidad.');
+  try {
+    await api('/api/upload-business-ad', { token: store.token, business_id: b.id, image: bizAdPhoto, text });
+    bizAdOpen = false; bizAdPhoto = null; toast('Tu publicidad se mandó a revisión.'); renderBizDetail();
   } catch(e){ toast(e.message); }
 }
 function bizCartAdd(pid){ bizCartSet(pid, 1); }
