@@ -706,7 +706,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.5.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.5.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7336,6 +7336,20 @@ let bizSearch = ''; // texto del buscador de Negocios (filtra negocios y product
 let bizListCache = []; // negocios activos con sus productos/servicios, ya cargados por renderBizMain
 function bizTypeAction(t){ return t==='entrega' ? 'Ver productos y pedir' : t==='catalogo' ? 'Ver su catálogo' : 'Ver servicios y reservar cita'; }
 const BIZ_CATEGORIES = ['Panadería','Comida','Tienda / Abarrotes','Uñas','Pestañas','Peluquería / Barbería','Farmacia','Otro'];
+// (v1.5.1) Las categorías del paso 2 dependen del tipo elegido en el paso 1:
+// para citas solo tienen sentido los servicios por hora; para entrega a
+// domicilio solo los que venden productos; el catálogo muestra todas.
+const BIZ_CATS_BY_TYPE = {
+  entrega: ['Panadería','Comida','Tienda / Abarrotes','Farmacia','Otro'],
+  catalogo: BIZ_CATEGORIES,
+  citas: ['Uñas','Pestañas','Peluquería / Barbería','Otro']
+};
+function bizCatsForType(t){ return BIZ_CATS_BY_TYPE[t] || BIZ_CATEGORIES; }
+// (v1.4.54) La categoría se elige con botones bonitos como los del tipo, en
+// rejilla de 2 columnas, con palomita verde en la elegida. El valor vive en
+// #nb-cat (oculto) para que submitBusiness lo lea igual que antes.
+const BIZ_CAT_META = {'Panadería':['🍞','Pan y repostería'],'Comida':['🍽️','Restaurantes y antojitos'],'Tienda / Abarrotes':['🛒','Tienda y abarrotes'],'Uñas':['💅','Manicura y pedicura'],'Pestañas':['👁️','Pestañas y cejas'],'Peluquería / Barbería':['💈','Cortes y barbería'],'Farmacia':['💊','Medicinas y farmacia'],'Otro':['✨','Otro tipo de negocio']};
+const catCard = (c) => { const m = BIZ_CAT_META[c] || ['✨','']; return '<button type="button" id="nb-cat-'+esc(c)+'" class="radio-card'+(bizCategory===c?' sel':'')+'" style="margin-top:0" onclick="setBizCat(\''+esc(c)+'\')"><span class="cat-check">✓</span><span style="font-size:26px">'+m[0]+'</span><span><b>'+esc(c)+'</b><span class="muted">'+m[1]+'</span></span></button>'; };
 function bizZoneOptions(sel){
   return (PLACES||[]).map(p=>'<option value="'+esc(p.name)+'"'+(sel===p.name?' selected':'')+'>'+esc(p.name)+'</option>').join('');
 }
@@ -7770,15 +7784,9 @@ function renderBizCreateForm(){
   const page = $('#negocios-page');
   bizPhoto = null;
   bizStep = 0;
-  bizCategory = 'Panadería';
+  bizCategory = bizCatsForType(bizCreateType)[0];
   const typeCard = (t, icon, title, desc) => '<button type="button" id="nb-type-'+t+'" class="radio-card'+(bizCreateType===t?' sel':'')+'" onclick="setBizType(\''+t+'\')">'
     + '<span style="font-size:26px">'+icon+'</span><span><b>'+title+'</b><span class="muted">'+desc+'</span></span></button>';
-  // (v1.4.54) La categoría ya no es un menú desplegable: son botones
-  // bonitos como los del tipo, en rejilla de 2 columnas, con palomita
-  // verde en la elegida. El valor vive en #nb-cat (oculto) para que
-  // submitBusiness lo lea igual que antes.
-  const BIZ_CAT_META = {'Panadería':['🍞','Pan y repostería'],'Comida':['🍽️','Restaurantes y antojitos'],'Tienda / Abarrotes':['🛒','Tienda y abarrotes'],'Uñas':['💅','Manicura y pedicura'],'Pestañas':['👁️','Pestañas y cejas'],'Peluquería / Barbería':['💈','Cortes y barbería'],'Farmacia':['💊','Medicinas y farmacia'],'Otro':['✨','Otro tipo de negocio']};
-  const catCard = (c) => { const m = BIZ_CAT_META[c] || ['✨','']; return '<button type="button" id="nb-cat-'+esc(c)+'" class="radio-card'+(bizCategory===c?' sel':'')+'" style="margin-top:0" onclick="setBizCat(\''+esc(c)+'\')"><span class="cat-check">✓</span><span style="font-size:26px">'+m[0]+'</span><span><b>'+esc(c)+'</b><span class="muted">'+m[1]+'</span></span></button>'; };
   page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()")
     + '<h2>Crear un negocio</h2>'
     + '<p class="muted mt">Primero dinos de qué tipo es tu negocio: de eso depende cómo te ven los clientes y qué vas a administrar en la app.</p>'
@@ -7798,8 +7806,8 @@ function renderBizCreateForm(){
     + '<div id="nb-step1" class="hidden">'
     + '<label class="mt">Nombre del negocio</label><input id="nb-name" placeholder="Ej. Tacos El Buen Sabor">'
     + '<label class="mt">Categoría</label>'
-    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'+BIZ_CATEGORIES.map(c=>catCard(c)).join('')+'</div>'
-    + '<input type="hidden" id="nb-cat" value="Panadería">'
+    + '<div id="nb-cat-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'+bizCatsForType(bizCreateType).map(c=>catCard(c)).join('')+'</div>'
+    + '<input type="hidden" id="nb-cat" value="'+esc(bizCategory)+'">'
     + '<button class="btn" onclick="nbNext(1)">Siguiente</button>'
     + '<button class="btn ghost" onclick="showBizStep(0)">Regresar</button>'
     + '</div>'
@@ -7844,6 +7852,14 @@ function showBizStep(n){
   bizStep = n;
   for(let i=0;i<5;i++){ const el = document.getElementById('nb-step'+i); if(el) el.classList.toggle('hidden', i!==n); }
   const ind = document.getElementById('nb-steps-ind'); if(ind) ind.innerHTML = wizSteps(n, 5);
+  // (v1.5.1) Al entrar al paso 2 se repinta la rejilla de categorías según
+  // el tipo elegido en el paso 1 (el usuario puede volver y cambiarlo).
+  if(n===1){
+    const cats = bizCatsForType(bizCreateType);
+    const grid = document.getElementById('nb-cat-grid');
+    if(grid) grid.innerHTML = cats.map(c=>catCard(c)).join('');
+    if(!cats.includes(bizCategory)){ bizCategory = cats[0]; const hid = document.getElementById('nb-cat'); if(hid) hid.value = bizCategory; }
+  }
 }
 function nbNext(step){
   if(!validateBizStep(step)) return;
@@ -7892,6 +7908,10 @@ function setBizType(t){
     const b = document.getElementById('nb-type-'+x);
     if(b) b.classList.toggle('sel', x===t);
   });
+  // (v1.5.1) Si la categoría elegida no existe para el nuevo tipo, se
+  // restablece a la primera válida (showBizStep(1) repinta la rejilla).
+  const cats = bizCatsForType(t);
+  if(!cats.includes(bizCategory)){ bizCategory = cats[0]; const hid = document.getElementById('nb-cat'); if(hid) hid.value = bizCategory; }
   const fw = document.getElementById('nb-fee-wrap');
   if(fw) fw.classList.toggle('hidden', t!=='entrega');
 }
