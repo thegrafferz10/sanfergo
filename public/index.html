@@ -43,6 +43,9 @@ h1{font-size:26px}h2{font-size:20px}h3{font-size:17px}
 .btn.small{padding:10px 14px;font-size:15px;margin-top:8px}
 .btn:disabled{opacity:.5}
 .btnrow{display:flex;gap:10px}.btnrow .btn{flex:1}
+/* (v1.6.5) Botones del perfil compactos: etiquetas en una sola línea. */
+.btnrow.compact{gap:6px}
+.btnrow.compact .btn{padding:9px 6px;font-size:15px;margin-top:0;white-space:nowrap}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:12px}
 .card.white{background:#fff}
 .card.warn{background:#fef3c7;border-color:#fde68a}
@@ -719,7 +722,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.6.4'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.6.5'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7705,7 +7708,7 @@ async function renderBizDetail(){
       // barra flotante abajo, siempre visible mientras se ve el perfil
       // (dueña y clientes). La vista de Negocios no tiene barra de
       // navegación abajo, así que va pegada al borde inferior.
-      html += '<div style="height:120px"></div>'
+      html += '<div style="height:110px"></div>'
         + '<div id="biz-order-bar" style="position:fixed;left:0;right:0;bottom:0;z-index:35;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px))">'
         + '<div style="max-width:640px;margin:0 auto"><button class="btn" style="margin:0;background:linear-gradient(90deg,#12a150,#f97316)" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})">🛺 Pedir a domicilio</button>'
         + '<p class="muted center" style="margin-top:6px">Tu pedido se hace desde la app y lo lleva un mototaxi de SanFerGo.</p></div></div>';
@@ -7761,6 +7764,9 @@ async function renderBizDetail(){
 // (v1.6.4) La portada arranca en el borde superior (sin barra blanca
 // arriba) y tiene altura tope de 280px con recorte centrado: la foto
 // alta ya no ocupa toda la pantalla. El Regresar va ENCIMA de la foto.
+// (v1.6.5 rev, diseño aprobado v5) Sin etiquetas; conteos a la izquierda
+// del logo y Compartir a la derecha; orden nombre → descripción →
+// horario → Seguir/Me gusta → contacto.
 function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
   // Portada a sangre completa (sin márgenes laterales ni esquinas
   // redondeadas, como la portada de Facebook) y desde el borde superior
@@ -7776,16 +7782,25 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
     + '<input type="file" id="biz-cover-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'photo\')">'
     + '<input type="file" id="biz-logo-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'logo\')">';
   const initials = esc((b.name||'?').trim().charAt(0).toUpperCase());
-  h += '<div style="display:flex;justify-content:center;margin-top:-52px;position:relative">'
-    + '<div style="background:linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%">'
+  // (v1.6.5 rev, diseño aprobado v5) Fila del logo con los conteos a la
+  // izquierda y Compartir a la derecha, en el blanco que queda a los
+  // lados del logo: los conteos se ven para dueña y cliente; Compartir
+  // solo para el cliente (la dueña lo tiene en el menú del engranaje).
+  // Las dos columnas flex:1 mantienen el logo centrado.
+  h += '<div style="display:flex;align-items:center;margin-top:-52px;position:relative">'
+    + '<div style="flex:1;min-width:0;text-align:left;font-size:13px;line-height:1.5;color:#6b7280;white-space:nowrap;padding-left:2px">'+(b.followers||0)+' seguidores<br>'+(b.likes||0)+' me gusta</div>'
+    + '<div style="position:relative;flex:none;background:linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%">'
     + (b.logo?'<img src="'+b.logo+'" style="width:104px;height:104px;border-radius:50%;object-fit:cover;display:block;background:#fff">':'<div style="width:104px;height:104px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">'+initials+'</div>')
+    + (isOwner ? '<button type="button" title="Cambiar logo" style="position:absolute;right:-2px;bottom:2px;width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:#e5e7eb;font-size:16px;line-height:30px" onclick="document.getElementById(\'biz-logo-input\').click()">📷</button>' : '')
     + '</div>'
-    + (isOwner ? '<button type="button" title="Cambiar logo" style="position:absolute;left:calc(50% + 26px);bottom:4px;width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:#e5e7eb;font-size:16px;line-height:30px" onclick="document.getElementById(\'biz-logo-input\').click()">📷</button>' : '')
+    + '<div style="flex:1;min-width:0;display:flex;justify-content:flex-end;padding-right:2px">'
+    + (!isMine ? '<button type="button" class="btn ghost small" style="flex:none;margin-top:0" onclick="bizShare()">↗ Compartir</button>' : '')
+    + '</div>'
     + '</div>';
   // (v1.6.3) Nombre con el engranaje al lado (dueña): abre el menú
   // flotante para configurar el negocio. El botón de "Administrar mi
   // negocio" ya no sale aparte: todo eso vive en este menú.
-  let nameRow = '<div class="mt" style="display:flex;align-items:center;justify-content:center;gap:8px;position:relative">'
+  let nameRow = '<div style="margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;position:relative">'
     + '<h2 style="margin:0;text-align:center">'+esc(b.name)+'</h2>'
     + (isOwner ? '<button type="button" aria-label="Configurar negocio" style="flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;line-height:1" onclick="bizGearToggle()">⚙️</button>' : '');
   if(isOwner && bizGearOpen){
@@ -7802,42 +7817,38 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
   h += nameRow;
   if(isOwner && bizGearOpen) h += '<div style="position:fixed;inset:0;z-index:40" onclick="bizGearOpen=false;renderBizDetail()"></div>';
   h += (b.is_premium ? '<p class="center"><span class="chip amber">★ PREMIUM · VERIFICADO</span></p>' : '');
-  if(!isMine){
-    h += '<div style="display:flex;gap:8px;margin-top:10px">'
-      + '<button type="button" class="btn" style="flex:1" onclick="bizFollow('+b.id+')">'+(b.following ? '✓ Siguiendo' : '+ Seguir')+'</button>'
-      + '<button type="button" class="btn" style="flex:1;background:'+(b.liked ? '#dc2626' : '#ef4444')+'" onclick="bizLike('+b.id+')">'+(b.liked ? '♥ Te gusta' : '♥ Me gusta')+'</button>'
-      + '<button type="button" class="btn ghost" style="flex:1" onclick="bizShare()">↗ Compartir</button></div>';
-  }
-  // (v1.6.3) Seguidores y me gusta también para la dueña, como en
-  // Facebook: antes solo los veía el cliente.
-  h += '<p class="muted center" style="margin-top:6px">'+(b.followers||0)+' seguidores · '+(b.likes||0)+' me gusta</p>';
-  // (v1.6.3) Etiquetas con los colores de la app: ABIERTO verde relleno,
-  // categoría naranja rellena, tipo verde claro.
-  h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;justify-content:center"><span class="chip">'+bizTypeLabel(b.type)+'</span>'
-    + (b.category ? '<span class="chip orange">'+esc(b.category)+'</span>' : '')
-    + '<span class="chip '+(b.open?'green':'red')+'">'+(b.open?'ABIERTO':'CERRADO')+'</span></div>';
+  // (v1.6.5 rev, diseño aprobado v5) Orden: nombre → descripción →
+  // horario → Seguir/Me gusta → contacto. Las etiquetas (tipo, categoría,
+  // ABIERTO) ya no salen en el perfil; los conteos viven junto al logo.
   // (v1.6.3) La dueña edita la descripción desde aquí mismo.
   if(bizProfileEditDesc){
     h += bizDescEditorHtml(b);
   } else if(b.description){
-    h += '<p class="mt" style="text-align:center">'+esc(b.description)
+    h += '<p style="text-align:center;margin-top:8px">'+esc(b.description)
       + (isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenDescEditor()">Editar</button>' : '')+'</p>';
   } else if(isOwner){
-    h += '<p class="mt center"><button type="button" class="linklike" onclick="bizProfileOpenDescEditor()">Agregar descripción</button></p>';
+    h += '<p class="center" style="margin-top:8px"><button type="button" class="linklike" onclick="bizProfileOpenDescEditor()">Agregar descripción</button></p>';
   }
-  h += (b.colony ? '<p class="muted mt" style="text-align:center">Está en: '+esc(b.colony)+'</p>' : '');
+  h += (b.colony ? '<p class="muted" style="text-align:center;margin-top:4px">Está en: '+esc(b.colony)+'</p>' : '');
   if(bizProfileEditSchedule){
     h += bizScheduleEditorHtml(b);
   } else {
-    h += '<p class="muted" style="text-align:center">'+(b.schedule ? 'Horario: '+esc(b.schedule) : 'Horario: pregunta por WhatsApp')
+    h += '<p class="muted" style="text-align:center;margin-top:4px">'+(b.schedule ? 'Horario: '+esc(b.schedule) : 'Horario: pregunta por WhatsApp')
       + (isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenScheduleEditor()">Editar horario</button>' : '')+'</p>';
+  }
+  // (v1.6.5 rev) Seguir/Me gusta solos (dos botones): Compartir subió
+  // junto al logo. El corazón de "Me gusta" se queda.
+  if(!isMine){
+    h += '<div class="btnrow compact" style="margin-top:8px">'
+      + '<button type="button" class="btn" style="flex:1" onclick="bizFollow('+b.id+')">'+(b.following ? '✓ Siguiendo' : '+ Seguir')+'</button>'
+      + '<button type="button" class="btn" style="flex:1;background:'+(b.liked ? '#dc2626' : '#ef4444')+'" onclick="bizLike('+b.id+')">'+(b.liked ? '♥ Te gusta' : '♥ Me gusta')+'</button></div>';
   }
   // (v1.6.3) WhatsApp verde, Llamar naranja, Cómo llegar blanco con borde
   // gris; la dueña edita el contacto y la ubicación desde aquí mismo.
-  h += '<div class="btnrow"><a class="btn small" style="text-decoration:none;text-align:center" href="'+waLink+'">WhatsApp</a>'
+  h += '<div class="btnrow compact"><a class="btn small" style="text-decoration:none;text-align:center" href="'+waLink+'">WhatsApp</a>'
     + '<a class="btn small" style="text-decoration:none;text-align:center;background:var(--orange)" href="tel:'+esc(b.whatsapp||'')+'">Llamar</a>'
     + '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="'+mapsUrl+'" target="_blank" rel="noopener">Cómo llegar</a></div>';
-  if(isOwner) h += '<p class="center mt"><button type="button" class="linklike" onclick="bizProfileOpenContactEditor()">Editar contacto y ubicación</button></p>';
+  if(isOwner) h += '<p class="center" style="margin-top:4px"><button type="button" class="linklike" onclick="bizProfileOpenContactEditor()">Editar contacto y ubicación</button></p>';
   if(bizProfileEditContact) h += bizContactEditorHtml(b);
   if(isMine && b.status!=='activo'){
     h += '<div class="card warn"><b>Tu negocio todavía está pendiente de que el administrador lo active. Ya puedes dejar listo todo: sube tus servicios/productos y tu ficha; en cuanto te activen, los clientes lo verán así.</b></div>';
@@ -7881,9 +7892,9 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor){
   const items = isProd ? (b.products||[]) : (b.services||[]);
   const groups = bizGroupItems(items);
   const title = isProd ? 'Sus productos' : 'Sus servicios';
-  let h = '<h3 class="mt2 biz-sec"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
+  let h = '<h3 class="mt biz-sec"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
   if(!groups.length){
-    h += '<p class="muted center mt">'+(isProd ? 'Este negocio aún no sube sus productos.' : 'Este negocio aún no sube sus servicios.')+'</p>';
+    h += '<p class="muted center" style="margin-top:6px">'+(isProd ? 'Este negocio aún no sube sus productos.' : 'Este negocio aún no sube sus servicios.')+'</p>';
   } else {
     h += groups.map(g=>{
       let s = (g.section ? '<h4 class="mt2">'+esc(g.section)+'</h4>' : '');
@@ -7983,9 +7994,9 @@ async function bizProfileAddItem(id, kind){
 function bizProfilePhotosHtml(b, isOwner){
   const imgs = [];
   (b.photos||[]).forEach(ph=>imgs.push({ src:ph.image, id:ph.id }));
-  let h = '<h3 class="mt2 biz-sec">Fotos del negocio</h3>';
+  let h = '<h3 class="mt biz-sec">Fotos del negocio</h3>';
   if(isOwner) h += '<button class="btn orange small" style="width:auto" onclick="document.getElementById(\'biz-gallery-input\').click()">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" class="hidden" onchange="bizProfileAddPhoto(this)">';
-  if(!imgs.length) h += '<p class="muted center mt">Aún no hay fotos.</p>';
+  if(!imgs.length) h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos.</p>';
   else h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">'+imgs.map(im=>'<div style="position:relative"><img src="'+im.src+'" style="width:100%;height:110px;object-fit:cover;border-radius:12px;display:block">'+(isOwner&&im.id?'<button type="button" style="position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:14px" onclick="bizProfileDelPhoto('+im.id+')">✕</button>':'')+'</div>').join('')+'</div>';
   return h;
 }
