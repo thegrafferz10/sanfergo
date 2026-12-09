@@ -45,6 +45,23 @@ async function api(path, body) {
   const subDrvMain = await api('/api/subscribe-driver', { driver_id: drv.driver.id, plan: 'yearly' });
   check('chofer principal suscrito (la suite lo usa para decenas de aceptas; el límite gratis se prueba con drvLim)', subDrvMain.ok && subDrvMain.driver.plan === 'suscripcion', JSON.stringify(subDrvMain));
 
+  // v1.5.0: rechazar una solicitud de chofer con motivo — la fila NO se
+  // borra: queda 'rechazado' con el motivo, sale de pendientes y el chofer
+  // puede corregir y volver a mandarla (vuelve a 'pendiente', motivo limpio).
+  console.log('== Rechazo de solicitud de chofer (v1.5.0) ==');
+  const drvR = await api('/api/register-driver', { name: 'Chofer Rechazado', phone: '9610000100', vehicle: 'mototaxi', unit: 'R-1', selfie: PHOTO, vehicle_photo: PHOTO });
+  check('v1.5.0: chofer nuevo nace pendiente (para rechazar)', drvR.ok && drvR.driver.status === 'pendiente', JSON.stringify(drvR));
+  const rejNoReason = await api('/api/reject-driver', { token: ADM.token, driver_id: drvR.driver.id, reason: '' });
+  check('v1.5.0: rechazar sin motivo se niega (400)', !rejNoReason.ok, JSON.stringify(rejNoReason));
+  const rej = await api('/api/reject-driver', { token: ADM.token, driver_id: drvR.driver.id, reason: 'La foto del vehículo no se ve bien' });
+  check('v1.5.0: admin rechaza con motivo (status rechazado + motivo guardado, fila conservada)', rej.ok && rej.driver.status === 'rechazado' && rej.driver.reject_reason === 'La foto del vehículo no se ve bien', JSON.stringify(rej));
+  const pendList = await api('/api/admin-driver-requests?token=' + ADM.token);
+  check('v1.5.0: el chofer rechazado ya no sale en solicitudes pendientes', pendList.ok && !pendList.drivers.some(d=>d.id===drvR.driver.id), JSON.stringify(pendList.drivers && pendList.drivers.map(d=>d.id)));
+  const resub = await api('/api/register-driver', { name: 'Chofer Rechazado', phone: '9610000100', vehicle: 'mototaxi', unit: 'R-1', selfie: PHOTO, vehicle_photo: PHOTO });
+  check('v1.5.0: el chofer rechazado reenvía (vuelve a pendiente, motivo limpio)', resub.ok && resub.driver.status === 'pendiente' && !resub.driver.reject_reason && resub.pending === true, JSON.stringify(resub));
+  const rejAppr = await api('/api/reject-driver', { token: ADM.token, driver_id: drv.driver.id, reason: 'x' });
+  check('v1.5.0: rechazar a un chofer aprobado sigue bloqueado (400)', !rejAppr.ok, JSON.stringify(rejAppr));
+
   console.log('== Viaje: publicar, oferta, contraoferta, confirmar ==');
   const req = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_detail: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_detail: 'Mercado', dest_lat: 16.8675, dest_lng: -93.2105, distance_km: 1.0, eta_minutes: 5, price: 25, payment_method: 'efectivo' });
   check('publicar viaje $25', req.ok && req.request.status === 'buscando', JSON.stringify(req));
@@ -377,7 +394,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.4.99 en /api/health', h.ok && h.version === '1.4.99', JSON.stringify(h));
+  check('versión 1.5.0 en /api/health', h.ok && h.version === '1.5.0', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -478,7 +495,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.4.87', h134.ok && h134.version === '1.4.99', JSON.stringify(h134));
+  check('versión 1.4.87', h134.ok && h134.version === '1.5.0', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -640,7 +657,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.4.99)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.4.99';") && h.version === '1.4.99', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.5.0)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.5.0';") && h.version === '1.5.0', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -1048,6 +1065,11 @@ async function api(path, body) {
   check('chofer: el inicio revisa status aprobado (no activo)', html.includes("const approved = d.status === 'aprobado';") && !html.includes("d.status === 'activo'"));
   check('chofer: el estado se refresca del servidor al abrir el inicio y al ponerse en línea', html.includes('function refreshMyDriver(){') && html.includes("refreshMyDriver().then(d=>{ if(d && currentView==='chofer' && driverTabName==='inicio') renderDriverHome(); })") && html.includes('await refreshMyDriver();'));
   check('chofer: aprobar activa también las filas pendientes del mismo teléfono', srv.includes("UPDATE drivers SET status='aprobado' WHERE phone=? AND status='pendiente'"));
+  // Rechazo de solicitud (v1.5.0): botón rojo + diálogo con motivo en el
+  // panel, tarjeta roja con el motivo y "Corregir y volver a mandar" en el
+  // lado del chofer, y el servidor guarda el rechazo en vez de borrar.
+  check('v1.5.0: el cliente tiene el botón de rechazo + diálogo con motivo + tarjeta roja del chofer', html.includes('Rechazar solicitud') && html.includes('adminRejectDriverDialog') && html.includes('¿Qué le hace falta?') && html.includes('Tu solicitud fue rechazada') && html.includes('Corregir y volver a mandar') && html.includes("myDriver.status === 'rechazado'"));
+  check('v1.5.0: el servidor ya no borra la fila al rechazar (UPDATE a rechazado con motivo)', srv.includes("UPDATE drivers SET status='rechazado', reject_reason=? WHERE id=?") && srv.includes("addCol('drivers', 'reject_reason', 'TEXT')") && (srv.match(/DELETE FROM drivers WHERE id=\?/g) || []).length === 1);
 
   console.log('== Correcciones: acepta instantáneo, rejilla $5, límites, mandados, citas, anuncios, pago ==');
   // (2) Rejilla de $5 en aceptar_precio y en acepta.
@@ -1434,7 +1456,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.4.99 en /api/health (sección)', h27.ok && h27.version === '1.4.99', JSON.stringify(h27));
+  check('versión 1.5.0 en /api/health (sección)', h27.ok && h27.version === '1.5.0', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 5 pasos (v1.4.54: nombre+categoría en su propio paso con botones), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && html.includes('onclick="nbNext(3)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('onclick="showBizStep(3)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function setBizType('));
@@ -1479,7 +1501,7 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.4.99 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.4.99', JSON.stringify(h28));
+  check('versión 1.5.0 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.5.0', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
   check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('id="biz-options-row"') && rbmBody.indexOf('id="biz-options-row"') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
@@ -1493,7 +1515,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.4.99 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.4.99', JSON.stringify(h29));
+  check('versión 1.5.0 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.5.0', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -1502,7 +1524,7 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.4.99 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.4.99', JSON.stringify(h30));
+  check('versión 1.5.0 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.5.0', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
@@ -4827,7 +4849,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.4.99 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.4.99', JSON.stringify(h85));
+  check('versión 1.5.0 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.5.0', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });

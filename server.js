@@ -323,6 +323,7 @@ addCol('requests', 'republished_at', 'TEXT');
 addCol('drivers', 'block_reason', 'TEXT');
 addCol('drivers', 'blocked_at', 'TEXT');
 addCol('drivers', 'status', "TEXT DEFAULT 'pendiente'");
+addCol('drivers', 'reject_reason', 'TEXT'); // v1.5.0: motivo del rechazo de la solicitud (lo ve el chofer para corregir y reenviar)
 addCol('ads', 'business_id', 'INTEGER');
 addCol('ads', 'label', 'TEXT');
 addCol('ads', 'entries', 'TEXT');
@@ -960,7 +961,7 @@ async function api(req, res, pathname) {
   const body = req.method === 'POST' ? await readBody(req) : {};
   const q = new URL(req.url, 'http://x').searchParams;
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.4.99' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.5.0' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -983,6 +984,16 @@ async function api(req, res, pathname) {
     const existing = db.prepare('SELECT * FROM drivers WHERE phone=?').get(cleanPhone);
     if (existing) {
       if (existing.is_blocked) return send(res, 400, { ok: false, error: blockedMsg(existing) });
+      // v1.5.0: un chofer RECHAZADO puede corregir y volver a mandar su
+      // solicitud con el mismo teléfono: se actualizan sus datos, vuelve
+      // a 'pendiente' y se limpia el motivo del rechazo. Las fotos que no
+      // se vuelven a mandar se conservan.
+      if (existing.status === 'rechazado') {
+        db.prepare(`UPDATE drivers SET name=?, vehicle=?, unit=?, selfie=COALESCE(?, selfie), vehicle_photo=COALESCE(?, vehicle_photo), status='pendiente', reject_reason=NULL WHERE id=?`)
+          .run(name.trim(), vehicle, (unit || '').trim(), selfie || null, vehicle_photo || null, existing.id);
+        const again = publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(existing.id));
+        return send(res, 200, { ok: true, pending: true, message: 'Tu solicitud se mandó de nuevo: quedó pendiente de aprobación por el administrador de SanFerGo.', driver: again });
+      }
       // Un solo perfil por teléfono: se devuelve el registro que ya existe.
       return send(res, 200, { ok: true, driver: publicDriver(existing), already: true });
     }
@@ -1036,8 +1047,16 @@ async function api(req, res, pathname) {
     const d = db.prepare('SELECT * FROM drivers WHERE id=?').get(driver_id);
     if (!d) return send(res, 404, { ok: false, error: 'Conductor no encontrado.' });
     if (d.is_blocked) return send(res, 403, { ok: false, error: blockedMsg(d) });
-    db.prepare('UPDATE drivers SET name=?, phone=?, vehicle=?, unit=? WHERE id=?')
-      .run(name || d.name, phone || d.phone, vehicle || d.vehicle, unit ?? d.unit, driver_id);
+    // v1.5.0: el formulario web de un chofer rechazado llama aquí (no a
+    // register-driver): editar su perfil ES reenviar la solicitud — vuelve
+    // a 'pendiente' y se limpia el motivo del rechazo.
+    if (d.status === 'rechazado') {
+      db.prepare(`UPDATE drivers SET name=?, phone=?, vehicle=?, unit=?, status='pendiente', reject_reason=NULL WHERE id=?`)
+        .run(name || d.name, phone || d.phone, vehicle || d.vehicle, unit ?? d.unit, driver_id);
+    } else {
+      db.prepare('UPDATE drivers SET name=?, phone=?, vehicle=?, unit=? WHERE id=?')
+        .run(name || d.name, phone || d.phone, vehicle || d.vehicle, unit ?? d.unit, driver_id);
+    }
     return send(res, 200, { ok: true, driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(driver_id)) });
   }
   if (pathname === '/api/drivers') {
@@ -2112,8 +2131,16 @@ async function api(req, res, pathname) {
     const d = db.prepare('SELECT * FROM drivers WHERE id=?').get(body.driver_id);
     if (!d) return send(res, 404, { ok: false, error: 'Conductor no encontrado.' });
     if (d.status === 'aprobado') return send(res, 400, { ok: false, error: 'Ese conductor ya está aprobado; para sacarlo usa el bloqueo con motivo.' });
-    db.prepare(`DELETE FROM drivers WHERE id=?`).run(body.driver_id);
-    return send(res, 200, { ok: true });
+    // v1.5.0: el rechazo YA NO BORRA la fila: queda 'rechazado' con el
+    // motivo guardado, el chofer lo ve en su panel y puede corregirlo y
+    // volver a mandar su solicitud (que vuelve a 'pendiente').
+    const reason = String(body.reason || '').trim();
+    if (!reason) return send(res, 400, { ok: false, error: 'Escribe qué le hace falta para avisarle al chofer.' });
+    db.prepare(`UPDATE drivers SET status='rechazado', reject_reason=? WHERE id=?`).run(reason, body.driver_id);
+    // Defensa (igual que al aprobar): otra fila pendiente con el mismo
+    // teléfono es la misma persona; también queda rechazada con el motivo.
+    db.prepare(`UPDATE drivers SET status='rechazado', reject_reason=? WHERE phone=? AND status='pendiente'`).run(reason, d.phone);
+    return send(res, 200, { ok: true, driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(body.driver_id)) });
   }
   if (pathname === '/api/delete-driver') {
     const a = accountFromToken(body.token);
