@@ -330,6 +330,16 @@ CREATE TABLE IF NOT EXISTS business_photos (
   business_id INTEGER NOT NULL, image TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
 );
+-- Publicidad subida por el negocio (v1.6.3): la dueña sube imagen +
+-- texto corto; queda 'pendiente' hasta que el admin la aprueba (entonces
+-- sale en el carrusel de Negocios como banner del negocio) o la rechaza.
+-- ads_id enlaza el anuncio del carrusel que se creó al aprobarla.
+CREATE TABLE IF NOT EXISTS business_ads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id INTEGER NOT NULL, image TEXT NOT NULL, text TEXT,
+  status TEXT DEFAULT 'pendiente', ads_id INTEGER,
+  created_at TEXT DEFAULT (datetime('now'))
+);
 `);
 // Migración para bases creadas antes de estos campos (no falla si ya existen).
 function addCol(table, col, def) {
@@ -990,7 +1000,7 @@ async function api(req, res, pathname) {
   const body = req.method === 'POST' ? await readBody(req) : {};
   const q = new URL(req.url, 'http://x').searchParams;
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.6.2' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.6.3' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1919,6 +1929,59 @@ async function api(req, res, pathname) {
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden borrar fotos.' });
     db.prepare('DELETE FROM business_photos WHERE id=?').run(ph.id);
     return send(res, 200, { ok: true });
+  }
+  // ---- Publicidad del negocio (v1.6.3) ----
+  // La dueña sube su publicidad desde el engranaje de su perfil: imagen
+  // horizontal + texto corto. Queda 'pendiente' hasta que el admin la
+  // aprueba en Tiendas (entonces sale en el carrusel de Negocios) o la
+  // rechaza. Al aprobar se crea o actualiza EL anuncio de ese negocio en
+  // la tabla ads (mismo criterio que /api/create-ad con slot 'panel'):
+  // un solo banner por negocio, vinculado a su ficha.
+  if (pathname === '/api/upload-business-ad') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden subir su publicidad.' });
+    if (!body.image || String(body.image).length < 100) return send(res, 400, { ok: false, error: 'La publicidad es solo imagen: sube una imagen para mandarla a revisión.' });
+    const text = String(body.text || '').trim().slice(0, 120) || null;
+    const r = db.prepare(`INSERT INTO business_ads (business_id, image, text, status) VALUES (?,?,?,'pendiente')`).run(b.id, body.image, text);
+    return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid) });
+  }
+  if (pathname === '/api/admin-business-ads') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const list = db.prepare(`SELECT ba.*, b.name AS business_name FROM business_ads ba LEFT JOIN businesses b ON b.id = ba.business_id ORDER BY ba.id DESC`).all();
+    return send(res, 200, { ok: true, ads: list });
+  }
+  if (pathname === '/api/set-business-ad-status') {
+    const a = accountFromToken(body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    if (!validId(body.ad_id)) return badId(res);
+    const ba = db.prepare('SELECT * FROM business_ads WHERE id=?').get(body.ad_id);
+    if (!ba) return send(res, 404, { ok: false, error: 'Publicidad no encontrada.' });
+    const status = String(body.status || '').trim();
+    if (status !== 'aprobado' && status !== 'rechazado') return send(res, 400, { ok: false, error: 'Estado no válido: aprobado o rechazado.' });
+    if (status === 'aprobado') {
+      const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ba.business_id);
+      if (!b || b.status !== 'activo') return send(res, 400, { ok: false, error: 'El negocio debe estar activo para publicar su publicidad.' });
+      const prev = db.prepare('SELECT * FROM ads WHERE business_id=? ORDER BY id DESC LIMIT 1').get(ba.business_id);
+      let adsId = ba.ads_id;
+      if (prev) {
+        db.prepare('UPDATE ads SET banner_image=?, label=?, active=1 WHERE id=?').run(ba.image, ba.text, prev.id);
+        adsId = prev.id;
+      } else {
+        const r = db.prepare(`INSERT INTO ads (title, text, image, banner_image, business_id, label, entries, active) VALUES (?,?,?,?,?,?,?,1)`)
+          .run(ba.text, null, null, ba.image, ba.business_id, ba.text, JSON.stringify(['negocios']));
+        adsId = r.lastInsertRowid;
+      }
+      db.prepare(`UPDATE business_ads SET status='aprobado', ads_id=? WHERE id=?`).run(adsId, ba.id);
+    } else {
+      if (ba.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(ba.ads_id);
+      db.prepare(`UPDATE business_ads SET status='rechazado' WHERE id=?`).run(ba.id);
+    }
+    return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(ba.id) });
   }
   // ---- Apartados del menú (v1.6.0): mover un producto/servicio de apartado ----
   // El apartado nace al subir el platillo con su nombre (el formulario
