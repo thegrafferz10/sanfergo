@@ -7852,7 +7852,7 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
   }
   // (v1.6.3) WhatsApp verde, Llamar naranja, Cómo llegar blanco con borde
   // gris; la dueña edita el contacto y la ubicación desde aquí mismo.
-  h += '<div class="btnrow compact"><a class="btn small" style="text-decoration:none;text-align:center" href="'+waLink+'">WhatsApp</a>'
+  h += '<div class="btnrow compact" style="margin-top:5px"><a class="btn small" style="text-decoration:none;text-align:center" href="'+waLink+'">WhatsApp</a>'
     + '<a class="btn small" style="text-decoration:none;text-align:center;background:var(--orange)" href="tel:'+esc(b.whatsapp||'')+'">Llamar</a>'
     + '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="'+mapsUrl+'" target="_blank" rel="noopener">Cómo llegar</a></div>';
   if(isOwner) h += '<p class="center" style="margin-top:4px"><button type="button" class="linklike" onclick="bizProfileOpenContactEditor()">Editar contacto y ubicación</button></p>';
@@ -7899,7 +7899,7 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor){
   const items = isProd ? (b.products||[]) : (b.services||[]);
   const groups = bizGroupItems(items);
   const title = isProd ? 'Sus productos' : 'Sus servicios';
-  let h = '<h3 class="mt biz-sec"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
+  let h = '<h3 class="biz-sec" style="margin-top:8px"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
   if(!groups.length){
     h += '<p class="muted center" style="margin-top:6px">'+(isProd ? 'Este negocio aún no sube sus productos.' : 'Este negocio aún no sube sus servicios.')+'</p>';
   } else {
