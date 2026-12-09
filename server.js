@@ -398,6 +398,11 @@ addCol('businesses', 'logo', 'TEXT'); // v1.6.0: logo redondo del perfil (aparte
 addCol('business_products', 'section', 'TEXT'); // v1.6.0: apartado del menú (Ej. Tacos, Bebidas)
 addCol('business_services', 'section', 'TEXT'); // v1.6.0: apartado de servicios
 addCol('businesses', 'delivery_fee', 'REAL DEFAULT 20');
+addCol('business_ads', 'format', "TEXT DEFAULT 'horizontal'"); // v1.6.4: 'vertical' | 'horizontal' | 'video'
+addCol('business_ads', 'scope', "TEXT DEFAULT 'app'"); // v1.6.4: 'propio' (solo su perfil, gratis) | 'app' (toda la app, Premium)
+addCol('business_ads', 'video', 'TEXT'); // v1.6.4: video del anuncio (data URL) cuando format='video'
+addCol('ads', 'format', 'TEXT'); // v1.6.4: formato ('vertical'|'horizontal'|'video'; NULL = horizontal viejo)
+addCol('ads', 'video', 'TEXT'); // v1.6.4: video del anuncio (data URL) cuando format='video'
 addCol('businesses', 'views', 'INTEGER DEFAULT 0');
 addCol('business_products', 'available', 'INTEGER DEFAULT 1');
 addCol('business_products', 'description', 'TEXT');
@@ -1000,7 +1005,7 @@ async function api(req, res, pathname) {
   const body = req.method === 'POST' ? await readBody(req) : {};
   const q = new URL(req.url, 'http://x').searchParams;
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.6.3' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.6.4' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1530,17 +1535,29 @@ async function api(req, res, pathname) {
     if (a.business_id) { const b = db.prepare('SELECT name FROM businesses WHERE id=?').get(a.business_id); businessName = b ? b.name : null; }
     return { ...a, entries: adEntries(a), business_name: businessName };
   }
+  // v1.6.4: un anuncio de un negocio solo sale en toda la app (carrusel,
+  // flotante de entrada, inicio) si su publicidad es scope='app', está
+  // aprobada y el negocio es Premium AHORA MISMO. Sin Premium, la
+  // publicidad es solo de su perfil (popup/banner propio, gratis). Los
+  // anuncios del admin (sin fila en business_ads) se muestran como antes.
+  function adVisibleAppWide(a){
+    const ba = db.prepare(`SELECT * FROM business_ads WHERE ads_id=? ORDER BY id DESC LIMIT 1`).get(a.id);
+    if(!ba) return true;
+    if(ba.status !== 'aprobado' || ba.scope !== 'app') return false;
+    const b = db.prepare('SELECT premium_until FROM businesses WHERE id=?').get(a.business_id);
+    return businessIsPremium(b);
+  }
   if (pathname === '/api/ads') {
-    return send(res, 200, { ok: true, ads: db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id DESC').all().map(adWithBusiness) });
+    return send(res, 200, { ok: true, ads: db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id DESC').all().filter(adVisibleAppWide).map(adWithBusiness) });
   }
   if (pathname === '/api/entry-ad') {
     const entry = String(q.get('entry') || 'viajes');
     if (!AD_ENTRIES.includes(entry)) return send(res, 400, { ok: false, error: 'Entrada no válida: viajes, negocios o mandados.' });
     const all = db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id ASC').all()
       // El flotante de entrada es el anuncio con su imagen vertical
-      // ('image'); el banner del panel vive en 'banner_image' y nunca
-      // rota como flotante.
-      .filter(a => a.image && adEntries(a).includes(entry)).map(adWithBusiness);
+      // ('image') o su video ('video'); el banner del panel vive en
+      // 'banner_image' y nunca rota como flotante.
+      .filter(a => (a.image || a.video) && adEntries(a).includes(entry) && adVisibleAppWide(a)).map(adWithBusiness);
     if (!all.length) return send(res, 200, { ok: true, ad: null });
     // Sorteo AL AZAR entre TODOS los anuncios activos de esta entrada, sin
     // preferencia por historial: con historial la persona también debe ver
@@ -1683,6 +1700,11 @@ async function api(req, res, pathname) {
     out.is_owner = isOwner ? 1 : 0;
     out.following = a && db.prepare('SELECT 1 FROM business_follows WHERE business_id=? AND account_id=?').get(b.id, a.id) ? 1 : 0;
     out.liked = a && db.prepare('SELECT 1 FROM business_likes WHERE business_id=? AND account_id=?').get(b.id, a.id) ? 1 : 0;
+    // v1.6.4: la publicidad propia aprobada del negocio (gratis, con o sin
+    // Premium): la vertical o el video salen como popup al abrir el
+    // perfil; la horizontal sale como banner dentro del perfil.
+    out.approved_ad_popup = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY id DESC LIMIT 1`).get(b.id) || null;
+    out.approved_ad_banner = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format='horizontal' ORDER BY id DESC LIMIT 1`).get(b.id) || null;
     return send(res, 200, { ok: true, business: out });
   }
   // Crear un negocio = mandar solicitud: al crear se pregunta de qué tipo
@@ -1930,13 +1952,49 @@ async function api(req, res, pathname) {
     db.prepare('DELETE FROM business_photos WHERE id=?').run(ph.id);
     return send(res, 200, { ok: true });
   }
-  // ---- Publicidad del negocio (v1.6.3) ----
-  // La dueña sube su publicidad desde el engranaje de su perfil: imagen
-  // horizontal + texto corto. Queda 'pendiente' hasta que el admin la
-  // aprueba en Tiendas (entonces sale en el carrusel de Negocios) o la
-  // rechaza. Al aprobar se crea o actualiza EL anuncio de ese negocio en
-  // la tabla ads (mismo criterio que /api/create-ad con slot 'panel'):
-  // un solo banner por negocio, vinculado a su ficha.
+  // ---- Publicidad del negocio (v1.6.3, formatos y alcance v1.6.4) ----
+  // La dueña sube su publicidad desde el engranaje de su perfil: GRATIS
+  // para todos los negocios (sin pago y sin Premium). Tres formatos:
+  // 'vertical' (imagen 9:16, popup al abrir su perfil), 'horizontal'
+  // (imagen 16:9, banner dentro de su perfil) y 'video' (video de
+  // inicio, popup con video al abrir su perfil). Alcance: 'propio' (solo
+  // su perfil, gratis) o 'app' (toda la aplicación, Premium). Queda
+  // 'pendiente' hasta que el admin la aprueba o la rechaza. La
+  // publicidad propia (popup/banner) no necesita Premium; la app-wide
+  // sale en el carrusel/flotante/inicio SOLO mientras el negocio es
+  // Premium. ads_id enlaza el anuncio de toda la app que se creó al
+  // aprobarla (un anuncio por negocio y formato).
+  // Publica la publicidad app-wide de un negocio en la tabla ads (un
+  // anuncio por negocio y formato). Solo si el negocio es Premium
+  // ahora mismo; si no, no se crea nada (queda pendiente de Premium).
+  function publishBizAdAppWide(ba){
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ba.business_id);
+    if(!b || !businessIsPremium(b)) return null;
+    const fmt = ba.format || 'horizontal';
+    const prev = db.prepare(`SELECT * FROM ads WHERE business_id=? AND COALESCE(format,'horizontal')=? ORDER BY id DESC LIMIT 1`).get(ba.business_id, fmt);
+    const entries = fmt === 'horizontal' ? ['negocios'] : AD_ENTRIES.slice();
+    const media = fmt === 'video' ? { image: null, banner_image: null, video: ba.video }
+      : fmt === 'vertical' ? { image: ba.image, banner_image: null, video: null }
+      : { image: null, banner_image: ba.image, video: null };
+    if(prev){
+      db.prepare(`UPDATE ads SET image=?, banner_image=?, video=?, format=?, label=?, entries=?, active=1 WHERE id=?`).run(media.image, media.banner_image, media.video, fmt, ba.text, JSON.stringify(entries), prev.id);
+      return prev.id;
+    }
+    const r = db.prepare(`INSERT INTO ads (title, text, image, banner_image, video, format, business_id, label, entries, active) VALUES (?,?,?,?,?,?,?,?,?,1)`)
+      .run(ba.text, null, media.image, media.banner_image, media.video, fmt, ba.business_id, ba.text, JSON.stringify(entries));
+    return r.lastInsertRowid;
+  }
+  // Al pagar/activar el Premium, la publicidad app-wide aprobada se
+  // coloca SOLA en toda la app, sin que la dueña haga nada más; si el
+  // Premium vence, /api/ads y /api/entry-ad la esconden solas (filtro
+  // por Premium actual) y la publicidad vuelve a ser solo de su perfil.
+  function syncBizAppWideAds(businessId){
+    const rows = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND scope='app' ORDER BY id ASC`).all(businessId);
+    for(const ba of rows){
+      const adsId = publishBizAdAppWide(ba);
+      if(adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, ba.id);
+    }
+  }
   if (pathname === '/api/upload-business-ad') {
     const a = accountFromToken(body.token);
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
@@ -1944,9 +2002,20 @@ async function api(req, res, pathname) {
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden subir su publicidad.' });
-    if (!body.image || String(body.image).length < 100) return send(res, 400, { ok: false, error: 'La publicidad es solo imagen: sube una imagen para mandarla a revisión.' });
+    const format = body.format === undefined ? 'horizontal' : String(body.format);
+    if (!['vertical', 'horizontal', 'video'].includes(format)) return send(res, 400, { ok: false, error: 'Formato no válido: vertical, horizontal o video.' });
+    const scope = body.scope === undefined ? 'app' : String(body.scope);
+    if (!['propio', 'app'].includes(scope)) return send(res, 400, { ok: false, error: 'Alcance no válido: solo en mi negocio o en toda la aplicación.' });
+    let image = '', video = null;
+    if (format === 'video') {
+      if (!body.video || String(body.video).length < 100 || !String(body.video).startsWith('data:video/')) return send(res, 400, { ok: false, error: 'El video de inicio es solo video: sube un video para mandarlo a revisión.' });
+      video = String(body.video);
+    } else {
+      if (!body.image || String(body.image).length < 100) return send(res, 400, { ok: false, error: 'La publicidad es solo imagen: sube una imagen para mandarla a revisión.' });
+      image = String(body.image);
+    }
     const text = String(body.text || '').trim().slice(0, 120) || null;
-    const r = db.prepare(`INSERT INTO business_ads (business_id, image, text, status) VALUES (?,?,?,'pendiente')`).run(b.id, body.image, text);
+    const r = db.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status) VALUES (?,?,?,?,?,?,'pendiente')`).run(b.id, image, video, text, format, scope);
     return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid) });
   }
   if (pathname === '/api/admin-business-ads') {
@@ -1966,17 +2035,17 @@ async function api(req, res, pathname) {
     if (status === 'aprobado') {
       const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ba.business_id);
       if (!b || b.status !== 'activo') return send(res, 400, { ok: false, error: 'El negocio debe estar activo para publicar su publicidad.' });
-      const prev = db.prepare('SELECT * FROM ads WHERE business_id=? ORDER BY id DESC LIMIT 1').get(ba.business_id);
-      let adsId = ba.ads_id;
-      if (prev) {
-        db.prepare('UPDATE ads SET banner_image=?, label=?, active=1 WHERE id=?').run(ba.image, ba.text, prev.id);
-        adsId = prev.id;
+      // Solo 'propio' (su perfil, gratis): no toca la tabla ads; el
+      // popup/banner propio se sirve desde /api/business. Solo 'app':
+      // se publica en toda la app si el negocio es Premium ahora mismo;
+      // si no es Premium, queda aprobada pero sin salir en la app hasta
+      // que active el Premium (syncBizAppWideAds al suscribirse).
+      if (ba.scope === 'app') {
+        const adsId = publishBizAdAppWide(ba);
+        db.prepare(`UPDATE business_ads SET status='aprobado', ads_id=? WHERE id=?`).run(adsId, ba.id);
       } else {
-        const r = db.prepare(`INSERT INTO ads (title, text, image, banner_image, business_id, label, entries, active) VALUES (?,?,?,?,?,?,?,1)`)
-          .run(ba.text, null, null, ba.image, ba.business_id, ba.text, JSON.stringify(['negocios']));
-        adsId = r.lastInsertRowid;
+        db.prepare(`UPDATE business_ads SET status='aprobado' WHERE id=?`).run(ba.id);
       }
-      db.prepare(`UPDATE business_ads SET status='aprobado', ads_id=? WHERE id=?`).run(adsId, ba.id);
     } else {
       if (ba.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(ba.ads_id);
       db.prepare(`UPDATE business_ads SET status='rechazado' WHERE id=?`).run(ba.id);
@@ -2185,6 +2254,9 @@ async function api(req, res, pathname) {
     const base = businessIsPremium(b) ? new Date(b.premium_until) : new Date();
     base.setDate(base.getDate() + BIZ_PREMIUM_DAYS);
     db.prepare(`UPDATE businesses SET premium_until=? WHERE id=?`).run(base.toISOString(), b.id);
+    // v1.6.4: al pagar el Premium, la publicidad app-wide aprobada se
+    // coloca sola en toda la app, sin que la dueña haga nada más.
+    syncBizAppWideAds(b.id);
     return send(res, 200, { ok: true, price: BIZ_PREMIUM_PRICE, days: BIZ_PREMIUM_DAYS,
       message: 'Paquete Premium activado por 30 días. Paga $100 por transferencia y toca «Ya hice la transferencia» en tu negocio. Pregunta los datos de la transferencia por WhatsApp al administrador de SanFerGo.',
       business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id)) });
