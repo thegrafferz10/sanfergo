@@ -394,7 +394,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.6.5 en /api/health', h.ok && h.version === '1.6.5', JSON.stringify(h));
+  check('versión 1.6.6 en /api/health', h.ok && h.version === '1.6.6', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -495,7 +495,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.6.5', h134.ok && h134.version === '1.6.5', JSON.stringify(h134));
+  check('versión 1.6.6', h134.ok && h134.version === '1.6.6', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -657,7 +657,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.6.5)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.6.5';") && h.version === '1.6.5', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.6.6)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.6.6';") && h.version === '1.6.6', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -1538,6 +1538,22 @@ async function api(path, body) {
   const menu165 = html.slice(html.indexOf('function bizProfileMenuHtml'), html.indexOf('function bizProfileMenuHtml') + 1500);
   const phot165 = html.slice(html.indexOf('function bizProfilePhotosHtml'), html.indexOf('function bizProfilePhotosHtml') + 1200);
   check('v1.6.5: hueco chico entre contacto y "Sus productos" (título con 8px, no mt de 12px); "Fotos del negocio" sigue con mt; estados vacíos con 6px', menu165.includes('<h3 class="biz-sec" style="margin-top:8px"') && !menu165.includes('<h3 class="mt biz-sec"') && !menu165.includes('mt2 biz-sec') && phot165.includes('<h3 class="mt biz-sec">Fotos del negocio</h3>') && !phot165.includes('mt2 biz-sec') && menu165.includes('<p class="muted center" style="margin-top:6px">') && phot165.includes('<p class="muted center" style="margin-top:6px">'));
+  console.log('== v1.6.6: guía para subir la foto de portada + el anuncio solo se sube desde el engranaje ==');
+  // (a) Guía de portada: al elegir la foto se abre la vista previa con
+  // la portada tal como se verá (280px + logo real encima), arrastre
+  // vertical, tip del tamaño y los dos botones; al confirmar se endereza
+  // EXIF, se recorta a la proporción y se baja a 1600px, JPEG 0.85.
+  check('v1.6.6: la guía de portada existe (vista previa 280px, arrastre, tip 1600x1150, Usar/Elegir)', html.includes("bizScreen==='cover'") && html.includes('function renderBizCoverGuide') && html.includes('Foto de portada') && html.includes('Arrastra la foto para acomodar lo que se ve') && html.includes('1600 x 1150') && html.includes('Usar esta foto') && html.includes('Elegir otra foto') && html.includes('bizCoverDragInit') && html.includes("objectPosition = '50% ' + bizCoverPick.posY + '%'"));
+  check('v1.6.6: al confirmar se endereza EXIF, se recorta a la proporción de la vista previa y se baja a 1600px (JPEG 0.85)', html.includes("createImageBitmap(file, { imageOrientation: 'from-image' })") && html.includes('function bizCoverProcess') && html.includes("Math.min(1600, Math.round(cw))") && html.includes("toDataURL('image/jpeg', 0.85)"));
+  check('v1.6.6: la guía se usa en los dos lugares que suben portada (perfil y paso 4 del registro), con el mismo código; el logo sigue directo', /bizCoverStart\(this, \\'profile\\'\)/.test(html) && /bizCoverStart\(this, \\'create\\'\)/.test(html) && /bizProfileSetPhoto\(this, \\'logo\\'\)/.test(html) && !/bizProfileSetPhoto\(this, \\'photo\\'\)/.test(html) && html.includes('photo: dataUrl') && html.includes('photo: bizPhoto, logo: bizLogo'));
+  check('v1.6.6: al volver del registro no se pierde lo escrito (borrador con nombre, WhatsApp, logo y foto)', html.includes('bizCoverDraft') && html.includes('function bizCoverBackToCreate') && html.includes("set('nb-name', d.name)"));
+  // (b) El anuncio solo se sube desde el engranaje: al abrir el
+  // engranaje se cierra el diálogo, así su título ya no queda suelto
+  // detrás del menú, abajo de los botones de contacto. El elemento del
+  // engranaje y el diálogo siguen iguales, sin duplicados.
+  const gearFn166 = html.slice(html.indexOf('function bizGearToggle'), html.indexOf('function bizGearToggle') + 500);
+  check('v1.6.6: al abrir el engranaje se cierra el diálogo de publicidad (su título ya no queda suelto detrás del menú)', gearFn166.includes('bizAdOpen = false') && gearFn166.includes('bizGearOpen = !bizGearOpen'));
+  check('v1.6.6: el elemento del engranaje sigue ahí (primer elemento, abre el mismo diálogo) y el diálogo no cambia, sin duplicados', html.includes("bizGearItem('📣','Subir publicidad'") && html.includes("bizAdOpen=true;bizGearOpen=false;renderBizDetail()") && html.includes('function bizAdDialogHtml') && (html.split('Subir publicidad').length - 1) === 3);
   // (g) Mandado tipo "enviar" con vehículo: la moto no lo toma si es mototaxi.
   const manEnv = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'mandado', type: 'enviar', origin_zone: 'Mi ubicación', origin_detail: 'Mi ubicación', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Centro', dest_detail: 'Centro', dest_lat: 16.8709, dest_lng: -93.2063, distance_km: 1.0, price: 30, payment_method: 'efectivo', description: 'Llevar un paquete', vehicle: 'mototaxi', recipient_phone: '9614444444', recipient_name: 'María López', order_payment: 'por_pagar', order_amount: 150 });
   check('mandado "enviar" guarda vehicle=mototaxi, quien recibe y pago del pedido', manEnv.ok && manEnv.request.vehicle === 'mototaxi' && manEnv.request.recipient_phone === '9614444444' && manEnv.request.recipient_name === 'María López' && manEnv.request.order_payment === 'por_pagar' && manEnv.request.order_amount === 150, JSON.stringify(manEnv.request));
@@ -1745,7 +1761,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.6.5 en /api/health (sección)', h27.ok && h27.version === '1.6.5', JSON.stringify(h27));
+  check('versión 1.6.6 en /api/health (sección)', h27.ok && h27.version === '1.6.6', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 4 pasos (v1.6.0: paso 2 solo categoría, paso 3 nombre/datos, paso 4 vista previa + horario), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && !html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && !html.includes('onclick="nbNext(3)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function setBizType('));
@@ -1790,7 +1806,7 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.6.5 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.6.5', JSON.stringify(h28));
+  check('versión 1.6.6 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.6.6', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
   check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('id="biz-options-row"') && rbmBody.indexOf('id="biz-options-row"') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
@@ -1804,7 +1820,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.6.5 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.6.5', JSON.stringify(h29));
+  check('versión 1.6.6 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.6.6', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -1813,7 +1829,7 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.6.5 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.6.5', JSON.stringify(h30));
+  check('versión 1.6.6 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.6.6', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
@@ -3153,12 +3169,12 @@ async function api(path, body) {
   const photoSec57 = html.slice(html.indexOf('function fileToPhoto(input, cb, hi){'), html.indexOf('/* ===== INICIO ====='));
   check('v1.4.57: fileToPhoto tiene tope por uso (alta: 1600px JPEG 0.88; perfil: 480px JPEG 0.75; sin ampliar fotos chicas)', photoSec57.includes('const max = hi ? 1600 : 480') && photoSec57.includes("cb(cv.toDataURL('image/jpeg', hi ? 0.88 : 0.75));") && photoSec57.includes('Math.min(1, max / Math.max(img.width, img.height))'));
   const calls57 = [...html.matchAll(/fileToPhoto\((?:input|this), d=>\{[^}]*\}(?:, true)?\)/g)].map(m=>m[0]);
-  check('v1.4.57: 10 usos literales de fileToPhoto: 7 en alta (anuncio, foto de negocio al crear/editar, foto de producto/servicio en administrar y en el perfil, logo del negocio al crear, publicidad del negocio v1.6.3) y 3 de perfil a 480px (pasajero con 2: rp-cam + rp-gal desde v1.4.95, + plantilla de chofer v1.4.72, que genera los 8 inputs de chofer)', calls57.length === 10 && calls57.filter(c=>c.endsWith(', true)')).length === 7 && calls57.filter(c=>!c.endsWith(', true)')).length === 3, JSON.stringify(calls57.map(c=>c.slice(0, 70))));
+  check('v1.4.57: 9 usos literales de fileToPhoto: 6 en alta (anuncio, foto de negocio al editar, foto de producto/servicio en administrar y en el perfil, logo del negocio al crear, publicidad del negocio v1.6.3) y 3 de perfil a 480px (pasajero con 2: rp-cam + rp-gal desde v1.4.95, + plantilla de chofer v1.4.72, que genera los 8 inputs de chofer); la portada ya no pasa por fileToPhoto (v1.6.6: va por la guía bizCoverStart/bizCoverProcess, tope 1600px JPEG 0.85)', calls57.length === 9 && calls57.filter(c=>c.endsWith(', true)')).length === 6 && calls57.filter(c=>!c.endsWith(', true)')).length === 3, JSON.stringify(calls57.map(c=>c.slice(0, 70))));
   const adLine57 = html.split('\n').find(l=>l.includes('fileToPhoto(input, d=>{adImgData'));
   check('v1.4.57: el anuncio usa alta resolución (adPickFile pasa true: cubre los dos slots, vertical y banner, porque suben por el mismo input)', !!adLine57 && adLine57.includes('}, true);'));
-  const nbLine57 = html.split('\n').find(l=>l.includes('fileToPhoto') && l.includes('nb-photo-input'));
+  const nbLine57 = html.split('\n').find(l=>l.includes('nb-photo-input'));
   const beLine57 = html.split('\n').find(l=>l.includes('fileToPhoto') && l.includes('be-prev'));
-  check('v1.4.57: la foto del negocio usa alta resolución al crear y al editar', !!nbLine57 && nbLine57.includes('}, true)') && !!beLine57 && beLine57.includes('}, true)'));
+  check('v1.4.57: la foto del negocio usa alta resolución al crear y al editar (v1.6.6: al crear pasa por la guía de portada, que recorta a la proporción y baja a 1600px JPEG 0.85; al editar sigue en alta con fileToPhoto)', !!nbLine57 && nbLine57.includes("bizCoverStart(this, \\'create\\')") && !!beLine57 && beLine57.includes('}, true)'));
   const biLine57 = html.split('\n').find(l=>l.includes('fileToPhoto') && l.includes('bi-prev'));
   check('v1.4.57: el producto/servicio YA tiene foto (nuevo campo opcional en el formulario, en alta, y se manda con image: bizItemPhoto)', !!biLine57 && biLine57.includes('}, true)') && html.includes('id="bi-prev"') && html.includes('image: bizItemPhoto') && html.includes('bizItemPhoto = null;'));
   const profLines57 = html.split('\n').filter(l=>l.includes('fileToPhoto') && (l.includes('regPhoto1') || l.includes('regPhoto2')));
@@ -5145,7 +5161,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.6.5 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.6.5', JSON.stringify(h85));
+  check('versión 1.6.6 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.6.6', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
