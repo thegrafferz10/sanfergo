@@ -399,14 +399,15 @@ input[type=file]{padding:8px}
    ceñida a la imagen (width:max-content, max-height:56dvh, ~266 px de
    ancho) y el usuario dijo que en la app está súper bien y la web debe
    verse así: por eso ahora es 340 px como en la app. */
-#entry-ad-overlay{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding-top:7dvh;pointer-events:auto}
-#entry-ad-overlay .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:85dvh;overflow-y:auto;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
-#entry-ad-overlay .adfloat img{width:100%;max-height:none;object-fit:contain;background:#fff;display:block;cursor:pointer}
-#entry-ad-overlay .adx{position:absolute;top:12px;right:12px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
-#entry-ad-overlay .adfoot{padding:16px}
-#entry-ad-overlay .adfoot .pub{font-size:11px;color:#b45309;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
-#entry-ad-overlay .adfoot h2{font-size:22px;margin-top:2px}
-#entry-ad-overlay .adfoot .btn{background:#14532d;margin-top:10px}
+#entry-ad-overlay,#biz-ad-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding-top:7dvh;pointer-events:auto}
+#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:85dvh;overflow-y:auto;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#entry-ad-overlay .adfloat img,#biz-ad-popup .adfloat img{width:100%;max-height:none;object-fit:contain;background:#fff;display:block;cursor:pointer}
+#entry-ad-overlay .adfloat video,#biz-ad-popup .adfloat video{width:100%;display:block;background:#000;cursor:pointer}
+#entry-ad-overlay .adx,#biz-ad-popup .adx{position:absolute;top:12px;right:12px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
+#entry-ad-overlay .adfoot,#biz-ad-popup .adfoot{padding:16px}
+#entry-ad-overlay .adfoot .pub,#biz-ad-popup .adfoot .pub{font-size:11px;color:#b45309;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+#entry-ad-overlay .adfoot h2,#biz-ad-popup .adfoot h2{font-size:22px;margin-top:2px}
+#entry-ad-overlay .adfoot .btn,#biz-ad-popup .adfoot .btn{background:#14532d;margin-top:10px}
 /* Detalle de la solicitud del chofer como flotante (v1.4.41, petición del
    usuario: al picarle a la notificación aparece como el anuncio, con la X
    arriba para cerrar): misma geometría que el anuncio de entrada — fondo
@@ -621,6 +622,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
     <h1 class="mt">¿Qué necesitas hoy?</h1>
     <p class="muted">Elige una opción para empezar.</p>
     <div id="home-active-banner"></div>
+    <div id="home-ads"></div>
     <div id="home-menu"></div>
     <div id="home-driver-btn"></div>
     <div id="home-account-link" class="center" style="margin-top:14px"></div>
@@ -717,7 +719,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.6.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.6.4'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1284,7 +1286,7 @@ function go(view){
   if(view==='home') renderHome();
   if(view==='viajes'){ renderViajes(); showEntryAd('viajes'); }
   if(view==='mandados'){ renderMandados(); showEntryAd('mandados'); }
-  if(view==='negocios'){ renderNegocios(); showEntryAd('negocios'); }
+  if(view==='negocios'){ renderNegocios(); /* (v1.6.4) En Administrar y en el perfil NO sale el flotante de entrada: en Administrar no hay anuncios, y en el perfil sale el popup propio del negocio (sin dos popups a la vez). */ if(bizScreen!=='manage' && bizScreen!=='detail') showEntryAd('negocios'); }
   if(view==='perdidos') renderPerdidos();
   if(view==='historia') renderHistoria();
   if(view==='taxihist') renderTaxiHist();
@@ -1325,6 +1327,17 @@ function fileToPhoto(input, cb, hi){
     cb(cv.toDataURL('image/jpeg', hi ? 0.88 : 0.75));
   };
   img.src = url;
+}
+// (v1.6.4) Video de inicio: se guarda tal cual (data URL), con tope de
+// 5 MB para que quepa en el cuerpo de la petición (límite del servidor
+// 8 MB; el base64 crece ~33%).
+function fileToVideo(input, cb){
+  const f = input.files && input.files[0];
+  if(!f) return;
+  if(f.size > 5*1024*1024){ toast('El video debe pesar menos de 5 MB.'); input.value = ''; return; }
+  const r = new FileReader();
+  r.onload = ()=>cb(r.result);
+  r.readAsDataURL(f);
 }
 
 /* ===== INICIO ===== */
@@ -1402,9 +1415,23 @@ function dismissPaxActiveBanner(){
   const b = document.getElementById('home-active-banner');
   if(b) b.innerHTML = '';
 }
-function loadHomeAds(){ /* v1.3.5: el Inicio NO muestra anuncios. Los anuncios
-  salen flotando, uno a la vez, al entrar a Viajes, Negocios o Mandados
-  (showEntryAd, con precarga al iniciar sesión). */ }
+async function loadHomeAds(){
+  // (v1.6.4) El inicio SÍ muestra el video de inicio Premium: el video
+  // aprobado y app-wide de un negocio Premium sale aquí, con botón
+  // "Visitar el negocio" que abre su perfil. /api/ads ya solo trae
+  // publicidad app-wide de negocios Premium, así que aquí solo se
+  // filtran los videos. Sin video Premium no se muestra nada.
+  const box = document.getElementById('home-ads'); if(!box) return;
+  let ads = [];
+  try { const j = await api('/api/ads'); ads = (j.ads||[]).filter(a=>a.format==='video' && a.video && a.business_id); } catch(e){}
+  if(!ads.length){ box.innerHTML = ''; return; }
+  const a = ads[0];
+  box.innerHTML = '<div class="card white" style="overflow:hidden">'
+    + '<video src="'+a.video+'" muted autoplay loop playsinline style="width:100%;max-height:300px;border-radius:12px;background:#000;display:block"></video>'
+    + '<div class="mt" style="display:flex;align-items:center;gap:8px"><b style="flex:1">'+esc(a.business_name||'Publicidad')+'</b><span style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#b45309">Publicidad</span></div>'
+    + (a.text ? '<p class="muted mt">'+esc(a.text)+'</p>' : '')
+    + '<button class="btn" style="margin-top:10px" onclick="openBusiness('+a.business_id+')">Visitar el negocio</button></div>';
+}
 
 /* ===== Anuncio flotante de entrada (v1.3.5) ===== */
 // Precarga al iniciar sesión: el anuncio y su imagen ya están en el
@@ -1454,7 +1481,10 @@ function renderEntryAd(ad){
   const biz = ad.business_name || ad.label || '';
   const prem = ad.business_premium ? ' <span class="chip amber">★ Premium · Verificado</span>' : '';
   let media = '';
-  if(ad.image){
+  if(ad.video){
+    // (v1.6.4) Video en el flotante de entrada: sin sonido, autoplay.
+    media = '<video src="'+ad.video+'" muted autoplay loop playsinline onclick="entryAdTap('+ad.id+','+(ad.business_id||'null')+')"></video>';
+  } else if(ad.image){
     media = '<img src="'+ad.image+'" alt="Publicidad" onclick="entryAdTap('+ad.id+','+(ad.business_id||'null')+')">';
   } else if(ad.business_id){
     media = '<div class="card white" style="margin:0"><b>'+esc(biz)+'</b><p class="muted mt">'+esc(ad.text||ad.title||'')+'</p></div>';
@@ -7309,21 +7339,30 @@ async function renderAdminStores(){
 }
 /* --- Catálogo de un negocio (solo lectura, desde Tiendas) (v1.4.99) --- */
 // (v1.6.3) Tarjeta de una publicidad subida por un negocio, en Tiendas.
+// (v1.6.4) Muestra el formato (vertical/horizontal/video) y el alcance
+// (solo su negocio, gratis, o toda la app, Premium); el video lleva
+// vista previa en video.
 function bizAdAdminCard(a){
+  const fmtLabel = { vertical: 'Vertical', horizontal: 'Horizontal', video: 'Video de inicio' }[a.format || 'horizontal'] || 'Horizontal';
+  const scopeLabel = a.scope === 'app' ? 'Toda la app (Premium)' : 'Solo su negocio (gratis)';
+  const thumb = a.format === 'video'
+    ? '<video src="'+a.video+'" muted playsinline style="width:96px;height:60px;object-fit:cover;border-radius:12px;background:#000"></video>'
+    : '<img src="'+a.image+'" style="width:96px;height:60px;object-fit:cover;border-radius:12px">';
   return '<div class="card white"><div class="flex">'
-    + '<img src="'+a.image+'" style="width:96px;height:60px;object-fit:cover;border-radius:12px">'
+    + thumb
     + '<div class="flex1"><b>'+esc(a.business_name||('Negocio #'+a.business_id))+'</b>'
     + (a.text ? '<div class="muted">'+esc(a.text)+'</div>' : '')
-    + '<div class="muted">'+esc(a.status)+' · '+fmtDateTime(a.created_at)+'</div></div></div>'
+    + '<div class="muted">'+fmtLabel+' · '+scopeLabel+' · '+esc(a.status)+' · '+fmtDateTime(a.created_at)+'</div></div></div>'
     + (a.status==='pendiente'
       ? '<div class="btnrow"><button class="btn small" onclick="adminSetBizAd('+a.id+',\'aprobado\')">Aprobar</button><button class="btn danger small" onclick="adminSetBizAd('+a.id+',\'rechazado\')">Rechazar</button></div>'
-      : '<div class="btnrow"><button class="btn ghost small" onclick="adminSetBizAd('+a.id+',\'rechazado\')">Quitar del carrusel</button></div>')
+      : '<div class="btnrow"><button class="btn ghost small" onclick="adminSetBizAd('+a.id+',\'rechazado\')">'+(a.scope==='app'?'Quitar del carrusel':'Quitar de su perfil')+'</button></div>')
     + '</div>';
 }
 async function adminSetBizAd(id, status){
   try {
-    await api('/api/set-business-ad-status', { token: store.token, ad_id: id, status });
-    toast(status==='aprobado' ? 'Publicidad aprobada: ya sale en el carrusel de Negocios.' : 'Publicidad rechazada.');
+    const j = await api('/api/set-business-ad-status', { token: store.token, ad_id: id, status });
+    const sc = j.ad && j.ad.scope;
+    toast(status==='aprobado' ? (sc==='app' ? 'Publicidad aprobada: sale en toda la app si el negocio es Premium; si no, solo en su perfil.' : 'Publicidad aprobada: ya sale en su propio perfil.') : 'Publicidad rechazada.');
     renderAdminStores();
   } catch(e){ toast(e.message); }
 }
@@ -7404,7 +7443,7 @@ let bizDetailMenu = false; // (v1.4.58) al abrir desde un anuncio, la ficha baja
 function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizBookId = null; bizOrderDone = null;
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
-  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; go('negocios'); }
+  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; go('negocios'); }
 // (v1.6.2) "Administrar" va directo al perfil del negocio, sin la pantalla
 // intermedia: con 1 negocio abre su perfil; sin negocio abre el registro;
 // con varios muestra la lista para elegir.
@@ -7552,10 +7591,15 @@ async function renderBizAdsCarousel(wrapId){
   const wrap = document.getElementById(wrapId || 'biz-ads-carousel'); if(!wrap) return;
   bizCarouselStop();
   let ads = [];
-  try { const j = await api('/api/ads'); ads = (j.ads||[]).filter(a=>a.banner_image); } catch(e){}
+  try { const j = await api('/api/ads'); ads = (j.ads||[]).filter(a=>a.banner_image || a.video); } catch(e){}
   if(!ads.length){ wrap.innerHTML = ''; return; }
   wrap.innerHTML = '<div class="biz-carousel"><div class="biz-carousel-track" id="biz-carousel-track">'
-    + ads.map(a=>'<div class="biz-carousel-slide'+(a.business_id?' linked':'')+'" data-biz="'+(a.business_id||'')+'"><img src="'+a.banner_image+'" alt="'+esc(a.business_name||a.label||'Publicidad')+'" draggable="false"></div>').join('')
+    + ads.map(a=>'<div class="biz-carousel-slide'+(a.business_id?' linked':'')+'" data-biz="'+(a.business_id||'')+'">'
+      // (v1.6.4) Video en el carrusel: sin sonido, autoplay. La imagen
+      // horizontal sigue siendo el banner de siempre.
+      + (a.video ? '<video src="'+a.video+'" muted autoplay loop playsinline draggable="false" style="width:100%;height:210px;object-fit:cover;object-position:center;display:block;border-radius:16px;background:#000"></video>'
+        : '<img src="'+a.banner_image+'" alt="'+esc(a.business_name||a.label||'Publicidad')+'" draggable="false">')
+      + '</div>').join('')
     + '</div>'
     + (ads.length>1 ? '<div class="biz-carousel-dots" id="biz-carousel-dots">'
       + ads.map((a,i)=>'<button type="button" aria-label="Anuncio '+(i+1)+'" data-i="'+i+'" class="'+(i===0?'on':'')+'"></button>').join('')
@@ -7598,7 +7642,7 @@ async function renderBizAdsCarousel(wrapId){
 let bizDetailBiz = null, bizProfileEditSchedule = false, bizProfileShowAdd = null, bizProfileItemPhoto = null;
 // (v1.6.3) Estado del rediseño del perfil: menú del engranaje, diálogo
 // de publicidad, y editores de descripción y contacto/ubicación.
-let bizGearOpen = false, bizAdOpen = false, bizAdPhoto = null, bizProfileEditDesc = false, bizProfileEditContact = false;
+let bizGearOpen = false, bizAdOpen = false, bizAdPhoto = null, bizAdFormat = 'vertical', bizAdScope = 'propio', bizAdVideo = null, bizAdPopupShownFor = null, bizProfileEditDesc = false, bizProfileEditContact = false;
 let bizSchedDays = [0,1,2,3,4,5], bizSchedOpen = 540, bizSchedClose = 1140;
 // Agrupa productos/servicios por apartado, en el orden en que aparece
 // cada apartado; los que no tienen apartado van primero, sin título.
@@ -7622,18 +7666,28 @@ function bizSectionsOf(b, kind){
 async function renderBizDetail(){
   const page = $('#negocios-page');
   const id = bizCurrent;
-  page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()") + '<div id="biz-detail"><p class="muted mt">Cargando…</p></div>';
+  // (v1.6.4) Sin píldora Regresar arriba: la portada arranca en el
+  // borde superior y el Regresar va ENCIMA de la foto (ver
+  // bizProfileHeaderHtml). Si la carga falla, el Regresar sí sale.
+  page.innerHTML = '<div id="biz-detail"><p class="muted mt">Cargando…</p></div>';
   const box = $('#biz-detail'); if(!box) return;
   try {
     const j = await api('/api/business?id=' + id + '&token=' + encodeURIComponent(store.token || ''));
     const b = j.business;
     bizDetailBiz = b;
+    // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
+    // Premium): la vertical o el video de inicio salen como popup, una
+    // sola vez por cada vez que se abre el perfil (no en cada repintado).
+    if(b.approved_ad_popup && bizAdPopupShownFor !== b.id){ bizAdPopupShownFor = b.id; bizShowOwnAdPopup(b.approved_ad_popup, b); }
     const isMine = !!(myAccount && b.owner_account_id === myAccount.id);
     const isOwner = !!b.is_owner;
     const waMsg = 'Hola, vi ' + b.name + ' en SanFerGo y quiero información.';
     const waLink = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent(waMsg);
     const mapsUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(((b.colony||'') ? b.colony + ', ' : '') + 'San Fernando, Chiapas, México');
     let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl);
+    // (v1.6.4) La publicidad horizontal aprobada sale como banner dentro
+    // del propio perfil, entre el contacto y "Sus productos" (gratis).
+    if(b.approved_ad_banner) html += bizOwnAdBannerHtml(b.approved_ad_banner);
     if(bizAdOpen && isOwner) html += bizAdDialogHtml(b);
     if(!b.open){ html += '<div class="card warn"><b>Este negocio está cerrado ahorita: puedes ver su catálogo, pero los pedidos se reciben cuando abra ('+esc(b.schedule||'pregunta por WhatsApp')+').</b></div>'; }
     if(bizOrderDone){
@@ -7695,7 +7749,7 @@ async function renderBizDetail(){
     html += bizProfilePhotosHtml(b, isOwner);
     box.innerHTML = html;
     scrollBizMenu();
-  } catch(e){ box.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
+  } catch(e){ box.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()") + '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
 // (v1.6.0) Cabecera del perfil: portada, logo centrado, nombre, fila de
 // Seguir/Me gusta/Compartir (solo cliente), etiquetas, descripción,
@@ -7704,14 +7758,20 @@ async function renderBizDetail(){
 // logo con aro degradado verde→naranja, engranaje junto al nombre con
 // menú flotante, seguidores/me gusta también para la dueña, descripción
 // y contacto editables, colores verde/naranja.
+// (v1.6.4) La portada arranca en el borde superior (sin barra blanca
+// arriba) y tiene altura tope de 280px con recorte centrado: la foto
+// alta ya no ocupa toda la pantalla. El Regresar va ENCIMA de la foto.
 function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
   // Portada a sangre completa (sin márgenes laterales ni esquinas
-  // redondeadas, como la portada de Facebook): la foto se muestra
-  // COMPLETA, a lo ancho, con su proporción natural — la altura se
-  // adapta a la imagen. Sin foto, degradado verde→naranja.
-  let h = '<div class="biz-cover" style="position:relative;margin:0 -16px">'
-    + (b.photo?'<img id="biz-cover-photo" src="'+b.photo+'" style="width:100%;display:block">':'<div class="biz-cover-gradient" style="min-height:180px;background:linear-gradient(135deg,#12a150,#f97316)"></div>')
-    + (isOwner ? '<button type="button" class="btn small" style="position:absolute;top:10px;right:10px;width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827" onclick="document.getElementById(\'biz-cover-input\').click()">📷 Cambiar portada</button>' : '')
+  // redondeadas, como la portada de Facebook) y desde el borde superior
+  // de la pantalla (margin-top:-14px anula el padding de .page): altura
+  // tope 280px, la foto llena el alto con recorte centrado
+  // (object-fit:cover). Sin foto, degradado verde→naranja a la misma
+  // altura. El botón Regresar flota sobre la foto, arriba a la izquierda.
+  let h = '<div class="biz-cover" style="position:relative;margin:-14px -16px 0">'
+    + (b.photo?'<img id="biz-cover-photo" src="'+b.photo+'" style="width:100%;height:280px;object-fit:cover;object-position:center;display:block">':'<div class="biz-cover-gradient" style="height:280px;background:linear-gradient(135deg,#12a150,#f97316)"></div>')
+    + '<button type="button" class="backpill" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;margin:0;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18)" onclick="bizScreen=\'main\';renderNegocios()">‹ Regresar</button>'
+    + (isOwner ? '<button type="button" class="btn small" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827" onclick="document.getElementById(\'biz-cover-input\').click()">📷 Cambiar portada</button>' : '')
     + '</div>'
     + '<input type="file" id="biz-cover-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'photo\')">'
     + '<input type="file" id="biz-logo-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'logo\')">';
@@ -7783,6 +7843,37 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
     h += '<div class="card warn"><b>Tu negocio todavía está pendiente de que el administrador lo active. Ya puedes dejar listo todo: sube tus servicios/productos y tu ficha; en cuanto te activen, los clientes lo verán así.</b></div>';
   }
   return h;
+}
+// (v1.6.4) Publicidad propia del negocio en su perfil (gratis, con o sin
+// Premium). Banner: la publicidad horizontal aprobada, con el mismo
+// aspecto que el banner de Negocios (imagen a lo ancho, 210px, esquinas
+// redondeadas), entre el contacto y "Sus productos".
+function bizOwnAdBannerHtml(ad){
+  return '<div class="mt"><img src="'+ad.image+'" alt="Publicidad" style="width:100%;height:210px;object-fit:cover;object-position:center;display:block;border-radius:16px;background:#f3ead8">'
+    + '<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#b45309;margin-top:4px">Publicidad</div></div>';
+}
+// Popup al abrir el perfil: la publicidad vertical o el video de inicio
+// aprobados del negocio. Tocar la imagen/video o fuera, o la X, lo
+// cierra (ya están en el negocio: no hay botón "Ver negocio"). El video
+// va sin sonido, autoplay y sin bucle.
+function bizShowOwnAdPopup(ad, b){
+  closeBizAdPopup();
+  const ov = document.createElement('div');
+  ov.id = 'biz-ad-popup';
+  const media = ad.format === 'video'
+    ? '<video src="'+ad.video+'" muted autoplay playsinline onclick="closeBizAdPopup()"></video>'
+    : '<img src="'+ad.image+'" alt="Publicidad" onclick="closeBizAdPopup()">';
+  ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeBizAdPopup()">✕</button>'
+    + media
+    + '<div class="adfoot"><div class="pub">Publicidad</div><h2>'+esc(b.name)+'</h2>'
+    + (ad.text ? '<p class="muted mt">'+esc(ad.text)+'</p>' : '')
+    + '</div></div>';
+  ov.addEventListener('click', e=>{ if(e.target === ov) closeBizAdPopup(); });
+  document.body.appendChild(ov);
+}
+function closeBizAdPopup(){
+  const ov = document.getElementById('biz-ad-popup');
+  if(ov) ov.remove();
 }
 // Menú agrupado por apartados (v1.6.0). kind: 'product' | 'service'.
 function bizProfileMenuHtml(b, kind, isOwner, anchor){
@@ -8014,22 +8105,59 @@ async function bizProfileSaveContact(id){
     bizProfileEditContact = false; toast('Contacto y ubicación guardados.'); renderBizDetail();
   } catch(e){ toast(e.message); }
 }
-// (v1.6.3) Subir publicidad desde el engranaje: imagen horizontal +
-// texto corto; queda pendiente hasta que el admin la apruebe en Tiendas.
+// (v1.6.4) Subir publicidad desde el engranaje: GRATIS para todos los
+// negocios (sin pago y sin Premium). Tres formatos: vertical (imagen
+// 9:16, popup al abrir el perfil), horizontal (imagen 16:9, banner
+// dentro del perfil) y video de inicio (popup con video al abrir el
+// perfil). Alcance: "Solo en mi negocio (gratis)" o "En toda la
+// aplicación (Premium)". La app-wide sin Premium se guarda como
+// pendiente y solo sale en toda la app cuando el negocio activa el
+// Premium; la propia sale en su perfil con o sin Premium.
 function bizAdDialogHtml(b){
+  const fmt = bizAdFormat || 'vertical';
+  const scope = bizAdScope || 'propio';
+  const fmtBtn = (f, icon, label, hint)=>'<button type="button" class="pay-opt '+(fmt===f?'sel':'')+'" style="text-align:left" onclick="bizAdFormat=\''+f+'\';bizAdPhoto=null;bizAdVideo=null;renderBizDetail()">'+icon+' '+label+'<div style="font-size:12px;font-weight:400;color:var(--muted);margin-top:2px">'+hint+'</div></button>';
+  const scopeBtn = (s, label, hint)=>'<button type="button" class="pay-opt '+(scope===s?'sel':'')+'" style="text-align:left" onclick="bizAdScope=\''+s+'\';renderBizDetail()">'+label+'<div style="font-size:12px;font-weight:400;color:var(--muted);margin-top:2px">'+hint+'</div></button>';
+  let media = '';
+  if(fmt === 'video'){
+    media = '<div class="photobox"><b>Video de inicio *</b><div class="muted">Video corto (máx. 5 MB): sale al abrir tu negocio, sin sonido.</div><div id="biz-ad-prev">'+(bizAdVideo?'<video src="'+bizAdVideo+'" muted playsinline controls style="width:100%;max-height:220px;border-radius:12px;background:#000"></video>':'')+'</div><input type="file" accept="video/*" onchange="fileToVideo(this, d=>{bizAdVideo=d; document.getElementById(\'biz-ad-prev\').innerHTML=\'<video src=\'+JSON.stringify(d)+\' muted playsinline controls style=\\\'width:100%;max-height:220px;border-radius:12px;background:#000\\\'></video>\';})"></div>';
+  } else {
+    media = '<div class="photobox"><b>'+(fmt==='vertical'?'Imagen vertical del anuncio *':'Imagen horizontal del anuncio *')+'</b><div class="muted">'+(fmt==='vertical'?'Formato vertical (9:16): sale como anuncio al abrir tu negocio.':'Formato horizontal (16:9): sale como banner dentro de tu perfil.')+'</div><div id="biz-ad-prev">'+(bizAdPhoto?'<img src="'+bizAdPhoto+'">':'')+'</div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizAdPhoto=d; document.getElementById(\'biz-ad-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>';
+  }
   return '<div class="card white"><h3>Subir publicidad</h3>'
-    + '<p class="muted mt">Tu anuncio se manda a revisión: cuando el administrador lo apruebe, sale en el carrusel de Negocios y al tocarlo los clientes llegan a tu negocio.</p>'
-    + '<div class="photobox"><b>Imagen horizontal del anuncio *</b><div class="muted">Formato horizontal: es el banner que sale arriba en Negocios. Súbela en horizontal para que se vea completa.</div><div id="biz-ad-prev">'+(bizAdPhoto?'<img src="'+bizAdPhoto+'">':'')+'</div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizAdPhoto=d; document.getElementById(\'biz-ad-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
+    + '<p class="muted mt"><b>Sube tu publicidad gratis.</b> Sin pago y sin Premium: tu anuncio sale en tu propio negocio. Tu anuncio se manda a revisión: cuando el administrador lo apruebe, sale donde elegiste.</p>'
+    + '<label class="mt">Formato del anuncio</label><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">'
+    + fmtBtn('vertical','📱','Publicidad en vertical','Imagen 9:16 · popup al abrir tu negocio')
+    + fmtBtn('horizontal','🖼️','Publicidad en horizontal','Imagen 16:9 · banner dentro de tu perfil')
+    + fmtBtn('video','🎬','Video de inicio','Video corto · popup al abrir tu negocio')
+    + '</div>'
+    + '<label class="mt">¿Dónde se ve tu anuncio?</label><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">'
+    + scopeBtn('propio','Solo en mi negocio (gratis)','Popup o banner solo en tu perfil')
+    + scopeBtn('app','En toda la aplicación (Premium)','También en el carrusel de Negocios · tu negocio debe ser Premium ($100 al mes)')
+    + '</div>'
+    + media
     + '<label class="mt">Texto corto (opcional)</label><input id="biz-ad-text" maxlength="120" placeholder="Ej. Pan recién horneado todos los días">'
-    + '<div class="btnrow"><button class="btn small" onclick="bizAdUpload()">Enviar a revisión</button><button class="btn ghost small" onclick="bizAdOpen=false;bizAdPhoto=null;renderBizDetail()">Cancelar</button></div></div>';
+    + '<div class="btnrow"><button class="btn small" onclick="bizAdUpload()">Enviar a revisión</button><button class="btn ghost small" onclick="bizAdOpen=false;bizAdPhoto=null;bizAdVideo=null;renderBizDetail()">Cancelar</button></div></div>';
 }
 async function bizAdUpload(){
   const b = bizDetailBiz; if(!b) return;
   const text = ($('#biz-ad-text').value||'').trim();
-  if(!bizAdPhoto) return toast('Sube la imagen de tu publicidad.');
+  const fmt = bizAdFormat || 'vertical';
+  const scope = bizAdScope || 'propio';
+  const media = fmt === 'video' ? bizAdVideo : bizAdPhoto;
+  if(!media) return toast(fmt === 'video' ? 'Sube el video de tu publicidad.' : 'Sube la imagen de tu publicidad.');
   try {
-    await api('/api/upload-business-ad', { token: store.token, business_id: b.id, image: bizAdPhoto, text });
-    bizAdOpen = false; bizAdPhoto = null; toast('Tu publicidad se mandó a revisión.'); renderBizDetail();
+    await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt, scope, image: fmt === 'video' ? null : bizAdPhoto, video: fmt === 'video' ? bizAdVideo : null, text });
+    bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null;
+    if(scope === 'app' && !b.is_premium){
+      // (v1.6.4) App-wide sin Premium: se guarda como pendiente y se
+      // manda al Premium para activarlo; al pagar, el anuncio sale solo
+      // en toda la app (sin publicar nada más).
+      toast('Tu publicidad se mandó a revisión. Para que salga en toda la aplicación, activa el Paquete Premium.');
+      bizTab = 'premium'; openBusinessManage(b.id, false);
+    } else {
+      toast('Tu publicidad se mandó a revisión.'); renderBizDetail();
+    }
   } catch(e){ toast(e.message); }
 }
 function bizCartAdd(pid){ bizCartSet(pid, 1); }
