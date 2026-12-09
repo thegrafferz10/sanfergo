@@ -394,7 +394,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.6.4 en /api/health', h.ok && h.version === '1.6.4', JSON.stringify(h));
+  check('versión 1.6.5 en /api/health', h.ok && h.version === '1.6.5', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -495,7 +495,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.6.4', h134.ok && h134.version === '1.6.4', JSON.stringify(h134));
+  check('versión 1.6.5', h134.ok && h134.version === '1.6.5', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -657,7 +657,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.6.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.6.4';") && h.version === '1.6.4', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.6.5)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.6.5';") && h.version === '1.6.5', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -1352,14 +1352,17 @@ async function api(path, body) {
   check('v1.6.4: la portada arranca arriba (sin hueco blanco), altura tope 280px con recorte centrado', html.includes('class="biz-cover"') && html.includes('margin:-14px -16px 0') && html.includes('id="biz-cover-photo"') && html.includes('style="width:100%;height:280px;object-fit:cover;object-position:center;display:block"') && html.includes('class="biz-cover-gradient" style="height:280px;background:linear-gradient(135deg,#12a150,#f97316)"') && !html.includes('style="width:100%;display:block"'));
   check('v1.6.3: sin portada, degradado verde→naranja (ya no el bloque gris "Sin foto de portada")', html.includes('biz-cover-gradient') && html.includes('linear-gradient(135deg,#12a150,#f97316)') && !html.includes('Sin foto de portada'));
   check('v1.6.3: el logo lleva aro degradado verde→naranja', html.includes('background:linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%'));
-  // (b) Seguidores/me gusta también para la dueña: la línea de conteo
-  // ya no vive dentro del bloque solo-cliente.
+  // (b) Seguidores/me gusta también para la dueña: los conteos viven
+  // junto al logo (a la izquierda, apilados), fuera del bloque
+  // solo-cliente (v1.6.5 rev: antes era una línea bajo los botones).
   const hdr163 = html.slice(html.indexOf('function bizProfileHeaderHtml'), html.indexOf('function bizProfileHeaderHtml') + 9000);
   const cliStart163 = hdr163.indexOf('if(!isMine){');
   const cliEnd163 = hdr163.indexOf("</div>';", cliStart163);
-  check('v1.6.3: seguidores/me gusta se muestran también a la dueña (línea fuera del bloque solo-cliente)', hdr163.includes("h += '<p class=\"muted center\" style=\"margin-top:6px\">'+(b.followers||0)+' seguidores") && cliStart163 >= 0 && cliEnd163 > cliStart163 && !hdr163.slice(cliStart163, cliEnd163).includes('seguidores'));
-  // (c) Colores modernos: etiquetas y botones con verde/naranja.
-  check('v1.6.3: ABIERTO verde relleno, categoría naranja rellena, Llamar naranja, agregar en naranja, títulos con barra verde', html.includes('.chip.green{background:var(--green);color:#fff}') && html.includes('.chip.orange{background:var(--orange);color:#fff}') && html.includes("'<span class=\"chip '+(b.open?'green':'red')+'\">'") && html.includes('class="btn small" style="text-decoration:none;text-align:center;background:var(--orange)"') && html.includes('btn orange small') && html.includes('.biz-sec{border-left:4px solid var(--green2);padding-left:10px}'));
+  check('v1.6.5 rev: seguidores/me gusta van junto al logo (a la izquierda, apilados, también para la dueña)', hdr163.includes("(b.followers||0)+' seguidores<br>'+(b.likes||0)+' me gusta") && cliStart163 >= 0 && cliEnd163 > cliStart163 && !hdr163.slice(cliStart163, cliEnd163).includes('seguidores'));
+  // (c) Colores modernos: botones con verde/naranja; las etiquetas del
+  // perfil ya no existen (v1.6.5 rev) pero las clases .chip siguen para
+  // las tarjetas del feed.
+  check('v1.6.5 rev: el perfil ya no muestra etiquetas (sin ABIERTO/categoría/tipo); Llamar naranja, agregar en naranja, títulos con barra verde', html.includes('.chip.green{background:var(--green);color:#fff}') && html.includes('.chip.orange{background:var(--orange);color:#fff}') && !html.includes("'<span class=\"chip '+(b.open?'green':'red')+'\">'") && !hdr163.includes('bizTypeLabel(b.type)') && html.includes('class="btn small" style="text-decoration:none;text-align:center;background:var(--orange)"') && html.includes('btn orange small') && html.includes('.biz-sec{border-left:4px solid var(--green2);padding-left:10px}'));
   // (d) Editar descripción y contacto/ubicación (dueña).
   check('v1.6.3: la dueña edita la descripción y el contacto/ubicación desde el perfil', html.includes('bizProfileOpenDescEditor()') && html.includes('function bizProfileSaveDesc') && html.includes('Editar contacto y ubicación') && html.includes('function bizProfileSaveContact') && html.includes('id="bec-wa"') && html.includes('id="bec-colony"'));
   // (e) Barra flotante de pedido (entrega): el botón ya no va en medio.
@@ -1510,6 +1513,28 @@ async function api(path, body) {
   check('v1.6.4: el popup propio del video va sin bucle y sin sonido (autoplay, loop apagado)', pop164.includes('muted autoplay playsinline') && !pop164.includes('muted autoplay loop playsinline'));
   const lockClose164 = await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: true });
   check('v1.6.4: el candado de Negocios vuelve a cerrarse al final de la sección', lockClose164.ok && lockClose164.negocios_locked === true, JSON.stringify(lockClose164));
+  console.log('== v1.6.5 rev: perfil compacto aprobado v5 (sin etiquetas, conteos y Compartir junto al logo, orden nombre→desc→horario→Seguir→contacto) ==');
+  // (a) Filas de botones compactas: una sola línea por etiqueta, con corazón.
+  check('v1.6.5: CSS de filas compactas del perfil (padding y fuente chicos, sin margen, nowrap)', html.includes('.btnrow.compact{gap:6px}') && html.includes('.btnrow.compact .btn{padding:9px 6px;font-size:15px;margin-top:0;white-space:nowrap}'));
+  const hdr165 = html.slice(html.indexOf('function bizProfileHeaderHtml'), html.indexOf('function bizOwnAdBannerHtml'));
+  check('v1.6.5: las dos filas de botones del perfil usan la fila compacta', (hdr165.match(/class="btnrow compact"/g) || []).length === 2, JSON.stringify((hdr165.match(/class="btnrow compact"/g) || []).length));
+  check('v1.6.5: "Me gusta" sigue con el corazón (todo mundo sabe para qué sirve)', hdr165.includes('♥ Me gusta') && hdr165.includes('♥ Te gusta'));
+  check('v1.6.5 rev: colores de los botones del perfil intactos (Seguir verde, Me gusta rojo, Compartir blanco junto al logo; WhatsApp verde, Llamar naranja, Cómo llegar blanco)', hdr165.includes('class="btn" style="flex:1" onclick="bizFollow(') && hdr165.includes("#dc2626' : '#ef4444'") && hdr165.includes('class="btn ghost small" style="flex:none;margin-top:0" onclick="bizShare()"') && hdr165.includes('background:var(--orange)') && hdr165.includes('>WhatsApp</a>'));
+  // (b) Orden aprobado v5: nombre → descripción → horario → Seguir/Me
+  // gusta → contacto; el enlace de editar contacto va con esa fila.
+  check('v1.6.5 rev: orden aprobado nombre → descripción → horario → Seguir/Me gusta → contacto', hdr165.indexOf('bizDescEditorHtml') > 0 && hdr165.indexOf('bizDescEditorHtml') < hdr165.indexOf('bizScheduleEditorHtml') && hdr165.indexOf('bizScheduleEditorHtml') < hdr165.indexOf('bizFollow(') && hdr165.indexOf('bizFollow(') < hdr165.indexOf('Cómo llegar') && hdr165.indexOf('Editar contacto y ubicación') > hdr165.indexOf('Cómo llegar'), 'desc=' + hdr165.indexOf('bizDescEditorHtml') + ' horario=' + hdr165.indexOf('bizScheduleEditorHtml') + ' follow=' + hdr165.indexOf('bizFollow(') + ' contacto=' + hdr165.indexOf('Cómo llegar'));
+  // (c) Fila del logo: conteos a la izquierda, logo al centro, Compartir
+  // a la derecha; parte superior apretada (nombre 8px, sin mt de 12px)
+  // y sin etiquetas.
+  check('v1.6.5 rev: en la fila del logo van conteos a la izquierda, logo al centro y Compartir a la derecha', hdr165.indexOf('seguidores<br>') > 0 && hdr165.indexOf('seguidores<br>') < hdr165.indexOf('linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%') && hdr165.indexOf('linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%') < hdr165.indexOf('onclick="bizShare()">↗ Compartir</button>'));
+  check('v1.6.5 rev: huecos superiores apretados y sin etiquetas (nombre 8px, conteos junto al logo, sin mt de 12px)', hdr165.includes('margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;position:relative') && hdr165.includes('margin-top:-52px') && hdr165.includes("(b.followers||0)+' seguidores<br>'+(b.likes||0)+' me gusta") && !hdr165.includes('seguidores · ') && !hdr165.includes('flex-wrap:wrap;margin-top:8px;justify-content:center') && !hdr165.includes('bizTypeLabel(b.type)') && !hdr165.includes('class="mt"'));
+  // (d) Menos hueco abajo: espaciador sobre la barra flotante más chico y
+  // estados vacíos con menos margen.
+  const det165 = html.slice(html.indexOf('async function renderBizDetail'), html.indexOf('function bizProfileHeaderHtml'));
+  check('v1.6.5: el espaciador sobre la barra flotante es más chico (110px, no 120px)', det165.includes('<div style="height:110px"></div>') && !det165.includes('height:120px'));
+  const menu165 = html.slice(html.indexOf('function bizProfileMenuHtml'), html.indexOf('function bizProfileMenuHtml') + 1500);
+  const phot165 = html.slice(html.indexOf('function bizProfilePhotosHtml'), html.indexOf('function bizProfilePhotosHtml') + 1200);
+  check('v1.6.5: los títulos de sección del perfil usan margen chico (mt, no mt2) y los estados vacíos con 6px', menu165.includes('<h3 class="mt biz-sec"') && !menu165.includes('mt2 biz-sec') && phot165.includes('<h3 class="mt biz-sec">Fotos del negocio</h3>') && !phot165.includes('mt2 biz-sec') && menu165.includes('<p class="muted center" style="margin-top:6px">') && phot165.includes('<p class="muted center" style="margin-top:6px">'));
   // (g) Mandado tipo "enviar" con vehículo: la moto no lo toma si es mototaxi.
   const manEnv = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'mandado', type: 'enviar', origin_zone: 'Mi ubicación', origin_detail: 'Mi ubicación', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Centro', dest_detail: 'Centro', dest_lat: 16.8709, dest_lng: -93.2063, distance_km: 1.0, price: 30, payment_method: 'efectivo', description: 'Llevar un paquete', vehicle: 'mototaxi', recipient_phone: '9614444444', recipient_name: 'María López', order_payment: 'por_pagar', order_amount: 150 });
   check('mandado "enviar" guarda vehicle=mototaxi, quien recibe y pago del pedido', manEnv.ok && manEnv.request.vehicle === 'mototaxi' && manEnv.request.recipient_phone === '9614444444' && manEnv.request.recipient_name === 'María López' && manEnv.request.order_payment === 'por_pagar' && manEnv.request.order_amount === 150, JSON.stringify(manEnv.request));
@@ -1717,7 +1742,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.6.4 en /api/health (sección)', h27.ok && h27.version === '1.6.4', JSON.stringify(h27));
+  check('versión 1.6.5 en /api/health (sección)', h27.ok && h27.version === '1.6.5', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 4 pasos (v1.6.0: paso 2 solo categoría, paso 3 nombre/datos, paso 4 vista previa + horario), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && !html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && !html.includes('onclick="nbNext(3)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function setBizType('));
@@ -1762,7 +1787,7 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.6.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.6.4', JSON.stringify(h28));
+  check('versión 1.6.5 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.6.5', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
   check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('id="biz-options-row"') && rbmBody.indexOf('id="biz-options-row"') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
@@ -1776,7 +1801,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.6.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.6.4', JSON.stringify(h29));
+  check('versión 1.6.5 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.6.5', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -1785,7 +1810,7 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.6.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.6.4', JSON.stringify(h30));
+  check('versión 1.6.5 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.6.5', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
@@ -5117,7 +5142,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.6.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.6.4', JSON.stringify(h85));
+  check('versión 1.6.5 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.6.5', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
