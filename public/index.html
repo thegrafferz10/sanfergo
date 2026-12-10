@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.7.8'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.7.9'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -898,6 +898,7 @@ function negociosCanEnter(){ return !negociosLocked || (myAccount && (myAccount.
 function mandadosCanEnter(){ return !mandadosLocked || (myAccount && (myAccount.role==='admin' || myAccount.username==='thegrafferz10')); }
 let currentView = 'home';
 let pollTimer = null, pollBusy = false;
+let bizOpenTickCount = 0; // (v1.7.9) ciclos del sondeo para el chequeo de abierto/cerrado (cada 12 ciclos ≈ 60 s)
 let lastSnapshot = {};
 let lastOpenSeen = {}; // id → republished_at de las solicitudes abiertas ya vistas por el chofer (v1.4.55: la republicación por precio mejorado tiene el mismo id pero republished_at nuevo, y también cuenta como llegada nueva)
 let myPhone = () => (myPassenger && myPassenger.phone) || (myDriver && myDriver.phone) || (myAccount && myAccount.phone) || '';
@@ -1467,13 +1468,26 @@ async function preloadEntryAds(){
     } catch(err){}
   }
 }
+// (v1.7.9) ¿El usuario SIGUE en la pantalla de entrada que pidió el
+// flotante? La llamada a /api/entry-ad es asíncrona: sin este chequeo
+// tras el await, el anuncio llegaba DESPUÉS de que el usuario abriera
+// un negocio y se pintaba ENCIMA del perfil, como si fuera el popup de
+// bienvenida del negocio (el usuario vio ahí el anuncio general
+// horizontal, con solo "PUBLICIDAD" abajo). En Negocios el flotante
+// solo vive en la lista (nunca en el perfil, Administrar ni la pantalla
+// de publicidad).
+function entryAdStillHere(entry){
+  if(entry === 'viajes') return currentView === 'viajes';
+  if(entry === 'mandados') return currentView === 'mandados';
+  return currentView === 'negocios' && bizScreen !== 'detail' && bizScreen !== 'manage' && bizScreen !== 'ad';
+}
 async function showEntryAd(entry){
   if(suppressEntryAdOnce){ suppressEntryAdOnce = false; return; }
   closeEntryAd();
   let ad = entryAdCache[entry] || null;
-  if(ad){ delete entryAdCache[entry]; renderEntryAd(ad); }
+  if(ad){ delete entryAdCache[entry]; if(entryAdStillHere(entry)) renderEntryAd(ad); }
   else {
-    try { const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||'')); if(j.ad) renderEntryAd(j.ad); }
+    try { const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||'')); if(j.ad && entryAdStillHere(entry)) renderEntryAd(j.ad); }
     catch(err){}
   }
   // Precargar el siguiente para esta entrada.
@@ -1483,6 +1497,12 @@ async function showEntryAd(entry){
   } catch(err){}
 }
 function renderEntryAd(ad){
+  // (v1.7.9) El flotante solo se pinta en una pantalla de entrada: si el
+  // usuario ya se movió (por ejemplo, abrió un negocio), no se pinta
+  // nada — antes se pintaba encima del perfil y parecía el popup de
+  // bienvenida del negocio (anuncio horizontal general con solo
+  // "PUBLICIDAD" abajo). showEntryAd también lo revisa tras el fetch.
+  if(currentView !== 'viajes' && currentView !== 'mandados' && !(currentView === 'negocios' && bizScreen !== 'detail' && bizScreen !== 'manage' && bizScreen !== 'ad')) return;
   // Flotante de entrada (app real; geometría exacta de la app desde
   // v1.4.13): overlay oscuro 60%, tarjeta pegada arriba (pt 7dvh), ancho
   // mín. 92vw y máx. 340 px, radio 24 px, SIN borde — la imagen va a todo
@@ -7437,6 +7457,7 @@ function bizTypeLabel(t){ return t==='entrega' ? 'Pedir a domicilio' : t==='cata
 let bizCatFilter = 'Todas';
 let bizSearch = ''; // texto del buscador de Negocios (filtra negocios y productos, en el cliente, sobre lo ya cargado)
 let bizListCache = []; // negocios activos con sus productos/servicios, ya cargados por renderBizMain
+let bizListStale = false; // (v1.7.9) true cuando la última carga de /api/businesses falló y se muestra la lista vieja
 function bizTypeAction(t){ return t==='entrega' ? 'Ver productos y pedir' : t==='catalogo' ? 'Ver su catálogo' : 'Ver servicios y reservar cita'; }
 const BIZ_CATEGORIES = ['Panadería','Comida','Tienda / Abarrotes','Uñas','Pestañas','Peluquería / Barbería','Farmacia','Otro'];
 // (v1.5.1) Las categorías del paso 2 dependen del tipo elegido en el paso 1:
@@ -7462,6 +7483,7 @@ function openNegocios(){ if(!negociosCanEnter()){ toast('Negocios está bloquead
 function openMandados(){ if(!mandadosCanEnter()){ toast('Mandados está bloqueado por ahora.'); return; } go('mandados'); } // v1.4.79: espejo de openNegocios (v1.4.64)
 let bizDetailMenu = false; // (v1.4.58) al abrir desde un anuncio, la ficha baja directo al menú (sus productos/servicios)
 function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizBookId = null; bizOrderDone = null; bizProfileTab = null;
+  closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
   bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; go('negocios'); }
@@ -7507,11 +7529,22 @@ async function renderBizMain(){
   const box = $('#biz-main'); if(!box) return;
   let mine = [];
   try { if(store.token){ const m = await api('/api/my-businesses?token=' + encodeURIComponent(store.token)); mine = m.businesses || []; } } catch(e){}
-  let list = [];
-  try { const j = await api('/api/businesses?token=' + encodeURIComponent(store.token || '')); list = j.businesses || []; } catch(e){
+  let list = [], listOk = false;
+  try { const j = await api('/api/businesses?token=' + encodeURIComponent(store.token || '')); list = j.businesses || []; listOk = true; } catch(e){
     // v1.4.64: con el candado puesto y sin ser el dueño, el servidor devuelve 403 locked — se muestra el aviso del candado en vez del feed vacío.
     if(e && e.data && e.data.locked){ box.innerHTML = '<div class="card white center" style="padding:28px 16px"><div style="font-size:40px">🔒</div><h3 class="mt">Negocios bloqueado por ahora</h3><p class="muted mt">Próximamente volverán las tiendas y negocios locales de San Fernando.</p></div>'; return; }
   }
+  // (v1.7.9) Si la lista no cargó (red lenta, servidor dormido), NO se
+  // pinta el vacío ("Todavía no hay negocios aceptados en la app.") como
+  // si no hubiera negocios: con lista vieja se sigue mostrando esa y un
+  // aviso con Reintentar; sin lista vieja, una tarjeta de error con
+  // Reintentar. (El usuario vio el carrusel cargado con 7 anuncios y
+  // abajo "Todavía no hay negocios" aunque había 5 negocios: /api/ads
+  // sí llegó y /api/businesses no.)
+  if(!listOk){
+    if((bizListCache||[]).length){ bizListStale = true; list = bizListCache; }
+    else { box.innerHTML = '<div class="card white center" style="padding:28px 16px"><h3 class="mt">No se pudo cargar la lista de negocios</h3><p class="muted mt">Revisa tu señal e inténtalo de nuevo.</p><button class="btn" style="margin-top:12px" onclick="renderBizMain()">Reintentar</button></div>'; return; }
+  } else bizListStale = false;
   bizListCache = list;
   // (v1.4.57) Negocios estilo tienda de TikTok Shop: buscador arriba
   // (filtra en el cliente, sobre lo ya cargado), atajos con icono (las
@@ -7574,8 +7607,18 @@ function renderBizFeed(){
   const list = bizListCache || [];
   const cats = [...new Set(list.map(b=>b.category).filter(Boolean))];
   const feed = bizFeedItems(list, bizCatFilter, bizSearch);
-  const items = feed.filter(x=>x.kind==='item');
+  // (v1.7.9) Ofertas del día: SOLO de negocios ABIERTOS (abierto
+  // efectivo del servidor). Un negocio cerrado no presta sus productos
+  // aquí. La cuadrícula mezclada de abajo NO cambia: el cerrado sigue
+  // ahí con su chip CERRADO y sus productos, ordenado hasta abajo.
+  const allItems = feed.filter(x=>x.kind==='item');
+  const items = allItems.filter(x=>x.biz.open);
   let h = '';
+  // (v1.7.9) Lista vieja por fallo de carga: avisar arriba, con
+  // Reintentar, en vez de dejar que parezca que está al día. (El typeof
+  // es porque la prueba v1.4.57 evalúa esta función sola en una caja
+  // vm sin la declaración de arriba.)
+  if(typeof bizListStale !== 'undefined' && bizListStale) h += '<div class="card warn">No se pudo actualizar la lista de negocios: estás viendo los de antes. <button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="renderBizMain()">Reintentar</button></div>';
   // 'Ofertas del día': fila horizontal de productos/servicios (foto +
   // precio, sin descuentos ni precios tachados: no existe ese dato).
   // Sin productos no se muestra nada (sin hueco vacío).
@@ -7599,7 +7642,7 @@ function renderBizFeed(){
     h += '<div class="biz-feed-grid">'
       + feed.map(x=> x.kind==='biz' ? bizMiniBizCard(x.biz) : bizMiniItemCard(x.biz, x.it)).join('')
       + '</div>';
-    if(!items.length) h += '<p class="muted center mt">Los negocios aún no han subido productos.</p>';
+    if(!allItems.length) h += '<p class="muted center mt">Los negocios aún no han subido productos.</p>';
   } else {
     h += '<p class="muted center mt">'+(list.length ? (String(bizSearch||'').trim() ? 'Nada coincide con tu búsqueda. Prueba con otra palabra.' : 'No hay negocios de esta categoría todavía. Prueba con «Todos».') : 'Todavía no hay negocios aceptados en la app.')+'</p>';
   }
@@ -7614,7 +7657,11 @@ function renderBizFeed(){
    vuelva a subir en horizontal. Swipe con scroll-snap, puntos abajo,
    auto-avance cada 5 s (se pausa al tocar). Tocar un anuncio vinculado
    abre DIRECTO el menú del negocio (v1.4.58); el libre no hace nada. Sin anuncios activos
-   no se muestra nada (sin caja vacía). */
+   no se muestra nada (sin caja vacía). (v1.7.9) Ya NO hay respaldo a la
+   vertical: si un anuncio solo tiene imagen vertical, no sale en el
+   carrusel (la vertical recortada en el hueco ancho parecía que "se
+   había pasado al horizontal"); la vertical sale en el popup del
+   perfil, en el inicio y en el flotante de entrada. */
 let bizCarouselTimer = null, bizCarouselTrack = null;
 function bizCarouselStop(){ if(bizCarouselTimer){ clearInterval(bizCarouselTimer); bizCarouselTimer = null; } bizCarouselTrack = null; }
 // (v1.4.58) El mismo carrusel sirve en Negocios y en el inicio del chofer:
@@ -7623,14 +7670,17 @@ async function renderBizAdsCarousel(wrapId){
   const wrap = document.getElementById(wrapId || 'biz-ads-carousel'); if(!wrap) return;
   bizCarouselStop();
   let ads = [];
-  // (v1.7.7) El carrusel muestra la publicidad horizontal (banner) y
-  // vertical (imagen) de negocios Premium; el video ya NO sale en
-  // toda la app, solo en el perfil del negocio.
-  try { const j = await api('/api/ads'); ads = (j.ads||[]).filter(a=>a.banner_image || a.image); } catch(e){}
+  // (v1.7.9) El carrusel es el hueco HORIZONTAL (banner de 210px de
+  // alto): solo anuncios con imagen horizontal (banner_image). Antes
+  // también mostraba la vertical (image) y la vertical recortada en el
+  // hueco ancho se veía como si "el anuncio vertical se hubiera pasado
+  // al horizontal". La vertical vive en el popup del perfil, en el
+  // inicio y en el flotante de entrada (ahí sale a su proporción).
+  try { const j = await api('/api/ads'); ads = (j.ads||[]).filter(a=>a.banner_image); } catch(e){}
   if(!ads.length){ wrap.innerHTML = ''; return; }
   wrap.innerHTML = '<div class="biz-carousel"><div class="biz-carousel-track" id="biz-carousel-track">'
     + ads.map(a=>'<div class="biz-carousel-slide'+(a.business_id?' linked':'')+'" data-biz="'+(a.business_id||'')+'">'
-      + '<img src="'+(a.banner_image || a.image)+'" alt="'+esc(a.business_name||a.label||'Publicidad')+'" draggable="false">'
+      + '<img src="'+a.banner_image+'" alt="'+esc(a.business_name||a.label||'Publicidad')+'" draggable="false">'
       + '</div>').join('')
     + '</div>'
     + (ads.length>1 ? '<div class="biz-carousel-dots" id="biz-carousel-dots">'
@@ -8089,11 +8139,10 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
   let h = '<div class="biz-cover" style="position:relative;margin:-14px -16px 0">'
     + (b.photo?'<img id="biz-cover-photo" src="'+b.photo+'" style="width:100%;height:280px;object-fit:cover;object-position:center;display:block">':'<div class="biz-cover-gradient" style="height:280px;background:linear-gradient(135deg,#12a150,#f97316)"></div>')
     + '<button type="button" class="backpill" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;margin:0;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18)" onclick="bizScreen=\'main\';renderNegocios()">‹ Regresar</button>'
-    + (isOwner ? '<button type="button" class="btn small" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827" onclick="document.getElementById(\'biz-cover-input\').click()">📷 Cambiar portada</button>' : '')
+    + (isOwner ? '<span style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;display:inline-block"><button type="button" class="btn small" style="width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827">📷 Cambiar portada</button><input type="file" id="biz-cover-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'profile\')"></span>' : '')
     + (!isMine ? '<button type="button" aria-label="Compartir" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;width:40px;height:40px;border-radius:50%;border:none;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:18px;line-height:1" onclick="bizShare()">↗</button>' : '')
     + '</div>'
-    + '<input type="file" id="biz-cover-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizCoverStart(this, \'profile\')">'
-    + '<input type="file" id="biz-logo-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizProfileSetPhoto(this, \'logo\')">';
+    ;
   // (v1.7.5) Logo + nombre + calificación del modelo aprobado (ver
   // bizStyledHeaderTopHtml): logo centrado o a la izquierda según el
   // estilo, con su línea de estrellas. Los conteos de seguidores/me
@@ -8155,7 +8204,13 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
   const r = bizRatingParts(b);
   const initials = esc((b.name||'?').trim().charAt(0).toUpperCase());
   const logoInner = b.logo ? '<img src="'+b.logo+'" style="width:104px;height:104px;border-radius:50%;object-fit:cover;display:block;background:#fff">' : '<div style="width:104px;height:104px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">'+initials+'</div>';
-  const camBtn = isOwner ? '<button type="button" title="Cambiar logo" style="position:absolute;right:-2px;bottom:2px;width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:#e5e7eb;font-size:16px;line-height:30px" onclick="document.getElementById(\'biz-logo-input\').click()">📷</button>' : '';
+  // (v1.7.9) La entrada de archivo VA ENCIMA del botón (transparente,
+  // cubriéndolo todo): el toque cae DIRECTO sobre la entrada, que es lo
+  // que abre el selector en el navegador del teléfono. Antes el botón
+  // hacía .click() sobre una entrada de 1px invisible y en el navegador
+  // dentro de la app no se abría ningún selector (la subida solo
+  // funcionaba adjuntando el archivo directo al botón).
+  const camBtn = isOwner ? '<span style="position:absolute;right:-2px;bottom:2px;width:34px;height:34px;display:block"><button type="button" title="Cambiar logo" style="width:100%;height:100%;border-radius:50%;border:2px solid #fff;background:#e5e7eb;font-size:16px;line-height:30px;padding:0">📷</button><input type="file" id="biz-logo-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border-radius:50%" onchange="bizProfileSetPhoto(this, \'logo\')"></span>' : '';
   const gearBtn = isOwner ? '<button type="button" aria-label="Configurar negocio" style="flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;line-height:1" onclick="bizGearToggle()">⚙️</button>' : '';
   const gearMenu = (isOwner && bizGearOpen) ? '<div id="biz-gear-menu" style="position:absolute;top:44px;right:0;z-index:50;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.18);min-width:250px;padding:6px;text-align:left">'
       + bizGearItem('📣','Promoción del negocio',"bizAdStep=1;bizAdText='';bizAdPhoto=null;bizAdVideo=null;bizScreen='ad';bizAdOpen=true;bizGearOpen=false;renderNegocios()")
@@ -8420,7 +8475,7 @@ function bizProfilePhotosHtml(b, isOwner){
   const imgs = [];
   (b.photos||[]).forEach(ph=>imgs.push({ src:ph.image, id:ph.id }));
   let h = '<h3 class="mt biz-sec">Fotos del negocio</h3>';
-  if(isOwner) h += '<button class="btn orange small" style="width:auto" onclick="document.getElementById(\'biz-gallery-input\').click()">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizProfileAddPhoto(this)">';
+  if(isOwner) h += '<span style="position:relative;display:inline-block"><button class="btn orange small" style="width:auto">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span>';
   if(!imgs.length) h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos.</p>';
   else h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">'+imgs.map(im=>'<div style="position:relative"><img src="'+im.src+'" style="width:100%;height:110px;object-fit:cover;border-radius:12px;display:block">'+(isOwner&&im.id?'<button type="button" style="position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:14px" onclick="bizProfileDelPhoto('+im.id+')">✕</button>':'')+'</div>').join('')+'</div>';
   return h;
@@ -8503,10 +8558,6 @@ function bizCoverBackToCreate(){
   set('nb-name', d.name); set('nb-desc', d.desc); set('nb-wa', d.wa); set('nb-cat', d.cat);
   showBizStep(3);
 }
-function bizCoverPickAgain(){
-  const inp = document.getElementById('biz-cover-pick-input');
-  if(inp) inp.click();
-}
 function bizCoverPickFile(input){
   const ctx = bizCoverPick ? bizCoverPick.ctx : 'profile';
   bizCoverStart(input, ctx);
@@ -8531,8 +8582,7 @@ function renderBizCoverGuide(){
     + '<p class="muted center" style="margin-top:8px">↕ Arrastra la foto para acomodar lo que se ve</p>'
     + '<div class="card warn" style="margin-top:8px">💡 <b>Tip:</b> usa una foto horizontal de 1600 x 1150 o más grande, con el texto y el logo centrados</div>'
     + '<div style="margin-top:12px"><button class="btn" onclick="bizCoverUse()">Usar esta foto</button>'
-    + '<button class="btn ghost" onclick="bizCoverPickAgain()">Elegir otra foto</button></div>'
-    + '<input type="file" id="biz-cover-pick-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizCoverPickFile(this)">';
+    + '<span style="position:relative;display:inline-block"><button class="btn ghost">Elegir otra foto</button><input type="file" id="biz-cover-pick-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverPickFile(this)"></span></div>';
   bizCoverDragInit();
 }
 function bizCoverDragInit(){
@@ -8876,8 +8926,7 @@ function bizAdDialogHtml(b){
       + '<p class="muted mt">Formato: <b>'+fmtLabel+'</b></p>'
       + fmtNote(fmt)
       + '<div class="photobox"><b>'+mediaLabel+'</b><div class="muted">'+mediaHint+'</div><div id="biz-ad-prev">'+prev+'</div>'
-      + '<input type="file" id="biz-ad-file" accept="'+accept+'" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="'+onch+'">'
-      + '<button type="button" class="btn" style="margin-top:10px" onclick="document.getElementById(\'biz-ad-file\').click()">'+(fmt==='video' ? '🎬 ' : '📷 ')+(hasMedia ? 'Cambiar '+(fmt==='video'?'video':'imagen') : 'Subir '+(fmt==='video'?'video':'imagen'))+'</button></div>'
+      + '<span style="position:relative;display:inline-block;margin-top:10px"><button type="button" class="btn">'+(fmt==='video' ? '🎬 ' : '📷 ')+(hasMedia ? 'Cambiar '+(fmt==='video'?'video':'imagen') : 'Subir '+(fmt==='video'?'video':'imagen'))+'</button><input type="file" id="biz-ad-file" accept="'+accept+'" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="'+onch+'"></span></div>'
       + '<div class="btnrow"><button class="btn small" onclick="bizAdToText()">Continuar</button><button class="btn ghost small" onclick="bizAdStepBack()">‹ Regresar</button></div></div>';
   }
   // (v1.7.0) Paso 3 · Texto corto (opcional) y publicar.
@@ -9143,8 +9192,6 @@ function renderBizCreateForm(){
     + '<div id="nb-preview"></div>'
     + '<div id="nb-sections-box"></div>'
     + '<div id="nb-schedule-box"></div>'
-    + '<input type="file" id="nb-photo-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizCoverStart(this, \'create\')">'
-    + '<input type="file" id="nb-logo-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)">'
     + '<button class="btn" onclick="nbNext(3)">Siguiente</button>'
     + '<button class="btn ghost" onclick="showBizStep(2)">Regresar</button>'
     + '</div>'
@@ -9282,14 +9329,14 @@ function renderNbPreview(){
   box.innerHTML = '<h3 class="mt2">Así se verá tu negocio</h3>'
     + '<div class="card white">'
     + (bizPhoto ? '<img src="'+bizPhoto+'" style="width:100%;height:192px;object-fit:cover;border-radius:14px;display:block">'
-      : '<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#9ca3af"><span>Sin foto</span><button type="button" class="btn" style="background:#f59e0b;width:auto" onclick="document.getElementById(\'nb-photo-input\').click()">Subir foto de portada</button></div>')
+      : '<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#9ca3af"><span>Sin foto</span><span style="position:relative;display:inline-block"><button type="button" class="btn" style="background:#f59e0b;width:auto">Subir foto de portada</button><input type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'create\')"></span></div>')
     // (v1.6.1) Logo/foto de perfil en la vista previa, como en el perfil
     // del negocio: círculo centrado sobre la portada + botón Subir logo.
     + '<div style="display:flex;justify-content:center;margin-top:-52px"><div style="width:104px;height:104px;border-radius:50%;border:4px solid #fff;background:#e5e7eb;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:#6b7280">'
     + (bizLogo ? '<img src="'+bizLogo+'" style="width:100%;height:100%;object-fit:cover;display:block">' : esc((name||'N')[0]||'N'))
     + '</div></div>'
-    + '<div style="text-align:center"><button type="button" class="btn ghost small" style="margin-top:8px" onclick="document.getElementById(\'nb-logo-input\').click()">'+(bizLogo?'Cambiar logo':'Subir logo')+'</button></div>'
-    + (bizPhoto ? '<button type="button" class="btn ghost small" style="margin-top:8px" onclick="document.getElementById(\'nb-photo-input\').click()">Cambiar foto de portada</button>' : '')
+    + '<div style="text-align:center"><span style="position:relative;display:inline-block"><button type="button" class="btn ghost small" style="margin-top:8px">'+(bizLogo?'Cambiar logo':'Subir logo')+'</button><input type="file" id="nb-logo-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)"></span></div>'
+    + (bizPhoto ? '<div style="text-align:center"><span style="position:relative;display:inline-block"><button type="button" class="btn ghost small" style="margin-top:8px">Cambiar foto de portada</button><input type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'create\')"></span></div>' : '')
     + '<h2 class="mt">'+esc(name)+'</h2>'
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span class="chip">'+bizTypeLabel(bizCreateType)+'</span>'
     + (bizCategory ? '<span class="chip">'+esc(bizCategory)+'</span>' : '')
@@ -9581,12 +9628,31 @@ async function bizEditItemSave(){
   const name = ($('#be2-name').value||'').trim(), section = ($('#be2-section').value||'').trim(), desc = ($('#be2-desc').value||'').trim(), price = parseFloat($('#be2-price').value);
   if(!name || !price) return toast('Pon el nombre y el precio.');
   try {
-    if(e.kind==='product') await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto });
-    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, duration_minutes: dur || null }); }
+    let updated = null;
+    if(e.kind==='product'){ const r = await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto }); updated = r.product; }
+    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); const r = await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, duration_minutes: dur || null }); updated = r.service; }
+    // (v1.7.9) La ficha repinta desde el caché (v1.7.0) y sin esto la foto
+    // nueva no se veía hasta recargar ("Sin foto" tras Guardado): se
+    // parchea el producto/servicio en el caché del perfil y de
+    // Administrar con lo que devolvió el servidor, así sale al instante.
+    bizPatchCachedItem(e.kind, updated);
     bizEditItem = null; bizEditItemPhoto = null;
     toast('Guardado.');
     renderNegocios();
   } catch(err){ toast(err.message); }
+}
+// (v1.7.9) Parchea un producto/servicio editado dentro de los negocios
+// en caché (perfil y Administrar), para que el cambio —sobre todo la
+// foto nueva— se vea al instante sin recargar.
+function bizPatchCachedItem(kind, updated){
+  if(!updated) return;
+  const list = kind==='product' ? 'products' : 'services';
+  for(const cache of [bizDetailBiz, bizManageBiz]){
+    if(cache && Array.isArray(cache[list])){
+      const i = cache[list].findIndex(x=>x.id===updated.id);
+      if(i>=0) cache[list][i] = updated;
+    }
+  }
 }
 async function bizCancelApptOwner(id){
   try { await api('/api/cancel-appointment', { token: store.token, appointment_id: id }); renderBizManage(); }
@@ -9741,6 +9807,32 @@ async function setLostStatus(id, status){
 }
 
 /* ===== Avisos arriba (cada 5 s) ===== */
+// (v1.7.9) Apertura/cierre AUTOMÁTICO con la app ya abierta: el
+// servidor evalúa el horario en cada pedido, pero sin esto el chip
+// ABIERTO/CERRADO no cambiaba solo (la Panadería debe pasar a ABIERTO
+// a las 4 PM sin que nadie toque nada ni recargue). Cada ~60 s se pide
+// solo el abierto efectivo (/api/business-open, ligero, sin fotos) y si
+// algo cambió se repinta solo el feed o el perfil, sin tocar lo que el
+// usuario escribe o busca. Al volver a Inicio o a la lista ya se
+// recarga todo de nuevo (renderHome/renderBizMain), así que el sondeo
+// solo cubre la app abierta en la lista o en un perfil.
+async function bizOpenTick(){
+  if(currentView !== 'negocios') return;
+  if(bizScreen !== 'main' && bizScreen !== 'detail') return;
+  let states = null;
+  try { const j = await api('/api/business-open'); states = j.businesses || []; } catch(e){ return; }
+  const byId = {}; for(const s of states) byId[s.id] = s;
+  if(bizScreen === 'main' && (bizListCache||[]).length){
+    let changed = false;
+    for(const b of bizListCache){ const s = byId[b.id]; if(s && (s.open !== b.open || s.open_manual !== b.open_manual)){ b.open = s.open; b.open_manual = s.open_manual; changed = true; } }
+    if(changed) renderBizFeed();
+    return;
+  }
+  if(bizScreen === 'detail' && bizDetailBiz){
+    const s = byId[bizDetailBiz.id];
+    if(s && (s.open !== bizDetailBiz.open || s.open_manual !== bizDetailBiz.open_manual)){ bizDetailBiz.open = s.open; bizDetailBiz.open_manual = s.open_manual; paintBizDetail(bizDetailBiz); }
+  }
+}
 function startPolling(){
   if(pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(async ()=>{
@@ -9749,6 +9841,9 @@ function startPolling(){
     // que terminara el anterior: las llamadas se apilaban, se atascaban y la
     // pantalla quedaba en "Cargando..." para siempre.
     if(pollBusy) return; pollBusy = true;
+    // (v1.7.9) Chequeo de abierto/cerrado cada ~60 s (cada 12 ciclos de
+    // 5 s), sin esperar: es ligero y no estorba al sondeo de viajes.
+    if(++bizOpenTickCount % 12 === 0) bizOpenTick();
     try {
       if(myPassenger){
         const j = await api('/api/requests?passenger_id='+myPassenger.id+'&light=1');
