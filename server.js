@@ -857,6 +857,22 @@ function publicBusiness(b) {
     followers: businessFollowers(b.id), likes: businessLikes(b.id),
     photos: businessPhotos(b.id) };
 }
+// (v1.8.1) Lista LIGERA: /api/businesses devolvía ~6.9 MB para 5
+// negocios porque cada portada, logo y foto de producto venía inline
+// como data URL base64, y en LTE la lista tardaba minutos o se caía
+// por timeout. La lista ahora trae solo metadatos + banderas de
+// presencia (has_photo/has_image); las fotos se bajan perezosas con
+// /api/business-photos DESPUÉS de pintar la lista. La ficha del
+// negocio (/api/business) sigue completa, con fotos.
+function publicBusinessLight(b) {
+  if (!b) return null;
+  const full = publicBusiness(b);
+  return { ...full, photo: null, logo: null,
+    has_photo: !!b.photo, has_logo: !!b.logo,
+    products: (full.products || []).map(p => ({ ...p, image: null, has_image: !!p.image })),
+    services: (full.services || []).map(s => ({ ...s, image: null, has_image: !!s.image })),
+    photos: [], photos_count: (full.photos || []).length };
+}
 function businessMonthCount(bid) {
   const since = new Date(); since.setDate(1); since.setHours(0, 0, 0, 0);
   const iso = since.toISOString().slice(0, 10);
@@ -1135,7 +1151,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.0' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.1' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1811,7 +1827,7 @@ async function api(req, res, pathname) {
     const a = accountFromToken(q.get('token') || body.token);
     if (negociosLocked() && !negociosExempt(a)) return send(res, 403, negociosLockError());
     const list = db.prepare(`SELECT * FROM businesses WHERE status='activo' ORDER BY id ASC`).all()
-      .map(publicBusiness)
+      .map(publicBusinessLight)
       .sort((x, y) => (y.open - x.open) || (y.is_premium - x.is_premium) || (x.id - y.id));
     return send(res, 200, { ok: true, businesses: list });
   }
@@ -1823,6 +1839,29 @@ async function api(req, res, pathname) {
     const list = db.prepare(`SELECT id, open, schedule FROM businesses WHERE status='activo' ORDER BY id ASC`).all()
       .map(b => ({ id: b.id, open: bizEffectiveOpen(b), open_manual: b.open ? 1 : 0 }));
     return send(res, 200, { ok: true, businesses: list });
+  }
+  // (v1.8.1) Fotos perezosas de la lista: SOLO las fotos (portada,
+  // logo y fotos de productos/servicios) de los negocios activos, sin
+  // metadatos. El cliente pinta primero la lista ligera
+  // (/api/businesses, sin fotos) y luego baja estas fotos en segundo
+  // plano. Mismo candado que /api/businesses; sin `ids` trae todos.
+  if (pathname === '/api/business-photos') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (negociosLocked() && !negociosExempt(a)) return send(res, 403, negociosLockError());
+    const ids = (q.get('ids') || '').split(',').map(s => parseInt(s, 10)).filter(n => Number.isFinite(n) && n > 0);
+    // (v1.8.1) Activos para todos; los PROPIOS también aunque no estén
+    // activos (pendiente/suspendido): la dueña necesita la foto de su
+    // negocio en Administrar aunque esté suspendido, para no perderla
+    // al guardar la ficha.
+    let rows;
+    if (a) rows = db.prepare(`SELECT * FROM businesses WHERE status='activo' OR owner_account_id=? ORDER BY id ASC`).all(a.id);
+    else rows = db.prepare(`SELECT * FROM businesses WHERE status='activo' ORDER BY id ASC`).all();
+    if (ids.length) rows = rows.filter(b => ids.includes(b.id));
+    return send(res, 200, { ok: true, businesses: rows.map(b => ({
+      id: b.id, photo: b.photo || null, logo: b.logo || null,
+      products: businessProducts(b.id).map(p => ({ id: p.id, image: p.image || null })),
+      services: businessServices(b.id).map(s => ({ id: s.id, image: s.image || null })),
+    })) });
   }
   if (pathname === '/api/business') {
     const a = accountFromToken(q.get('token') || body.token);
@@ -1894,7 +1933,12 @@ async function api(req, res, pathname) {
   if (pathname === '/api/my-businesses') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
-    const list = db.prepare('SELECT * FROM businesses WHERE owner_account_id=? ORDER BY id ASC').all(a.id).map(publicBusiness);
+    // (v1.8.1) También ligera: renderBizMain la espera ANTES que la
+    // lista pública, así que con fotos pesaba lo mismo (~MB) para la
+    // dueña. La foto del avatar de Administrar llega perezosa con
+    // /api/business-photos; la pantalla de Administrar usa /api/business
+    // (completa) para no perder la foto al guardar la ficha.
+    const list = db.prepare('SELECT * FROM businesses WHERE owner_account_id=? ORDER BY id ASC').all(a.id).map(publicBusinessLight);
     return send(res, 200, { ok: true, businesses: list });
   }
   if (pathname === '/api/admin-business-requests') {
