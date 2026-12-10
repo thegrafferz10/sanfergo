@@ -1230,7 +1230,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.3' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.4' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2225,12 +2225,13 @@ async function api(req, res, pathname) {
     const name = body.name != null ? String(body.name).trim() : sv.name;
     const price = body.price != null ? Number(body.price) : sv.price;
     if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del servicio.' });
-    db.prepare(`UPDATE business_services SET name=?, price=?, image=?, description=?, section=?, duration_minutes=? WHERE id=?`).run(
+    db.prepare(`UPDATE business_services SET name=?, price=?, image=?, description=?, section=?, duration_minutes=?, available=? WHERE id=?`).run(
       name, price,
       body.image != null ? (body.image || null) : sv.image,
       body.description != null ? (String(body.description).trim() || null) : sv.description,
       body.section != null ? (String(body.section).trim().slice(0, 60) || null) : sv.section,
       body.duration_minutes != null ? (parseInt(body.duration_minutes, 10) || null) : sv.duration_minutes,
+      body.available != null ? (body.available ? 1 : 0) : sv.available,
       body.service_id);
     return send(res, 200, { ok: true, service: db.prepare('SELECT * FROM business_services WHERE id=?').get(body.service_id) });
   }
@@ -2654,6 +2655,19 @@ async function api(req, res, pathname) {
     const list = db.prepare(`SELECT ap.*, s.name AS service_name FROM business_appointments ap
       LEFT JOIN business_services s ON s.id=ap.service_id WHERE ap.business_id=? ORDER BY ap.date ASC, ap.time ASC LIMIT 200`).all(b.id);
     return send(res, 200, { ok: true, appointments: apptWithServices(list) });
+  }
+  // (v1.8.4) Conteo de citas pendientes de confirmación para la bolita
+  // del botón "Ver citas" del perfil (solo la dueña o el admin).
+  if (pathname === '/api/business-appointments-pending-count') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    const bid = q.get('business_id') || body.business_id;
+    if (!validId(bid)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden ver su agenda.' });
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM business_appointments WHERE business_id=? AND status='reservada'`).get(b.id);
+    return send(res, 200, { ok: true, pending: row ? row.n : 0 });
   }
   if (pathname === '/api/cancel-appointment') {
     const a = accountFromToken(body.token);
