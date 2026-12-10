@@ -722,7 +722,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.7.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.7.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1332,12 +1332,13 @@ function fileToPhoto(input, cb, hi){
   img.src = url;
 }
 // (v1.6.4) Video de inicio: se guarda tal cual (data URL), con tope de
-// 5 MB para que quepa en el cuerpo de la petición (límite del servidor
-// 8 MB; el base64 crece ~33%).
+// 10 MB para que quepa en el cuerpo de la petición (límite del servidor
+// 20 MB; el base64 crece ~33%). (v1.7.1: antes 5 MB/8 MB; el video de la
+// panadería pesa 5.18 MB y no se podía subir.)
 function fileToVideo(input, cb){
   const f = input.files && input.files[0];
   if(!f) return;
-  if(f.size > 5*1024*1024){ toast('El video debe pesar menos de 5 MB.'); input.value = ''; return; }
+  if(f.size > 10*1024*1024){ toast('El video debe pesar menos de 10 MB.'); input.value = ''; return; }
   const r = new FileReader();
   r.onload = ()=>cb(r.result);
   r.readAsDataURL(f);
@@ -7902,17 +7903,20 @@ function bizOwnAdBannerHtml(ad){
     + '<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#b45309;margin-top:4px">Publicidad</div></div>';
 }
 // Popup al abrir el perfil: la publicidad vertical o el video de inicio
-// aprobados del negocio. Tocar la imagen/video o fuera, o la X, lo
-// cierra (ya están en el negocio: no hay botón "Ver negocio"). El video
-// va sin sonido, autoplay y sin bucle.
+// aprobados del negocio. Tocar la imagen o fuera, o la X, lo cierra (ya
+// están en el negocio: no hay botón "Ver negocio"). El video va CON
+// sonido, autoplay y sin bucle; el botón de bocina lo silencia (y lo
+// vuelve a activar). El video ya no se cierra al tocarlo, para que sus
+// controles se puedan usar. (v1.7.1: antes iba en silencio.)
 function bizShowOwnAdPopup(ad, b){
   closeBizAdPopup();
   const ov = document.createElement('div');
   ov.id = 'biz-ad-popup';
   const media = ad.format === 'video'
-    ? '<video src="'+ad.video+'" muted autoplay playsinline onclick="closeBizAdPopup()"></video>'
+    ? '<video id="biz-ad-popup-video" src="'+ad.video+'" autoplay playsinline controls></video>'
     : '<img src="'+ad.image+'" alt="Publicidad" onclick="closeBizAdPopup()">';
   ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeBizAdPopup()">✕</button>'
+    + (ad.format === 'video' ? '<button id="biz-ad-popup-mute" class="adx" style="right:52px" aria-label="Silenciar video" onclick="bizAdPopupMuteToggle(event)">🔊</button>' : '')
     + media
     + '<div class="adfoot"><div class="pub">Publicidad</div><h2>'+esc(b.name)+'</h2>'
     + (ad.text ? '<p class="muted mt">'+esc(ad.text)+'</p>' : '')
@@ -7923,6 +7927,18 @@ function bizShowOwnAdPopup(ad, b){
 function closeBizAdPopup(){
   const ov = document.getElementById('biz-ad-popup');
   if(ov) ov.remove();
+}
+// (v1.7.1) Bocina del popup de video: silencia o activa el sonido. Lee
+// el estado real del video en cada toque, así si el navegador lo arrancó
+// en silencio el primer toque lo activa (y lo pone a reproducir).
+function bizAdPopupMuteToggle(e){
+  if(e) e.stopPropagation();
+  const v = document.getElementById('biz-ad-popup-video');
+  const t = document.getElementById('biz-ad-popup-mute');
+  if(!v) return;
+  v.muted = !v.muted;
+  if(!v.muted) v.play().catch(()=>{});
+  if(t){ t.textContent = v.muted ? '🔇' : '🔊'; t.setAttribute('aria-label', v.muted ? 'Activar sonido' : 'Silenciar video'); }
 }
 // Menú agrupado por apartados (v1.6.0). kind: 'product' | 'service'.
 function bizProfileMenuHtml(b, kind, isOwner, anchor){
@@ -8421,7 +8437,7 @@ function bizAdDialogHtml(b){
   if(step === 2){
     const fmtLabel = fmt==='video' ? 'Video de inicio' : (fmt==='vertical' ? 'Publicidad en vertical' : 'Publicidad en horizontal');
     const mediaLabel = fmt==='video' ? 'Video de inicio *' : (fmt==='vertical' ? 'Imagen vertical del anuncio *' : 'Imagen horizontal del anuncio *');
-    const mediaHint = fmt==='video' ? 'Video corto (máx. 5 MB): sale al abrir tu negocio, sin sonido.' : (fmt==='vertical' ? 'Formato vertical (9:16): sale como anuncio al abrir tu negocio.' : 'Formato horizontal (16:9): sale como banner dentro de tu perfil.');
+    const mediaHint = fmt==='video' ? 'Video corto (máx. 10 MB): sale al abrir tu negocio, con sonido.' : (fmt==='vertical' ? 'Formato vertical (9:16): sale como anuncio al abrir tu negocio.' : 'Formato horizontal (16:9): sale como banner dentro de tu perfil.');
     const hasMedia = fmt==='video' ? !!bizAdVideo : !!bizAdPhoto;
     const prev = fmt==='video'
       ? (bizAdVideo?'<video src="'+bizAdVideo+'" muted playsinline controls style="width:100%;max-height:220px;border-radius:12px;background:#000"></video>':'')
