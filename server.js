@@ -310,6 +310,14 @@ CREATE TABLE IF NOT EXISTS business_appointments (
   status TEXT DEFAULT 'reservada',
   created_at TEXT DEFAULT (datetime('now'))
 );
+-- v1.8.3 (wizard): una cita puede llevar VARIOS servicios en una sola
+-- sesión (Manicura + Gelish a la vez). service_id queda como el primer
+-- servicio (compat con citas viejas); aquí van todos.
+CREATE TABLE IF NOT EXISTS appointment_services (
+  appointment_id INTEGER NOT NULL,
+  service_id INTEGER NOT NULL,
+  PRIMARY KEY (appointment_id, service_id)
+);
 -- Seguir / Me gusta de negocios (v1.6.0): un cliente sigue a un negocio
 -- o le da me gusta; cada par (negocio, cuenta) aparece una sola vez.
 CREATE TABLE IF NOT EXISTS business_follows (
@@ -391,6 +399,10 @@ addCol('requests', 'is_free_trip', 'INTEGER DEFAULT 0'); // v1.4.67: viaje grati
 // Duración de la cita en minutos (copia de la duración del servicio al
 // reservar; las citas viejas sin este campo usan la del servicio o 60).
 addCol('business_appointments', 'duration_minutes', 'INTEGER');
+// v1.8.3: recordatorios de citas confirmadas — un día antes y media
+// hora antes (checkAppointmentReminders). 0 = aún no enviado.
+addCol('business_appointments', 'reminder_day_sent', 'INTEGER DEFAULT 0');
+addCol('business_appointments', 'reminder_30min_sent', 'INTEGER DEFAULT 0');
 addCol('businesses', 'category', 'TEXT');
 addCol('businesses', 'colony', 'TEXT');
 addCol('businesses', 'schedule', 'TEXT');
@@ -1064,6 +1076,73 @@ function sendChatPush(r, sender, role, text, photo) {
   } catch (e) { /* el push nunca rompe el chat */ }
 }
 
+// v1.8.3: push genérico a una cuenta (confirmación de cita y
+// recordatorios). Mismo patrón que sendChatPush: fire-and-forget, una
+// suscripción que devuelve 404/410 (ya no existe) se borra, y nunca
+// rompe la respuesta ni el proceso que lo llama.
+function sendPushToAccount(accountId, body, tag) {
+  if (!pushEnabled || !webpush || !accountId) return;
+  try {
+    const subs = db.prepare('SELECT * FROM push_subscriptions WHERE account_id=?').all(accountId);
+    if (!subs.length) return;
+    const payload = JSON.stringify({ title: 'SanFerGo', body, tag, data: {} });
+    for (const s of subs) {
+      const sub = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
+      webpush.sendNotification(sub, payload).then(
+        () => pushLog({ account_id: accountId, endpoint: s.endpoint, status: 'ok' }),
+        (e) => {
+          pushLog({ account_id: accountId, endpoint: s.endpoint, status: 'error', error: String((e && e.statusCode) || (e && e.message) || e) });
+          if (e && (e.statusCode === 404 || e.statusCode === 410)) { try { db.prepare('DELETE FROM push_subscriptions WHERE id=?').run(s.id); } catch (_) {} }
+        });
+    }
+  } catch (e) { /* el push nunca rompe nada */ }
+}
+
+// v1.8.3: recordatorios de citas CONFIRMADAS (las 'reservada' no
+// avisan: aún no las aceptó el negocio). La cita guarda fecha
+// 'YYYY-MM-DD' + hora 'HH:MM' en hora de Chiapas (UTC-6 fijo, sin
+// horario de verano desde 2022, igual que todayStr): se parsea con
+// el offset -06:00. Dos avisos, cada uno una sola vez (se marca al
+// enviar): (a) un día antes, cuando faltan entre 23 y 24 horas;
+// (b) media hora antes, cuando faltan entre 29 y 30 minutos. El aviso
+// va al cliente (si reservó con cuenta; las citas por teléfono sin
+// cuenta no tienen a quién avisar por push) y a la dueña del negocio.
+// Corre cada 60 s con setInterval al arrancar el servidor; todo va
+// dentro de try/catch para que un fallo aquí nunca tumbe el proceso.
+function checkAppointmentReminders() {
+  try {
+    const now = Date.now();
+    const list = db.prepare(`SELECT ap.*, b.name AS business_name, b.owner_account_id AS owner_account_id, s.name AS service_name
+      FROM business_appointments ap
+      JOIN businesses b ON b.id=ap.business_id
+      LEFT JOIN business_services s ON s.id=ap.service_id
+      WHERE ap.status='confirmada' AND (COALESCE(ap.reminder_day_sent,0)=0 OR COALESCE(ap.reminder_30min_sent,0)=0)`).all();
+    for (const ap of list) {
+      const start = Date.parse(ap.date + 'T' + ap.time + ':00-06:00');
+      if (!Number.isFinite(start)) continue;
+      const msLeft = start - now;
+      // v1.8.3 (wizard): el aviso lista TODOS los servicios de la cita.
+      let svcNames = [];
+      try { svcNames = db.prepare(`SELECT s.name FROM appointment_services a JOIN business_services s ON s.id=a.service_id WHERE a.appointment_id=? ORDER BY a.rowid ASC`).all(ap.id).map(s=>s.name); } catch (e) { svcNames = []; }
+      const svcName = svcNames.length ? svcNames.join(' + ') : (ap.service_name || 'cita');
+      const when = ap.date + ' a las ' + ap.time + ' hrs';
+      if (msLeft <= 24 * 3600 * 1000 && msLeft > 23 * 3600 * 1000 && !ap.reminder_day_sent) {
+        // (a) Un día antes.
+        if (ap.account_id) sendPushToAccount(ap.account_id, 'Mañana tienes cita en ' + ap.business_name + ': ' + svcName + ' el ' + when, 'appt-day-' + ap.id);
+        if (ap.owner_account_id) sendPushToAccount(ap.owner_account_id, 'Mañana tienes una cita confirmada en ' + ap.business_name + ': ' + svcName + ' el ' + when, 'appt-day-' + ap.id);
+        db.prepare(`UPDATE business_appointments SET reminder_day_sent=1 WHERE id=?`).run(ap.id);
+      }
+      if (msLeft <= 30 * 60 * 1000 && msLeft > 29 * 60 * 1000 && !ap.reminder_30min_sent) {
+        // (b) Media hora antes.
+        if (ap.account_id) sendPushToAccount(ap.account_id, 'Tu cita es en 30 minutos en ' + ap.business_name + ': ' + svcName + ' a las ' + ap.time + ' hrs', 'appt-30min-' + ap.id);
+        if (ap.owner_account_id) sendPushToAccount(ap.owner_account_id, 'Tu cita es en 30 minutos en ' + ap.business_name + ': ' + svcName + ' a las ' + ap.time + ' hrs', 'appt-30min-' + ap.id);
+        db.prepare(`UPDATE business_appointments SET reminder_30min_sent=1 WHERE id=?`).run(ap.id);
+      }
+    }
+  } catch (e) { console.error('checkAppointmentReminders:', (e && e.message) || e); }
+}
+setInterval(checkAppointmentReminders, 60 * 1000);
+
 // v1.4.76 (arreglo del crash de Railway 2026-11-25): los ids que llegan
 // del cliente (query o body) se validan ANTES de atarlos a un `?` de
 // SQLite. node:sqlite tira un TypeError no atrapado ("Provided value
@@ -1151,7 +1230,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.2' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.3' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2468,6 +2547,21 @@ async function api(req, res, pathname) {
     return send(res, 200, { ok: true });
   }
   // Cita (solo tipo 'citas'): reserva por día y hora, sin encimes.
+  // v1.8.3 (wizard): servicios de una cita (varios por sesión) + total.
+  // Las citas viejas no tienen filas en appointment_services: se cae
+  // al service_id único de siempre.
+  function apptServices(apId) {
+    return db.prepare(`SELECT s.id, s.name, s.price, s.duration_minutes FROM appointment_services a JOIN business_services s ON s.id=a.service_id WHERE a.appointment_id=? ORDER BY a.rowid ASC`).all(apId);
+  }
+  function apptWithServices(list) {
+    return list.map(ap => {
+      let svcs = [];
+      try { svcs = apptServices(ap.id); } catch (e) { svcs = []; }
+      if (!svcs.length && ap.service_id) { const s = db.prepare('SELECT id, name, price, duration_minutes FROM business_services WHERE id=?').get(ap.service_id); if (s) svcs = [s]; }
+      const total = Math.round(svcs.reduce((n,s)=> n + (s.price || 0), 0) * 100) / 100;
+      return Object.assign({}, ap, { services: svcs.map(s=>({ id: s.id, name: s.name, price: s.price, duration_minutes: (s.duration_minutes != null ? s.duration_minutes : 60) || 60 })), total_price: total });
+    });
+  }
   if (pathname === '/api/create-appointment') {
     const a = accountFromToken(body.token);
     if (!a && !String(body.client_phone || '').trim()) return send(res, 401, { ok: false, error: 'Inicia sesión primero o escribe tu número de WhatsApp.' });
@@ -2477,15 +2571,29 @@ async function api(req, res, pathname) {
     if (b.type !== 'citas') return send(res, 400, { ok: false, error: 'Este negocio no agenda citas.' });
     if (!b.open) return send(res, 400, { ok: false, error: 'El negocio está cerrado por ahora.' });
     if (!businessIsPremium(b) && businessMonthCount(b.id) >= FREE_BIZ_MAX_MONTHLY) return send(res, 400, { ok: false, error: `Este negocio llegó a sus ${FREE_BIZ_MAX_MONTHLY} pedidos/citas gratis del mes. Activa el paquete Premium ($100 al mes) para citas ilimitadas.` });
-    if (!validId(body.service_id)) return badId(res);
-    const sv = db.prepare('SELECT * FROM business_services WHERE id=? AND business_id=?').get(body.service_id, b.id);
-    if (!sv) return send(res, 400, { ok: false, error: 'Servicio no encontrado en este negocio.' });
+    // v1.8.3 (wizard): VARIOS servicios en una sola cita. service_ids
+    // (array) o service_id (uno solo, compat). service_id queda como el
+    // primer servicio; la duración total es la SUMA de las duraciones
+    // (60 min por defecto cada una sin duración puesta) y el solape se
+    // revisa con esa duración total.
+    let svcIds = [];
+    if (Array.isArray(body.service_ids)) svcIds = body.service_ids.map(x=>parseInt(x,10)).filter(x=>Number.isInteger(x) && x>0);
+    else if (validId(body.service_id)) svcIds = [parseInt(body.service_id,10)];
+    svcIds = [...new Set(svcIds)];
+    if (!svcIds.length) return send(res, 400, { ok: false, error: 'Elige al menos un servicio.' });
+    const svcs = [];
+    for (const sid of svcIds) {
+      const sv = db.prepare('SELECT * FROM business_services WHERE id=? AND business_id=?').get(sid, b.id);
+      if (!sv) return send(res, 400, { ok: false, error: 'Servicio no encontrado en este negocio.' });
+      if (sv.available === 0) return send(res, 400, { ok: false, error: 'El servicio «' + sv.name + '» no está disponible ahorita.' });
+      svcs.push(sv);
+    }
     const date = String(body.date || '').trim(), time = String(body.time || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return send(res, 400, { ok: false, error: 'Elige el día (AAAA-MM-DD) y la hora (HH:MM) de tu cita.' });
     // Sin encimes: solape real de intervalos [inicio, inicio+duración).
-    // La duración es la del servicio (60 min por defecto si no tiene).
     const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
-    const newStart = toMin(time), newDur = (sv.duration_minutes != null ? sv.duration_minutes : 60) || 60, newEnd = newStart + newDur;
+    const newStart = toMin(time), newDur = svcs.reduce((n,sv)=> n + ((sv.duration_minutes != null ? sv.duration_minutes : 60) || 60), 0), newEnd = newStart + newDur;
+    const totalPrice = Math.round(svcs.reduce((n,sv)=> n + (sv.price || 0), 0) * 100) / 100;
     const existing = db.prepare(`SELECT ap.*, s.duration_minutes AS service_duration FROM business_appointments ap
       LEFT JOIN business_services s ON s.id=ap.service_id
       WHERE ap.business_id=? AND ap.date=? AND ap.status!='cancelada'`).all(b.id, date);
@@ -2496,8 +2604,27 @@ async function api(req, res, pathname) {
     });
     if (clash) return send(res, 400, { ok: false, error: 'Esa hora se cruza con otra cita de este negocio. Elige otra hora.' });
     const r = db.prepare(`INSERT INTO business_appointments (business_id, service_id, account_id, client_name, client_phone, date, time, duration_minutes, status)
-      VALUES (?,?,?,?,?,?,?,?, 'reservada')`).run(b.id, sv.id, a ? a.id : null, String(body.client_name || (a && a.name) || '').trim(), String(body.client_phone || (a && a.phone) || '').trim(), date, time, newDur);
-    return send(res, 200, { ok: true, appointment: db.prepare('SELECT * FROM business_appointments WHERE id=?').get(r.lastInsertRowid) });
+      VALUES (?,?,?,?,?,?,?,?, 'reservada')`).run(b.id, svcs[0].id, a ? a.id : null, String(body.client_name || (a && a.name) || '').trim(), String(body.client_phone || (a && a.phone) || '').trim(), date, time, newDur);
+    const apptId = r.lastInsertRowid;
+    for (const sv of svcs) db.prepare(`INSERT OR IGNORE INTO appointment_services (appointment_id, service_id) VALUES (?,?)`).run(apptId, sv.id);
+    const appt = db.prepare('SELECT * FROM business_appointments WHERE id=?').get(apptId);
+    appt.services = svcs.map(sv=>({ id: sv.id, name: sv.name, price: sv.price, duration_minutes: (sv.duration_minutes != null ? sv.duration_minutes : 60) || 60 }));
+    appt.total_price = totalPrice;
+    appt.total_duration = newDur;
+    return send(res, 200, { ok: true, appointment: appt });
+  }
+  // v1.8.3 (wizard): huecos ocupados de un día, para pintar las horas
+  // en gris en el paso 2. Público, sin nombres ni teléfonos: solo hora
+  // y duración de las citas no canceladas.
+  if (pathname === '/api/appointment-day') {
+    const bid = q.get('business_id');
+    if (!validId(bid)) return badId(res);
+    const date = String(q.get('date') || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { ok: false, error: 'Fecha inválida.' });
+    const bb = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
+    if (!bb) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    const list = db.prepare(`SELECT time, duration_minutes FROM business_appointments WHERE business_id=? AND date=? AND status!='cancelada' ORDER BY time ASC`).all(bb.id, date);
+    return send(res, 200, { ok: true, appointments: list.map(x=>({ time: x.time, duration_minutes: (x.duration_minutes != null ? x.duration_minutes : 60) || 60 })) });
   }
   // Citas por teléfono, SIN exigir sesión (v1.4.0: "Ver mi cita").
   if (pathname === '/api/appointments-by-phone') {
@@ -2506,7 +2633,7 @@ async function api(req, res, pathname) {
     const list = db.prepare(`SELECT ap.*, b.name AS business_name, s.name AS service_name FROM business_appointments ap
       JOIN businesses b ON b.id=ap.business_id LEFT JOIN business_services s ON s.id=ap.service_id
       WHERE ap.client_phone=? ORDER BY ap.date DESC, ap.time DESC LIMIT 50`).all(ph);
-    return send(res, 200, { ok: true, appointments: list });
+    return send(res, 200, { ok: true, appointments: apptWithServices(list) });
   }
   if (pathname === '/api/my-appointments') {
     const a = accountFromToken(body.token || q.get('token'));
@@ -2514,7 +2641,7 @@ async function api(req, res, pathname) {
     const list = db.prepare(`SELECT ap.*, b.name AS business_name, s.name AS service_name FROM business_appointments ap
       JOIN businesses b ON b.id=ap.business_id LEFT JOIN business_services s ON s.id=ap.service_id
       WHERE ap.account_id=? ORDER BY ap.date DESC, ap.time DESC LIMIT 50`).all(a.id);
-    return send(res, 200, { ok: true, appointments: list });
+    return send(res, 200, { ok: true, appointments: apptWithServices(list) });
   }
   if (pathname === '/api/business-appointments') {
     const a = accountFromToken(body.token || q.get('token'));
@@ -2526,7 +2653,7 @@ async function api(req, res, pathname) {
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden ver su agenda.' });
     const list = db.prepare(`SELECT ap.*, s.name AS service_name FROM business_appointments ap
       LEFT JOIN business_services s ON s.id=ap.service_id WHERE ap.business_id=? ORDER BY ap.date ASC, ap.time ASC LIMIT 200`).all(b.id);
-    return send(res, 200, { ok: true, appointments: list });
+    return send(res, 200, { ok: true, appointments: apptWithServices(list) });
   }
   if (pathname === '/api/cancel-appointment') {
     const a = accountFromToken(body.token);
@@ -2539,6 +2666,41 @@ async function api(req, res, pathname) {
     if (!mine && !canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo quien reservó o el negocio pueden cancelar la cita.' });
     db.prepare(`UPDATE business_appointments SET status='cancelada' WHERE id=?`).run(body.appointment_id);
     return send(res, 200, { ok: true });
+  }
+  // v1.8.3: la dueña (o el admin) confirma o rechaza una cita reservada.
+  // Solo desde 'reservada': confirmar → 'confirmada', rechazar →
+  // 'cancelada'. En ambos casos se avisa al cliente por push (si
+  // reservó con cuenta; las citas por teléfono sin cuenta no tienen a
+  // quién avisar). El push nunca rompe la respuesta.
+  if (pathname === '/api/confirm-appointment') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.appointment_id)) return badId(res);
+    const ap = db.prepare('SELECT * FROM business_appointments WHERE id=?').get(body.appointment_id);
+    if (!ap) return send(res, 404, { ok: false, error: 'Cita no encontrada.' });
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ap.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden confirmar la cita.' });
+    const action = String(body.action || '').trim();
+    if (action !== 'confirmar' && action !== 'rechazar') return send(res, 400, { ok: false, error: 'Acción inválida: confirmar o rechazar.' });
+    if (ap.status !== 'reservada') return send(res, 400, { ok: false, error: 'Esta cita ya no está pendiente de confirmación.' });
+    const status = action === 'confirmar' ? 'confirmada' : 'cancelada';
+    db.prepare(`UPDATE business_appointments SET status=? WHERE id=?`).run(status, ap.id);
+    try {
+      if (ap.account_id) {
+        // v1.8.3 (wizard): el aviso lista TODOS los servicios de la cita.
+        let svcNames = [];
+        try { svcNames = apptServices(ap.id).map(s=>s.name); } catch (e) { svcNames = []; }
+        if (!svcNames.length) { const svc = db.prepare('SELECT name FROM business_services WHERE id=?').get(ap.service_id); if (svc) svcNames = [svc.name]; }
+        const svcLabel = svcNames.length ? svcNames.join(' + ') : 'cita';
+        const when = ap.date + ' a las ' + ap.time + ' hrs';
+        const bodyTxt = action === 'confirmar'
+          ? 'Tu cita en ' + b.name + ' fue confirmada: ' + svcLabel + ' el ' + when
+          : 'Tu cita en ' + b.name + ' no fue aceptada: ' + svcLabel + ' el ' + when;
+        sendPushToAccount(ap.account_id, bodyTxt, 'appt-' + ap.id);
+      }
+    } catch (e) { /* el push nunca rompe la respuesta */ }
+    return send(res, 200, { ok: true, appointment: db.prepare('SELECT * FROM business_appointments WHERE id=?').get(ap.id) });
   }
   // Paquete Premium de negocios: $100 al mes (30 días), por transferencia
   // con 'Ya hice la transferencia', igual que choferes. Los datos de la
