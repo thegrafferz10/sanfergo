@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.7.7'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.7.8'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -8092,8 +8092,8 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
     + (isOwner ? '<button type="button" class="btn small" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827" onclick="document.getElementById(\'biz-cover-input\').click()">📷 Cambiar portada</button>' : '')
     + (!isMine ? '<button type="button" aria-label="Compartir" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;width:40px;height:40px;border-radius:50%;border:none;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:18px;line-height:1" onclick="bizShare()">↗</button>' : '')
     + '</div>'
-    + '<input type="file" id="biz-cover-input" accept="image/*" class="hidden" onchange="bizCoverStart(this, \'profile\')">'
-    + '<input type="file" id="biz-logo-input" accept="image/*" class="hidden" onchange="bizProfileSetPhoto(this, \'logo\')">';
+    + '<input type="file" id="biz-cover-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizCoverStart(this, \'profile\')">'
+    + '<input type="file" id="biz-logo-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizProfileSetPhoto(this, \'logo\')">';
   // (v1.7.5) Logo + nombre + calificación del modelo aprobado (ver
   // bizStyledHeaderTopHtml): logo centrado o a la izquierda según el
   // estilo, con su línea de estrellas. Los conteos de seguidores/me
@@ -8373,7 +8373,9 @@ function bizProfileItemManageHtml(b, kind, it){
     + '<select onchange="bizSetItemSection(\''+kind+'\','+it.id+',this.value)" style="flex:1;min-width:130px"><option value="">Sin apartado</option>'
     + sections.map(s=>'<option value="'+esc(s)+'"'+(it.section===s?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select>'
     + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizToggleAvail(\''+kind+'\','+it.id+','+(it.available===0?1:0)+')">'+(it.available===0?'Disponible':'No disponible')+'</button>'
-    + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItem(\''+kind+'\','+it.id+')">Borrar</button></div>';
+    + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+kind+'\','+it.id+')">Editar</button>'
+    + '<span id="biz-del-'+kind+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+kind+'\','+it.id+')">Borrar</button></span></div>'
+    + ((bizEditItem && bizEditItem.kind===kind && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '');
 }
 async function bizSetItemSection(kind, id, section){
   try { await api(kind==='product' ? '/api/set-product-section' : '/api/set-service-section', { token: store.token, [kind==='product'?'product_id':'service_id']: id, section }); renderBizDetail(true); }
@@ -8418,7 +8420,7 @@ function bizProfilePhotosHtml(b, isOwner){
   const imgs = [];
   (b.photos||[]).forEach(ph=>imgs.push({ src:ph.image, id:ph.id }));
   let h = '<h3 class="mt biz-sec">Fotos del negocio</h3>';
-  if(isOwner) h += '<button class="btn orange small" style="width:auto" onclick="document.getElementById(\'biz-gallery-input\').click()">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" class="hidden" onchange="bizProfileAddPhoto(this)">';
+  if(isOwner) h += '<button class="btn orange small" style="width:auto" onclick="document.getElementById(\'biz-gallery-input\').click()">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizProfileAddPhoto(this)">';
   if(!imgs.length) h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos.</p>';
   else h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">'+imgs.map(im=>'<div style="position:relative"><img src="'+im.src+'" style="width:100%;height:110px;object-fit:cover;border-radius:12px;display:block">'+(isOwner&&im.id?'<button type="button" style="position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:14px" onclick="bizProfileDelPhoto('+im.id+')">✕</button>':'')+'</div>').join('')+'</div>';
   return h;
@@ -8530,7 +8532,7 @@ function renderBizCoverGuide(){
     + '<div class="card warn" style="margin-top:8px">💡 <b>Tip:</b> usa una foto horizontal de 1600 x 1150 o más grande, con el texto y el logo centrados</div>'
     + '<div style="margin-top:12px"><button class="btn" onclick="bizCoverUse()">Usar esta foto</button>'
     + '<button class="btn ghost" onclick="bizCoverPickAgain()">Elegir otra foto</button></div>'
-    + '<input type="file" id="biz-cover-pick-input" accept="image/*" class="hidden" onchange="bizCoverPickFile(this)">';
+    + '<input type="file" id="biz-cover-pick-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizCoverPickFile(this)">';
   bizCoverDragInit();
 }
 function bizCoverDragInit(){
@@ -8874,7 +8876,7 @@ function bizAdDialogHtml(b){
       + '<p class="muted mt">Formato: <b>'+fmtLabel+'</b></p>'
       + fmtNote(fmt)
       + '<div class="photobox"><b>'+mediaLabel+'</b><div class="muted">'+mediaHint+'</div><div id="biz-ad-prev">'+prev+'</div>'
-      + '<input type="file" id="biz-ad-file" accept="'+accept+'" class="hidden" onchange="'+onch+'">'
+      + '<input type="file" id="biz-ad-file" accept="'+accept+'" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="'+onch+'">'
       + '<button type="button" class="btn" style="margin-top:10px" onclick="document.getElementById(\'biz-ad-file\').click()">'+(fmt==='video' ? '🎬 ' : '📷 ')+(hasMedia ? 'Cambiar '+(fmt==='video'?'video':'imagen') : 'Subir '+(fmt==='video'?'video':'imagen'))+'</button></div>'
       + '<div class="btnrow"><button class="btn small" onclick="bizAdToText()">Continuar</button><button class="btn ghost small" onclick="bizAdStepBack()">‹ Regresar</button></div></div>';
   }
@@ -9141,8 +9143,8 @@ function renderBizCreateForm(){
     + '<div id="nb-preview"></div>'
     + '<div id="nb-sections-box"></div>'
     + '<div id="nb-schedule-box"></div>'
-    + '<input type="file" id="nb-photo-input" accept="image/*" class="hidden" onchange="bizCoverStart(this, \'create\')">'
-    + '<input type="file" id="nb-logo-input" accept="image/*" class="hidden" onchange="fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)">'
+    + '<input type="file" id="nb-photo-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="bizCoverStart(this, \'create\')">'
+    + '<input type="file" id="nb-logo-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)">'
     + '<button class="btn" onclick="nbNext(3)">Siguiente</button>'
     + '<button class="btn ghost" onclick="showBizStep(2)">Regresar</button>'
     + '</div>'
@@ -9387,6 +9389,7 @@ async function renderBizManage(){
   try {
     const b = await fetchBizForManage(id);
     if(!b){ box.innerHTML = '<p class="muted">No se encontró el negocio.</p>'; return; }
+    bizManageBiz = b; // (v1.7.8) para editar productos/servicios desde aquí
     const tabs = [];
     if(b.type==='entrega'){ tabs.push(['pedidos','Pedidos'],['productos','Productos']); }
     if(b.type==='citas'){ tabs.push(['citas','Citas'],['servicios','Servicios']); }
@@ -9405,7 +9408,8 @@ async function renderBizManage(){
     const tab = document.getElementById('biz-tab'); if(!tab) return;
     if(bizTab==='ficha'){
       tab.innerHTML = '<div class="card white">'
-        + '<button class="btn '+(b.open?'danger':'')+'" style="width:100%" onclick="bizToggleOpen('+b.id+','+(b.open?0:1)+')">'+(b.open?'ABIERTO · toca para cerrar tu negocio':'CERRADO · toca para abrir tu negocio')+'</button>'
+        + '<button class="btn '+(bizOpenManual(b)?'danger':'')+'" style="width:100%" onclick="bizToggleOpen('+b.id+','+(bizOpenManual(b)?0:1)+')">'+(bizOpenManual(b)?'ABIERTO · toca para cerrar tu negocio':'CERRADO · toca para abrir tu negocio')+'</button>'
+        + ((bizOpenManual(b) && !b.open) ? '<p class="muted mt">Ahorita se ve cerrado por el horario ('+esc(b.schedule||'sin horario')+').</p>' : '')
         + '<label class="mt">Nombre del negocio</label><input id="be-name" value="'+esc(b.name)+'">'
         + '<label class="mt">Categoría</label><select id="be-cat">'+BIZ_CATEGORIES.map(c=>'<option value="'+esc(c)+'"'+(b.category===c?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select>'
         + '<label class="mt">¿Qué vende o qué hace tu negocio?</label><input id="be-desc" value="'+esc(b.description||'')+'">'
@@ -9428,7 +9432,9 @@ async function renderBizManage(){
         + '<p class="muted mt">'+(b.is_premium ? (isProd?'Productos ilimitados · Paquete Premium':'Servicios ilimitados · Paquete Premium') : items.length+' de '+max+' '+(isProd?'productos':'servicios')+' · Versión gratis (con el Paquete Premium son ilimitados)')+'</p>'
         + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(it.section?' · '+esc(it.section):'')+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
           + '<span><button class="btn ghost small" style="width:auto;margin:0" onclick="bizToggleAvail(\''+(isProd?'product':'service')+'\','+it.id+','+(it.available===0?1:0)+')">'+(it.available===0?'Disponible':'No disponible')+'</button> '
-          + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItem(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></div>').join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
+          + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+(isProd?'product':'service')+'\','+it.id+')">Editar</button> '
+          + '<span id="biz-del-'+(isProd?'product':'service')+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></span></div>'
+          + ((bizEditItem && bizEditItem.kind===(isProd?'product':'service') && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '')).join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
         + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
         + '<label class="mt">Apartado (opcional)</label><input id="bi-section" list="bi-sections" placeholder="Ej. Tacos"><datalist id="bi-sections">'+bizSectionsOf(b, isProd?'product':'service').map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>'
         + '<label class="mt">Descripción (opcional)</label><input id="bi-desc" placeholder="Ej. Con queso y pepperoni">'
@@ -9530,10 +9536,57 @@ async function bizToggleAvail(kind, id, val){
     renderNegocios();
   } catch(e){ toast(e.message); }
 }
-async function bizDelItem(kind, id){
-  if(!confirm('¿Borrar este '+(kind==='product'?'producto':'servicio')+'?')) return;
-  try { await api(kind==='product' ? '/api/delete-product' : '/api/delete-service', { token: store.token, [kind==='product'?'product_id':'service_id']: id }); renderNegocios(); }
+// (v1.7.8) Borrar producto/servicio con diálogo dentro de la app: el
+// confirm() nativo no responde en todos los navegadores y en la nube
+// se cierra solo, así el Borrar parecía no borrar nada (el producto
+// seguía ahí tras recargar). El "Sí" borra de verdad; el "No" repinta
+// la pantalla como estaba.
+function bizDelItemAsk(kind, id){
+  const box = document.getElementById('biz-del-'+kind+'-'+id); if(!box) return;
+  box.innerHTML = '<span class="muted">¿Borrar este '+(kind==='product'?'producto':'servicio')+'?</span> <button class="btn danger small" style="width:auto;margin:0" onclick="bizDelItemDo(\''+kind+'\','+id+')">Sí, borrar</button> <button class="btn ghost small" style="width:auto;margin:0" onclick="renderNegocios()">No</button>';
+}
+async function bizDelItemDo(kind, id){
+  try { await api(kind==='product' ? '/api/delete-product' : '/api/delete-service', { token: store.token, [kind==='product'?'product_id':'service_id']: id }); toast('Borrado.'); renderNegocios(); }
   catch(e){ toast(e.message); }
+}
+// (v1.7.8) Editar producto/servicio con foto: la dueña ya no tiene
+// que borrar y volver a crear para cambiar la foto, el nombre o el
+// precio. El formulario sale dentro de la tarjeta (perfil) o debajo
+// del renglón (administrar); Cancelar lo cierra sin guardar.
+let bizEditItem = null; // {kind, id, bizId, name, price, description, section, duration, image}
+let bizEditItemPhoto = null; // foto nueva elegida (null = queda la que tenía)
+let bizManageBiz = null; // negocio que se está administrando (para editar ahí)
+function bizEditItemStart(kind, id){
+  const src = (bizScreen==='manage' ? bizManageBiz : bizDetailBiz);
+  const list = src ? (kind==='product' ? (src.products||[]) : (src.services||[])) : [];
+  const it = list.find(x=>x.id===id); if(!it || !src) return toast('No se encontró.');
+  bizEditItem = { kind, id, bizId: src.id, name: it.name, price: it.price, description: it.description||'', section: it.section||'', duration: it.duration_minutes||'', image: it.image||null };
+  bizEditItemPhoto = it.image || null;
+  renderNegocios();
+}
+function bizEditItemFormHtml(){
+  const e = bizEditItem; if(!e) return '';
+  const isProd = e.kind==='product';
+  return '<div class="card white" style="margin-top:8px"><h3>Editar '+(isProd?'producto':'servicio')+'</h3>'
+    + '<label class="mt">Nombre</label><input id="be2-name" value="'+esc(e.name)+'">'
+    + '<label class="mt">Apartado</label><input id="be2-section" value="'+esc(e.section)+'" placeholder="Ej. Tacos">'
+    + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'">'
+    + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'">'
+    + (isProd ? '' : '<label class="mt">Duración (min, opcional)</label><input id="be2-dur" type="number" min="5" value="'+(e.duration||'')+'">')
+    + '<div class="photobox"><b>Foto</b><div id="be2-prev">'+(bizEditItemPhoto?'<img src="'+bizEditItemPhoto+'">':'<span class="muted">Sin foto</span>')+'</div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizEditItemPhoto=d; document.getElementById(\'be2-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
+    + '<div class="btnrow"><button class="btn small" onclick="bizEditItemSave()">Guardar cambios</button><button class="btn ghost small" onclick="bizEditItem=null;bizEditItemPhoto=null;renderNegocios()">Cancelar</button></div></div>';
+}
+async function bizEditItemSave(){
+  const e = bizEditItem; if(!e) return;
+  const name = ($('#be2-name').value||'').trim(), section = ($('#be2-section').value||'').trim(), desc = ($('#be2-desc').value||'').trim(), price = parseFloat($('#be2-price').value);
+  if(!name || !price) return toast('Pon el nombre y el precio.');
+  try {
+    if(e.kind==='product') await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto });
+    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, duration_minutes: dur || null }); }
+    bizEditItem = null; bizEditItemPhoto = null;
+    toast('Guardado.');
+    renderNegocios();
+  } catch(err){ toast(err.message); }
 }
 async function bizCancelApptOwner(id){
   try { await api('/api/cancel-appointment', { token: store.token, appointment_id: id }); renderBizManage(); }
@@ -9543,8 +9596,12 @@ async function bizSetOrder(oid, status){
   try { await api('/api/set-order-status', { token: store.token, order_id: oid, status }); renderBizManage(); }
   catch(e){ toast(e.message); }
 }
+// (v1.7.8) El botón de abierto/cerrado mueve SOLO el interruptor
+// manual de la dueña; el chip de la lista usa el abierto efectivo
+// (manual Y horario). Si no viene open_manual (datos viejos), usa open.
+function bizOpenManual(b){ return (b && b.open_manual != null) ? (b.open_manual ? 1 : 0) : (b ? (b.open ? 1 : 0) : 0); }
 async function bizToggleOpen(id, open){
-  try { await api('/api/update-business', { token: store.token, business_id: id, open }); toast(open ? 'Negocio abierto.' : 'Negocio cerrado.'); renderNegocios(); }
+  try { const j = await api('/api/update-business', { token: store.token, business_id: id, open }); toast(open ? (j.business && !j.business.open ? 'Interruptor en abierto, pero cerrado por horario.' : 'Negocio abierto.') : 'Negocio cerrado.'); renderNegocios(); }
   catch(e){ toast(e.message); }
 }
 function bizOrderStatusText(o){
