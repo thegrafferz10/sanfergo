@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.4'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7883,7 +7883,7 @@ const BIZ_STYLE_TABS = {
   restaurante: [ { id:'menu', label:'Menú', view:'menu' }, { id:'resenas', label:'Reseñas', view:'reviews' }, { id:'fotos', label:'Fotos', view:'gallery' }, { id:'info', label:'Info', view:'info' } ],
   bazar: [ { id:'catalogo', label:'Catálogo', view:'grid' }, { id:'colecciones', label:'Colecciones', view:'menu' }, { id:'sobre', label:'Sobre nosotros', view:'info' }, { id:'opiniones', label:'Opiniones', view:'reviews' } ],
   citas: [ { id:'servicios', label:'Servicios', view:'services' }, { id:'cortes', label:'Cortes', view:'services' }, { id:'resenas', label:'Reseñas', view:'reviews' }, { id:'galeria', label:'Galería', view:'gallery' } ],
-  unas: [ { id:'servicios', label:'Servicios', view:'services-trabajos' }, { id:'galeria', label:'Galería', view:'gallery' }, { id:'especialistas', label:'Especialistas', view:'especialistas' }, { id:'opiniones', label:'Opiniones', view:'reviews' } ]
+  unas: [ { id:'servicios', label:'Servicios', view:'services-trabajos' }, { id:'galeria', label:'Galería', view:'gallery' }, { id:'opiniones', label:'Opiniones', view:'reviews' } ]
 };
 let bizCreateStyle = 'restaurante'; // estilo elegido en el registro (preseleccionado)
 let bizCreateSections = []; // secciones del menú en borrador durante el registro: [{section, items:[{name, price}]}]
@@ -8005,7 +8005,7 @@ function paintBizDetail(b){
     const waMsg = 'Hola, vi ' + b.name + ' en SanFerGo y quiero información.';
     const waLink = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent(waMsg);
     const mapsUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(((b.colony||'') ? b.colony + ', ' : '') + 'San Fernando, Chiapas, México');
-    let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl);
+    let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, (bizPendingAppts.bizId===b.id)?bizPendingAppts.n:0);
     // (v1.6.4) La publicidad horizontal aprobada sale como banner dentro
     // del propio perfil, entre el contacto y "Sus productos" (gratis).
     if(b.approved_ad_banner) html += bizOwnAdBannerHtml(b.approved_ad_banner);
@@ -8031,7 +8031,25 @@ function paintBizDetail(b){
     box.innerHTML = html;
     if(b.type==='entrega') renderBizCart(b);
     scrollBizMenu();
+    // (v1.8.4) Dueña de citas: trae cuántas citas hay por confirmar y
+    // prende la bolita del botón "Ver citas" (si falla, no se ve bolita
+    // y el perfil sigue normal).
+    if(isOwner && b.type==='citas') bizRefreshPendingBadge(b.id);
     return;
+}
+// (v1.8.4) Bolita de citas pendientes del botón "Ver citas" (perfil de
+// la dueña): cuenta en caché por negocio para pintarla al instante, y
+// se refresca desde el servidor en cada pintado del perfil. `var` y no
+// `let`: varias pruebas vm cortan esta zona en dos trozos que se
+// concatenan, y `let` duplicado rompería el script.
+var bizPendingAppts = { bizId: 0, n: 0 };
+async function bizRefreshPendingBadge(bizId){
+  try {
+    const j = await api('/api/business-appointments-pending-count?business_id='+bizId+'&token='+encodeURIComponent(store.token||''));
+    bizPendingAppts = { bizId, n: j.pending||0 };
+    const el = document.getElementById('biz-pending-badge');
+    if(el){ el.textContent = String(bizPendingAppts.n||''); el.style.display = bizPendingAppts.n>0 ? 'inline-flex' : 'none'; }
+  } catch(e){ /* sin bolita si falla: no rompe el perfil */ }
 }
 // (v1.7.4) Cuerpo del perfil con estilo: pestañas del modelo elegido
 // + contenido por pestaña, con los datos que ya existen (menú por
@@ -8068,12 +8086,12 @@ function bizStyledProfileHtml(b, isOwner){
     if(st === 'citas') h += bizProfileReviewsHtml(b, true, true);
   } else if(view === 'services-trabajos'){
     h += bizStyleServiceRowsHtml(b, st, isOwner, 'Servicios Populares');
-    h += bizProfileTrabajosHtml(b, false);
-    h += '<button type="button" onclick="'+((b.type==='citas' && !isOwner) ? 'bizWizOpen()' : "var m=document.getElementById('biz-menu');if(m)m.scrollIntoView({behavior:'smooth',block:'start'})")+'" style="width:100%;margin-top:14px;background:linear-gradient(90deg,#ec4899,#f472b6);color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Agendar Cita</button>';
+    h += bizProfileTrabajosHtml(b, isOwner);
+    // (v1.8.4) El botón degradado de abajo es solo para el cliente: la
+    // dueña no agenda en su propio negocio (ella ve sus citas arriba).
+    if(!isOwner) h += '<button type="button" onclick="'+((b.type==='citas' && !isOwner) ? 'bizWizOpen()' : "var m=document.getElementById('biz-menu');if(m)m.scrollIntoView({behavior:'smooth',block:'start'})")+'" style="width:100%;margin-top:14px;background:linear-gradient(90deg,#ec4899,#f472b6);color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Agendar Cita</button>';
   } else if(view === 'gallery'){
     h += bizProfilePhotosHtml(b, isOwner);
-  } else if(view === 'especialistas'){
-    h += bizProfileTrabajosHtml(b, true);
   } else if(view === 'reviews'){
     h += bizProfileReviewsHtml(b, false);
   } else if(view === 'info'){
@@ -8119,11 +8137,14 @@ function bizStyleMenuGridHtml(b, isOwner){
   }
   return h;
 }
-// (v1.7.5) Servicios de citas/uñas en filas compactas, como el modelo:
-// sin foto, nombre y duración a la izquierda, precio y botón a la
-// derecha ("Reservar" negro en citas, "Agendar" rosa en uñas). La
-// dueña ve sus controles de apartado/disponibilidad debajo de cada
-// fila, sin cambiar la estructura.
+// (v1.7.5) Servicios de citas/uñas en filas compactas, como el modelo.
+// (v1.8.4) Estilo Bloom: miniatura chica a la izquierda, nombre, precio
+// y duración ("$100 · 45 min", la duración solo sale si la dueña la
+// puso al dar de alta el servicio) y lo que incluye debajo. A la
+// derecha: "Reservar"/"Agendar" para el cliente, "Editar"/"Borrar"
+// para la dueña. El apartado y la disponibilidad ya no van en la fila:
+// viven dentro de Editar. Al final de la lista, la dueña tiene el
+// cuadrito punteado "+ Agregar servicio" (ya no el botón naranja).
 function bizStyleServiceRowsHtml(b, st, isOwner, title){
   const items = b.services||[];
   let h = '<h3 class="biz-sec" style="margin-top:8px" id="biz-menu">'+title+'</h3>';
@@ -8133,8 +8154,12 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
     h += '<div class="card white" style="padding:4px 12px">'
       + items.map((sv,i)=>{
         let r = '<div style="display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:'+(i<items.length-1?'1px solid #f3f4f6':'none')+'">'
+          + (sv.image?'<img src="'+sv.image+'" style="flex:none;width:56px;height:56px;object-fit:cover;border-radius:12px;display:block">':'<div style="flex:none;width:56px;height:56px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:11px">Sin foto</div>')
           + '<div style="flex:1;min-width:0"><b style="display:block">'+esc(sv.name)+'</b>'
-          + '<span class="muted">'+fmt$(sv.price)+(sv.duration_minutes?' · '+sv.duration_minutes+' min':'')+'</span></div>';
+          + '<span class="muted">'+fmt$(sv.price)+(sv.duration_minutes?' · '+sv.duration_minutes+' min':'')+'</span>'
+          + (sv.description?'<span class="muted" style="display:block;font-size:13px">'+esc(sv.description)+'</span>':'')
+          + (sv.available===0?'<span style="display:block;color:var(--red);font-weight:700;font-size:13px">No disponible</span>':'')
+          + '</div>';
         if(!isOwner){
           if(st==='unas' && b.type!=='citas'){
             r += '<a href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, quiero agendar «'+sv.name+'» ('+fmt$(sv.price)+') en '+b.name+'.')+'" style="flex:none;background:#fff;color:#db2777;border:1.5px solid #f9a8d4;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px;text-decoration:none">Agendar</a>';
@@ -8143,15 +8168,17 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
           } else if(b.type==='citas' && sv.available!==0){
             r += '<button type="button" onclick="bizWizOpen('+sv.id+')" style="flex:none;background:#111827;color:#fff;border:none;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Reservar</button>';
           }
+        } else {
+          r += '<span style="flex:none;display:flex;gap:6px"><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\'service\','+sv.id+')">Editar</button><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\'service\','+sv.id+')">Borrar</button></span>';
         }
         r += '</div>';
-        if(isOwner) r += '<div style="padding:0 0 10px">'+bizProfileItemManageHtml(b, 'service', sv)+'</div>';
+        if(isOwner && bizEditItem && bizEditItem.kind==='service' && bizEditItem.id===sv.id) r += bizEditItemFormHtml();
         return r;
       }).join('') + '</div>';
   }
   if(isOwner){
-    h += '<button class="btn orange small" style="width:auto" onclick="bizProfileShowAdd=\'service\';renderBizDetail()">+ Agregar servicio</button>';
-    if(bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
+    h += '<div onclick="bizProfileShowAdd=\'service\';renderBizDetail()" style="margin-top:10px;border:2px dashed #f9a8d4;border-radius:14px;padding:14px;text-align:center;color:#db2777;font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar servicio</div></div>';
+    if(bizProfileShowAdd) h += bizProfileAddFormHtml(b, 'service');
   }
   return h;
 }
@@ -8227,16 +8254,23 @@ function bizProfileInfoHtml(b, isOwner){
     + '<p class="muted mt">WhatsApp: '+esc(b.whatsapp||'—')+'</p>';
   return h;
 }
-// (v1.7.4) Trabajos del negocio (fotos de la galería en fila
-// horizontal): en uñas sale debajo de Servicios Populares y en la
-// pestaña Especialistas, como el trabajo de las especialistas.
-function bizProfileTrabajosHtml(b, especialistas){
+// (v1.7.4) Trabajos del negocio (fotos de la galería en una fila
+// horizontal que se desliza, como la imagen de Bloom): en uñas sale
+// debajo de Servicios Populares. (v1.8.4) Ya no hay pestaña
+// Especialistas: los trabajos viven solo aquí. La dueña agrega fotos
+// con el cuadrito "+" al final de la misma fila.
+function bizProfileTrabajosHtml(b, isOwner){
   const imgs = (b.photos||[]).map(ph=>ph.image);
   let h = '<h3 class="biz-sec" style="margin-top:14px">Nuestros trabajos</h3>';
-  if(especialistas) h += '<p class="muted mt">Conoce el trabajo de nuestras especialistas.</p>';
-  if(!imgs.length) h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos de trabajos.</p>';
-  else h += '<div style="display:flex;gap:8px;overflow-x:auto;margin-top:10px;padding-bottom:4px;scrollbar-width:none">'
-    + imgs.map(src=>'<img src="'+src+'" style="flex:none;width:150px;height:150px;object-fit:cover;border-radius:12px;display:block">').join('') + '</div>';
+  const addTile = '<span style="position:relative;flex:none;width:150px;height:150px;display:block"><span style="display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;border:2px dashed #f9a8d4;border-radius:12px;color:#db2777;font-weight:700;cursor:pointer"><span style="font-size:28px;line-height:1">+</span><span style="font-size:12px;margin-top:4px">Agregar trabajo</span></span><input type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span>';
+  if(!imgs.length){
+    if(isOwner) h += '<div style="display:flex;gap:8px;overflow-x:auto;margin-top:10px;padding-bottom:4px;scrollbar-width:none">'+addTile+'</div>';
+    else h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos de trabajos.</p>';
+  } else {
+    h += '<div style="display:flex;gap:8px;overflow-x:auto;margin-top:10px;padding-bottom:4px;scrollbar-width:none">'
+      + imgs.map(src=>'<img src="'+src+'" style="flex:none;width:150px;height:150px;object-fit:cover;border-radius:12px;display:block">').join('')
+      + (isOwner ? addTile : '') + '</div>';
+  }
   return h;
 }
 // (v1.6.0) Cabecera del perfil: portada, logo centrado, nombre, fila de
@@ -8252,7 +8286,7 @@ function bizProfileTrabajosHtml(b, especialistas){
 // (v1.6.5 rev, diseño aprobado v5) Sin etiquetas; conteos a la izquierda
 // del logo y Compartir a la derecha; orden nombre → descripción →
 // horario → Seguir/Me gusta → contacto.
-function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
+function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, pendingN){
   // Portada a sangre completa (sin márgenes laterales ni esquinas
   // redondeadas, como la portada de Facebook) y desde el borde superior
   // de la pantalla (margin-top:-14px anula el padding de .page): altura
@@ -8306,7 +8340,7 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
   }
   // (v1.7.5) Fila de contacto con el estilo del perfil (ver
   // bizStyleContactRowHtml): píldoras claras con icono arriba.
-  h += bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner);
+  h += bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN);
   if(isOwner) h += '<p class="center" style="margin-top:4px"><button type="button" class="linklike" onclick="bizProfileOpenContactEditor()">Editar contacto y ubicación</button></p>';
   if(bizProfileEditContact) h += bizContactEditorHtml(b);
   if(isMine && b.status!=='activo'){
@@ -8393,7 +8427,7 @@ function bizIcBag(color){ return '<svg viewBox="0 0 24 24" width="22" height="22
 // Catálogo). WhatsApp: verde relleno solo con icono en restaurante y
 // bazar; verde claro con icono y texto en citas; rosa claro con icono y
 // texto en uñas.
-function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner){
+function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
   const st = bizStyleOf(b);
   const tel = 'tel:'+esc(b.whatsapp||'');
   const gray = '#f3f4f6', pink = '#fce7f3', icDark = '#374151', icPink = '#db2777';
@@ -8404,6 +8438,13 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner){
   // (v1.8.3 wizard) Solo clientes y solo negocios de citas abren el
   // asistente; la dueña sigue bajando al menú/servicios como antes.
   const wizOrScroll = (b.type==='citas' && !isOwner) ? 'bizWizOpen()' : scrollMenu;
+  // (v1.8.4) La dueña de un negocio de citas no agenda: su primer botón
+  // es "Ver citas" y abre la agenda (Confirmar/Rechazar). La bolita
+  // roja trae cuántas citas hay por confirmar (pendingN); si es 0 no
+  // se ve, y bizRefreshPendingBadge la actualiza al cargar el perfil.
+  const pendN = (typeof pendingN === 'number' && pendingN > 0) ? pendingN : 0;
+  const pendBadge = '<span id="biz-pending-badge" style="position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:'+(pendN?'inline-flex':'none')+';align-items:center;justify-content:center;border:2px solid #fff">'+(pendN||'')+'</span>';
+  const verCitasPill = (bg, icon)=> '<button type="button" onclick="bizGearGo(\'citas\')" style="'+P(bg)+';position:relative">'+icon+'<span>Ver citas</span>'+pendBadge+'</button>';
   const waIconOnly = '<a href="'+waLink+'" aria-label="WhatsApp" style="flex:1;display:flex;align-items:center;justify-content:center;background:#22c55e;border:none;border-radius:14px;padding:10px 2px;text-decoration:none">'+bizWaIconSvg('#fff')+'</a>';
   const waReserve = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent('Hola, quiero hacer una reservación en ' + b.name + '.');
   if(st === 'restaurante'){
@@ -8422,14 +8463,14 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner){
   }
   if(st === 'citas'){
     return '<div style="display:flex;gap:8px;margin-top:10px">'
-      + pillBtn(wizOrScroll, bizIcCal(icDark), 'Agendar Cita', gray)
+      + ((isOwner && b.type==='citas') ? verCitasPill(gray, bizIcCal(icDark)) : pillBtn(wizOrScroll, bizIcCal(icDark), 'Agendar Cita', gray))
       + pillA(mapsUrl, bizIcPin(icDark), 'Ubicación', gray, true)
       + pillA(tel, bizIcPhone(icDark), 'Llamar', gray)
       + '<a href="'+waLink+'" style="'+P('#dcfce7')+'color:#15803d">'+bizWaIconSvg('#15803d')+'<span>WhatsApp</span></a></div>';
   }
   // uñas
   return '<div style="display:flex;gap:8px;margin-top:10px">'
-    + pillBtn(wizOrScroll, bizIcCal(icPink), 'Agendar', pink)
+    + ((isOwner && b.type==='citas') ? verCitasPill(pink, bizIcCal(icPink)) : pillBtn(wizOrScroll, bizIcCal(icPink), 'Agendar', pink))
     + pillA(mapsUrl, bizIcPin(icPink), 'Ubicación', pink, true)
     + pillA(tel, bizIcPhone(icPink), 'Llamar', pink)
     + '<a href="'+waLink+'" style="'+P(pink)+'">'+bizWaIconSvg('#16a34a')+'<span>WhatsApp</span></a></div>';
@@ -9975,7 +10016,7 @@ function bizEditItemStart(kind, id){
   const src = (bizScreen==='manage' ? bizManageBiz : bizDetailBiz);
   const list = src ? (kind==='product' ? (src.products||[]) : (src.services||[])) : [];
   const it = list.find(x=>x.id===id); if(!it || !src) return toast('No se encontró.');
-  bizEditItem = { kind, id, bizId: src.id, name: it.name, price: it.price, description: it.description||'', section: it.section||'', duration: it.duration_minutes||'', image: it.image||null };
+  bizEditItem = { kind, id, bizId: src.id, name: it.name, price: it.price, description: it.description||'', section: it.section||'', duration: it.duration_minutes||'', image: it.image||null, available: (it.available == null ? 1 : it.available) };
   bizEditItemPhoto = it.image || null;
   renderNegocios();
 }
@@ -9988,6 +10029,7 @@ function bizEditItemFormHtml(){
     + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'">'
     + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'">'
     + (isProd ? '' : '<label class="mt">Duración (min, opcional)</label><input id="be2-dur" type="number" min="5" value="'+(e.duration||'')+'">')
+    + (isProd ? '' : '<label class="chk"><input type="checkbox" id="be2-avail"'+(e.available!==0?' checked':'')+'> Disponible para agendar</label>')
     + '<div class="photobox"><b>Foto</b><div id="be2-prev">'+(bizEditItemPhoto?'<img src="'+bizEditItemPhoto+'">':'<span class="muted">Sin foto</span>')+'</div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizEditItemPhoto=d; document.getElementById(\'be2-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
     + '<div class="btnrow"><button class="btn small" onclick="bizEditItemSave()">Guardar cambios</button><button class="btn ghost small" onclick="bizEditItem=null;bizEditItemPhoto=null;renderNegocios()">Cancelar</button></div></div>';
 }
@@ -9998,7 +10040,7 @@ async function bizEditItemSave(){
   try {
     let updated = null;
     if(e.kind==='product'){ const r = await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto }); updated = r.product; }
-    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); const r = await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, duration_minutes: dur || null }); updated = r.service; }
+    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); const avail = document.getElementById('be2-avail') ? (document.getElementById('be2-avail').checked ? 1 : 0) : 1; const r = await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, duration_minutes: dur || null, available: avail }); updated = r.service; }
     // (v1.7.9) La ficha repinta desde el caché (v1.7.0) y sin esto la foto
     // nueva no se veía hasta recargar ("Sin foto" tras Guardado): se
     // parchea el producto/servicio en el caché del perfil y de
