@@ -397,6 +397,7 @@ addCol('businesses', 'schedule', 'TEXT');
 addCol('businesses', 'logo', 'TEXT'); // v1.6.0: logo redondo del perfil (aparte de la portada photo)
 addCol('business_products', 'section', 'TEXT'); // v1.6.0: apartado del menú (Ej. Tacos, Bebidas)
 addCol('business_services', 'section', 'TEXT'); // v1.6.0: apartado de servicios
+addCol('businesses', 'style', 'TEXT'); // v1.7.4: estilo del perfil ('restaurante' | 'bazar' | 'citas' | 'unas'; NULL = diseño genérico actual)
 addCol('businesses', 'delivery_fee', 'REAL DEFAULT 20');
 addCol('business_ads', 'format', "TEXT DEFAULT 'horizontal'"); // v1.6.4: 'vertical' | 'horizontal' | 'video'
 addCol('business_ads', 'scope', "TEXT DEFAULT 'app'"); // v1.6.4: 'propio' (solo su perfil, gratis) | 'app' (toda la app, Premium)
@@ -639,6 +640,8 @@ const FREE_BIZ_MAX_MONTHLY = 30;
 // SIEMPRE separados; la entrega es un mandado normal que pide el negocio.
 const BIZ_DELIVERY_FEE = 20;
 const BIZ_TYPES = ['entrega', 'catalogo', 'citas'];
+const BIZ_STYLES = ['restaurante', 'bazar', 'citas', 'unas']; // v1.7.4: estilos del perfil (NULL = diseño genérico actual)
+function bizStyleOrNull(v){ const s = String(v || '').trim(); return BIZ_STYLES.includes(s) ? s : null; }
 const AD_ENTRIES = ['viajes', 'negocios', 'mandados'];
 const TRIP_STAGES = ['confirmado', 'en_camino', 'llego', 'en_viaje', 'finalizado'];
 const MANDADO_STAGES = ['confirmado', 'en_camino', 'llego', 'recogido', 'comprado', 'en_viaje', 'entregado']; // como la app real (v1.4.0): sin 'a_recoger'; 'comprado' es v1.4.78 (ADD 3): el chofer ya compró en un "Quiero un mandado"
@@ -1042,7 +1045,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, los duplicados siguen y la subida los reemplaza */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.3' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.4' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1776,8 +1779,9 @@ async function api(req, res, pathname) {
     let deliveryFee = Number(body.delivery_fee);
     if (!Number.isFinite(deliveryFee)) deliveryFee = BIZ_DELIVERY_FEE;
     deliveryFee = Math.max(20, Math.round(deliveryFee / 5) * 5); // de $20 en adelante, de cinco en cinco
-    const r = db.prepare(`INSERT INTO businesses (owner_account_id, name, type, description, whatsapp, photo, logo, status, open, category, colony, schedule, delivery_fee)
-      VALUES (?,?,?,?,?,?,?, 'pendiente', 1, ?,?,?,?)`).run(a.id, name, type, String(body.description || '').trim() || null, whatsapp, body.photo || null, body.logo || null, category, colony, schedule, deliveryFee);
+    const style = bizStyleOrNull(body.style); // v1.7.4: estilo elegido en el registro (puede ser null)
+    const r = db.prepare(`INSERT INTO businesses (owner_account_id, name, type, description, whatsapp, photo, logo, status, open, category, colony, schedule, delivery_fee, style)
+      VALUES (?,?,?,?,?,?,?, 'pendiente', 1, ?,?,?,?,?)`).run(a.id, name, type, String(body.description || '').trim() || null, whatsapp, body.photo || null, body.logo || null, category, colony, schedule, deliveryFee, style);
     return send(res, 200, { ok: true, pending: true, message: 'Tu solicitud se mandó al administrador. Cuando la active, tu negocio aparecerá en Negocios.', business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(r.lastInsertRowid)) });
   }
   if (pathname === '/api/my-businesses') {
@@ -1860,7 +1864,10 @@ async function api(req, res, pathname) {
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden editarlo.' });
     let fee = b.delivery_fee != null ? b.delivery_fee : BIZ_DELIVERY_FEE;
     if (body.delivery_fee != null && Number.isFinite(Number(body.delivery_fee))) fee = Math.max(20, Math.round(Number(body.delivery_fee) / 5) * 5);
-    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, category=?, colony=?, schedule=?, delivery_fee=? WHERE id=?`).run(
+    // v1.7.4: cambiar el estilo del perfil (solo valores válidos; un
+    // valor inválido deja el estilo que ya tenía).
+    const style = body.style != null ? (bizStyleOrNull(body.style) || b.style) : b.style;
+    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, category=?, colony=?, schedule=?, delivery_fee=?, style=? WHERE id=?`).run(
       String(body.name || b.name).trim(), body.description != null ? String(body.description).trim() : b.description,
       body.whatsapp != null ? String(body.whatsapp).trim() : b.whatsapp,
       body.photo != null ? body.photo : b.photo,
@@ -1869,7 +1876,7 @@ async function api(req, res, pathname) {
       body.category != null ? String(body.category).trim() : b.category,
       body.colony != null ? String(body.colony).trim() : b.colony,
       body.schedule != null ? String(body.schedule).trim() : b.schedule,
-      fee, body.business_id);
+      fee, style, body.business_id);
     return send(res, 200, { ok: true, business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id)) });
   }
   // Productos y servicios (dueña o admin). Topes gratis: 10 productos y
@@ -3236,7 +3243,7 @@ async function api(req, res, pathname) {
 }
 
 // ---- Archivos estáticos ----
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
