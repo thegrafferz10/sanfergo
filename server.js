@@ -848,7 +848,10 @@ function businessPhotos(bid) { return db.prepare('SELECT * FROM business_photos 
 function publicBusiness(b) {
   if (!b) return null;
   const premium = businessIsPremium(b);
-  return { ...b, is_premium: premium ? 1 : 0,
+  // (v1.7.8) `open` es el abierto EFECTIVO (interruptor manual Y
+  // horario); `open_manual` es solo el interruptor de la dueña, que es
+  // lo que mueve el botón "ABIERTO · toca para cerrar tu negocio".
+  return { ...b, open: bizEffectiveOpen(b), open_manual: b.open ? 1 : 0, is_premium: premium ? 1 : 0,
     premium_badge: premium ? '★ Premium · Verificado' : null,
     products: businessProducts(b.id), services: businessServices(b.id),
     followers: businessFollowers(b.id), likes: businessLikes(b.id),
@@ -867,6 +870,53 @@ function ownerBusinessCount(accountId) {
 }
 function canManageBusiness(account, b) {
   return !!(account && b && (account.role === 'admin' || b.owner_account_id === account.id));
+}
+// (v1.7.8) Horario en texto → días y horas. Mismo formato que
+// nbScheduleText/nbParseSchedule en el cliente ("Martes y Jueves, 9 AM
+// a 7 PM", "Lunes a sábado, 9 AM a 7 PM"). Días 0=Lunes..6=Domingo.
+// Si el texto no trae días ni horas válidas, null: el abierto/cerrado
+// queda en el interruptor manual de la dueña (no se inventa nada).
+const BIZ_DAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+function bizNormDay(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function bizParseSchedule(s) {
+  const t = String(s || '');
+  const norm = bizNormDay(t);
+  const tm = [...t.matchAll(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/gi)];
+  let openMin = null, closeMin = null;
+  if (tm.length >= 2) {
+    const toMin = m => { let h = parseInt(m[1], 10) % 12; if (/PM/i.test(m[3])) h += 12; return h * 60 + parseInt(m[2] || '0', 10); };
+    openMin = toMin(tm[0]); closeMin = toMin(tm[1]);
+  } else {
+    const t24 = [...t.matchAll(/(\d{1,2}):(\d{2})/g)];
+    if (t24.length >= 2) { openMin = parseInt(t24[0][1], 10) * 60 + parseInt(t24[0][2], 10); closeMin = parseInt(t24[1][1], 10) * 60 + parseInt(t24[1][2], 10); }
+  }
+  if (openMin == null || closeMin == null || closeMin <= openMin || openMin < 0 || closeMin > 1439) return null;
+  const idx = n => BIZ_DAY_NAMES.indexOf(bizNormDay(n));
+  const rm = norm.match(/(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\s+a\s+(lunes|martes|miercoles|jueves|viernes|sabado|domingo)/);
+  let days = null;
+  if (rm) { const a = idx(rm[1]), b2 = idx(rm[2]); if (a >= 0 && b2 >= a) { days = []; for (let i = a; i <= b2; i++) days.push(i); } }
+  if (!days) {
+    const found = BIZ_DAY_NAMES.map((n, i) => ({ n, i })).filter(x => norm.includes(x.n)).map(x => x.i);
+    if (found.length) days = found;
+  }
+  if (!days || !days.length) return null;
+  return { days, openMin, closeMin };
+}
+// "Ahora" en hora de Chiapas (UTC-6 todo el año, sin horario de
+// verano): día 0=Lunes..6=Domingo y minutos desde medianoche.
+function bizNowChiapas() {
+  const d = new Date(Date.now() - 6 * 3600 * 1000);
+  return { day: (d.getUTCDay() + 6) % 7, min: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+// (v1.7.8) Abierto efectivo: el interruptor manual de la dueña Y el
+// horario. Si el horario no se puede leer, manda el interruptor solo.
+function bizEffectiveOpen(b) {
+  if (!b || !b.open) return 0;
+  const p = bizParseSchedule(b.schedule);
+  if (!p) return 1;
+  const now = bizNowChiapas();
+  if (!p.days.includes(now.day)) return 0;
+  return (now.min >= p.openMin && now.min < p.closeMin) ? 1 : 0;
 }
 // Confirmar una solicitud con un conductor (v1.3.0: la aceptación del
 // chofer confirma al instante; la forma de pago es la elegida al publicar
@@ -1078,7 +1128,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.7' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.8' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1745,13 +1795,17 @@ async function api(req, res, pathname) {
   }
   function mandadosExempt(a){ return !!a && (a.role === 'admin' || a.username === 'thegrafferz10'); }
   function mandadosLockError(){ return { ok: false, locked: true, error: 'Mandados está bloqueado por ahora.' }; }
-  // Negocios activos y visibles para todos (los Premium primero, con su
-  // insignia '★ Premium · Verificado'). Los pendientes NO se ven aquí.
+  // Negocios activos y visibles para todos. (v1.7.8) Orden: primero
+  // los ABIERTOS (Premium antes que gratis) y luego los CERRADOS
+  // (también Premium antes que gratis), con sus productos: el abierto
+  // es el efectivo (interruptor manual Y horario), así un negocio
+  // cerrado se va hasta abajo junto con todo lo que vende.
   if (pathname === '/api/businesses') {
     const a = accountFromToken(q.get('token') || body.token);
     if (negociosLocked() && !negociosExempt(a)) return send(res, 403, negociosLockError());
-    const list = db.prepare(`SELECT * FROM businesses WHERE status='activo' ORDER BY premium_until DESC, id ASC`).all()
-      .map(publicBusiness);
+    const list = db.prepare(`SELECT * FROM businesses WHERE status='activo' ORDER BY id ASC`).all()
+      .map(publicBusiness)
+      .sort((x, y) => (y.open - x.open) || (y.is_premium - x.is_premium) || (x.id - y.id));
     return send(res, 200, { ok: true, businesses: list });
   }
   if (pathname === '/api/business') {
@@ -1967,6 +2021,29 @@ async function api(req, res, pathname) {
     db.prepare('DELETE FROM business_products WHERE id=?').run(body.product_id);
     return send(res, 200, { ok: true });
   }
+  // (v1.7.8) Editar un producto existente (nombre, precio, foto,
+  // descripción, apartado): sin esto la dueña tenía que borrarlo y
+  // volverlo a crear solo para ponerle foto. Dueña o admin, igual que
+  // al borrar. Solo se cambia lo que viene en el cuerpo.
+  if (pathname === '/api/update-product') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.product_id)) return badId(res);
+    const pr = db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id);
+    if (!pr) return send(res, 404, { ok: false, error: 'Producto no encontrado.' });
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(pr.business_id);
+    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden editar productos.' });
+    const name = body.name != null ? String(body.name).trim() : pr.name;
+    const price = body.price != null ? Number(body.price) : pr.price;
+    if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del producto.' });
+    db.prepare(`UPDATE business_products SET name=?, price=?, image=?, description=?, section=? WHERE id=?`).run(
+      name, price,
+      body.image != null ? (body.image || null) : pr.image,
+      body.description != null ? (String(body.description).trim() || null) : pr.description,
+      body.section != null ? (String(body.section).trim().slice(0, 60) || null) : pr.section,
+      body.product_id);
+    return send(res, 200, { ok: true, product: db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id) });
+  }
   if (pathname === '/api/add-service') {
     const a = accountFromToken(body.token);
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
@@ -1994,6 +2071,28 @@ async function api(req, res, pathname) {
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden borrar servicios.' });
     db.prepare('DELETE FROM business_services WHERE id=?').run(body.service_id);
     return send(res, 200, { ok: true });
+  }
+  // (v1.7.8) Editar un servicio existente (nombre, precio, foto,
+  // descripción, apartado, duración). Espejo de /api/update-product.
+  if (pathname === '/api/update-service') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.service_id)) return badId(res);
+    const sv = db.prepare('SELECT * FROM business_services WHERE id=?').get(body.service_id);
+    if (!sv) return send(res, 404, { ok: false, error: 'Servicio no encontrado.' });
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(sv.business_id);
+    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden editar servicios.' });
+    const name = body.name != null ? String(body.name).trim() : sv.name;
+    const price = body.price != null ? Number(body.price) : sv.price;
+    if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del servicio.' });
+    db.prepare(`UPDATE business_services SET name=?, price=?, image=?, description=?, section=?, duration_minutes=? WHERE id=?`).run(
+      name, price,
+      body.image != null ? (body.image || null) : sv.image,
+      body.description != null ? (String(body.description).trim() || null) : sv.description,
+      body.section != null ? (String(body.section).trim().slice(0, 60) || null) : sv.section,
+      body.duration_minutes != null ? (parseInt(body.duration_minutes, 10) || null) : sv.duration_minutes,
+      body.service_id);
+    return send(res, 200, { ok: true, service: db.prepare('SELECT * FROM business_services WHERE id=?').get(body.service_id) });
   }
   // ---- Seguir / Me gusta de negocios (v1.6.0) ----
   // Son interruptores: el mismo endpoint sigue y deja de seguir (o da y
