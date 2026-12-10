@@ -394,7 +394,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.7.4', JSON.stringify(h));
+  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.7.5', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -495,7 +495,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.7.4', h134.ok && h134.version === '1.7.4', JSON.stringify(h134));
+  check('versión 1.7.4', h134.ok && h134.version === '1.7.5', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -657,7 +657,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.7.4';") && h.version === '1.7.4', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.7.5';") && h.version === '1.7.5', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -1028,7 +1028,7 @@ async function api(path, body) {
   // sigue sin existir en los mapas en vivo ni en los mandados, y la
   // función vieja openGmaps y su CSS howbtn siguen fuera.
   const stripsSec60 = html.slice(html.indexOf('function renderLiveStrips(){'), html.indexOf('function compassDir('));
-  check('v1.4.60: "Cómo llegar" solo existe en el perfil del negocio (no en mapas en vivo ni mandados, sin openGmaps ni howbtn) (v1.7.4: la etiqueta viaja como argumento maps(\'Cómo llegar\') en la fila por estilo)', (html.includes('>Cómo llegar</a>') || html.includes("maps('Cómo llegar')")) && (html.match(/google\.com\/maps\/dir/g)||[]).length === 1 && !html.includes('openGmaps') && !html.includes('howbtn') && stripsSec60.includes('Dirígete ') && stripsSec60.includes('faltan '));
+  check('v1.4.60: "Cómo llegar" solo existe en el perfil del negocio (no en mapas en vivo ni mandados, sin openGmaps ni howbtn) (v1.7.5: la etiqueta va en la píldora clara con el icono arriba)', (html.includes("pillA(mapsUrl, bizIcPin(icDark), 'Cómo llegar'") || html.includes("maps('Cómo llegar')")) && (html.match(/google\.com\/maps\/dir/g)||[]).length === 1 && !html.includes('openGmaps') && !html.includes('howbtn') && stripsSec60.includes('Dirígete ') && stripsSec60.includes('faltan '));
   // Centrado de los dos puntos en el mapa del paso "Tu recorrido"
   // (v1.4.15, petición del usuario + foto de la app): el encuadre usaba
   // padding fijo 70 y los puntos quedaban tapados tras las tarjetas. La
@@ -1358,11 +1358,11 @@ async function api(path, body) {
   const hdr163 = html.slice(html.indexOf('function bizProfileHeaderHtml'), html.indexOf('function bizProfileHeaderHtml') + 9000);
   const cliStart163 = hdr163.indexOf('if(!isMine){');
   const cliEnd163 = hdr163.indexOf("</div>';", cliStart163);
-  check('v1.6.5 rev: seguidores/me gusta van junto al logo (a la izquierda, apilados, también para la dueña)', hdr163.includes("(b.followers||0)+' seguidores<br>'+(b.likes||0)+' me gusta") && cliStart163 >= 0 && cliEnd163 > cliStart163 && !hdr163.slice(cliStart163, cliEnd163).includes('seguidores'));
+  check('v1.7.5: seguidores/me gusta ya NO van junto al logo en la cabecera; viven en el estado vacío de Reseñas/Opiniones (también para la dueña)', !hdr163.includes('seguidores<br>') && !hdr163.includes('seguidores · ') && html.includes("(b.followers||0)+' seguidores · '+(b.likes||0)+' me gusta"), 'header-sin-conteos? ' + hdr163.includes('seguidores'));
   // (c) Colores modernos: botones con verde/naranja; las etiquetas del
   // perfil ya no existen (v1.6.5 rev) pero las clases .chip siguen para
   // las tarjetas del feed.
-  check('v1.6.5 rev: el perfil ya no muestra etiquetas (sin ABIERTO/categoría/tipo); Llamar naranja, agregar en naranja, títulos con barra verde', html.includes('.chip.green{background:var(--green);color:#fff}') && html.includes('.chip.orange{background:var(--orange);color:#fff}') && !html.includes("'<span class=\"chip '+(b.open?'green':'red')+'\">'") && !hdr163.includes('bizTypeLabel(b.type)') && html.includes('class="btn small" style="text-decoration:none;text-align:center;background:var(--orange)"') && html.includes('btn orange small') && html.includes('.biz-sec{border-left:4px solid var(--green2);padding-left:10px}'));
+  check('v1.7.5: el perfil ya no muestra etiquetas (sin ABIERTO/categoría/tipo); Llamar es píldora clara con icono, agregar sigue en naranja, títulos con barra verde', html.includes('.chip.green{background:var(--green);color:#fff}') && html.includes('.chip.orange{background:var(--orange);color:#fff}') && !html.includes("'<span class=\"chip '+(b.open?'green':'red')+'\">'") && !hdr163.includes('bizTypeLabel(b.type)') && html.includes("pillA(tel, bizIcPhone(icDark), 'Llamar'") && html.includes('btn orange small') && html.includes('.biz-sec{border-left:4px solid var(--green2);padding-left:10px}'));
   // (d) Editar descripción y contacto/ubicación (dueña).
   check('v1.6.3: la dueña edita la descripción y el contacto/ubicación desde el perfil', html.includes('bizProfileOpenDescEditor()') && html.includes('function bizProfileSaveDesc') && html.includes('Editar contacto y ubicación') && html.includes('function bizProfileSaveContact') && html.includes('id="bec-wa"') && html.includes('id="bec-colony"'));
   // (e) Barra flotante de pedido (entrega): el botón ya no va en medio.
@@ -1535,10 +1535,10 @@ async function api(path, body) {
   // (a) Filas de botones compactas: una sola línea por etiqueta, con corazón.
   check('v1.6.5 fix: CSS de filas compactas del perfil aún más delgadas (8px vertical, 14px, sin margen, nowrap)', html.includes('.btnrow.compact{gap:6px}') && html.includes('.btnrow.compact .btn{padding:8px 6px;font-size:14px;margin-top:0;white-space:nowrap}'));
   const hdr165 = html.slice(html.indexOf('function bizProfileHeaderHtml'), html.indexOf('function bizOwnAdBannerHtml'));
-  check('v1.6.5: las dos filas de botones del perfil usan la fila compacta (v1.7.4: la de contacto vive en bizStyleContactRowHtml, una por variante: 1 de Seguir + 5 variantes)', (hdr165.match(/class="btnrow compact"/g) || []).length === 6 && hdr165.includes('bizStyleContactRowHtml(b, waLink, mapsUrl)'), JSON.stringify((hdr165.match(/class="btnrow compact"/g) || []).length));
-  check('v1.6.5: hueco chico y visible entre Seguir/Me gusta y contacto (5px: ni pegados ni con 8-10px)', hdr165.includes('<div class="btnrow compact" style="margin-top:5px"><a class="btn small"'));
+  check('v1.6.5: la fila Seguir/Me gusta usa la fila compacta y la de contacto vive en bizStyleContactRowHtml (v1.7.5: píldoras claras con icono arriba, ya no btnrow compact)', (hdr165.match(/class="btnrow compact"/g) || []).length === 1 && hdr165.includes('bizStyleContactRowHtml(b, waLink, mapsUrl)'), JSON.stringify((hdr165.match(/class="btnrow compact"/g) || []).length));
+  check('v1.6.5: hueco visible entre Seguir/Me gusta y contacto (v1.7.5: la fila de contacto es flex con 10px arriba)', hdr165.includes('<div style="display:flex;gap:8px;margin-top:10px">'), 'contact-row? ' + hdr165.includes('display:flex;gap:8px;margin-top:10px'));
   check('v1.6.5: "Me gusta" sigue con el corazón (todo mundo sabe para qué sirve)', hdr165.includes('♥ Me gusta') && hdr165.includes('♥ Te gusta'));
-  check('v1.6.5 rev: colores de los botones del perfil intactos (Seguir verde, Me gusta rojo, Compartir blanco junto al logo; WhatsApp verde, Llamar naranja, Cómo llegar blanco)', hdr165.includes('class="btn" style="flex:1" onclick="bizFollow(') && hdr165.includes("#dc2626' : '#ef4444'") && hdr165.includes('class="btn ghost small" style="flex:none;margin-top:0;white-space:nowrap;font-size:13px;padding:8px 10px;text-align:center" onclick="bizShare()"') && hdr165.includes('background:var(--orange)') && hdr165.includes('>WhatsApp</a>'));
+  check('v1.6.5 rev: botones del perfil intactos (v1.7.5: Seguir verde, Me gusta rojo, Compartir botón redondo blanco sobre la portada; contacto en píldoras claras)', hdr165.includes('class="btn" style="flex:1" onclick="bizFollow(') && hdr165.includes("#dc2626' : '#ef4444'") && hdr165.includes('aria-label="Compartir"') && hdr165.includes('onclick="bizShare()"') && hdr165.includes('bizStyleContactRowHtml(b, waLink, mapsUrl)') && !hdr165.includes('>WhatsApp</a>'), 'colores? ' + hdr165.includes('aria-label="Compartir"'));
   // (b) Orden aprobado v5: nombre → descripción → horario → Seguir/Me
   // gusta → contacto; el enlace de editar contacto va con esa fila.
   // (v1.7.4) La fila de contacto vive en bizStyleContactRowHtml, así
@@ -1549,8 +1549,8 @@ async function api(path, body) {
   // a la derecha; parte superior apretada (nombre 8px, sin mt de 12px)
   // y sin etiquetas.
   check('v1.6.5 fix: la fila del logo alinea las columnas laterales abajo (flex-end), así los conteos y Compartir quedan en el blanco, bajo la portada', hdr165.includes('display:flex;align-items:flex-end;margin-top:-52px;position:relative') && !hdr165.includes('display:flex;align-items:center;margin-top:-52px'));
-  check('v1.6.5 rev: en la fila del logo van conteos a la izquierda, logo al centro y Compartir a la derecha', hdr165.indexOf('seguidores<br>') > 0 && hdr165.indexOf('seguidores<br>') < hdr165.indexOf('linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%') && hdr165.indexOf('linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%') < hdr165.indexOf('onclick="bizShare()">↗ Compartir</button>'));
-  check('v1.6.5 rev: huecos superiores apretados y sin etiquetas (nombre 8px, conteos junto al logo, sin mt de 12px)', hdr165.includes('margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;position:relative') && hdr165.includes('margin-top:-52px') && hdr165.includes("(b.followers||0)+' seguidores<br>'+(b.likes||0)+' me gusta") && !hdr165.includes('seguidores · ') && !hdr165.includes('flex-wrap:wrap;margin-top:8px;justify-content:center') && !hdr165.includes('bizTypeLabel(b.type)') && !hdr165.includes('class="mt"'));
+  check('v1.7.5: la cabecera ya no trae conteos de seguidores/me gusta (viven en Reseñas/Opiniones); Compartir es botón redondo sobre la portada y el logo lleva su aro degradado', !hdr165.includes('seguidores<br>') && hdr165.includes('aria-label="Compartir"') && hdr165.includes('linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%'), 'header-sin-conteos? ' + hdr165.includes('seguidores<br>'));
+  check('v1.7.5: huecos superiores apretados y sin etiquetas (nombre 8px en restaurante, sin conteos en la cabecera, sin mt de 12px)', hdr165.includes('margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;position:relative') && hdr165.includes('margin-top:-52px') && !hdr165.includes('seguidores<br>') && !hdr165.includes('bizTypeLabel(b.type)') && !hdr165.includes('class="mt"'), 'huecos? ' + hdr165.includes('margin-top:-52px'));
   // (d) (v1.6.5 fix) Espaciador sobre la barra flotante de 150px: con
   // 110px la barra tapaba el texto vacío de "Sus productos" y "Fotos
   // del negocio" al bajar hasta el final; estados vacíos con 6px.
@@ -1602,7 +1602,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: sin "se mandó a revisión", sin selector
   // de alcance, botón "Publicar anuncio", aviso "ya está activa".
   const h168 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.7.4', JSON.stringify(h168));
+  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.7.5', JSON.stringify(h168));
   const dlg168 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.8: el diálogo ya no tiene selector de alcance (ni "Solo en mi negocio" ni "En toda la aplicación", ni bizAdScope)', !dlg168.includes('Solo en mi negocio') && !dlg168.includes('En toda la aplicación') && !dlg168.includes('¿Dónde se ve tu anuncio?') && !html.includes('bizAdScope'));
   check('v1.6.8: el diálogo explica las reglas nuevas y el botón dice "Publicar anuncio"', dlg168.includes('Tu anuncio sale en tu negocio desde ahorita, sin revisión.') && dlg168.includes('Si tu negocio es Premium ($100 al mes), tu anuncio también aparece en toda la aplicación.') && dlg168.includes('Publicar anuncio'));
@@ -1675,7 +1675,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: aviso de reemplazo debajo de cada
   // tarjeta del diálogo y en el aviso tras subir.
   const h169 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.7.4', JSON.stringify(h169));
+  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.7.5', JSON.stringify(h169));
   const dlg169 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.9: el diálogo avisa debajo de cada tarjeta que subir uno nuevo reemplaza el anterior', dlg169.includes('Ya tienes un ') && dlg169.includes('se reemplaza el anterior.'));
   check('v1.6.9: el aviso tras subir menciona el reemplazo (anuncio anterior en vertical/horizontal, video de inicio anterior)', html.includes('Reemplazó ') && html.includes('tu anuncio anterior en ') && html.includes('tu video de inicio anterior') && html.includes('if(r.replaced)'));
@@ -1756,7 +1756,7 @@ async function api(path, body) {
   console.log('== v1.7.0: sin parpadeo en blanco al picar el engranaje, Seguir o Me gusta; menú ordenado; promoción por pasos ==');
   // (a) Versión y textos nuevos.
   const h170 = await api('/api/health');
-  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.7.4', JSON.stringify(h170));
+  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.7.5', JSON.stringify(h170));
   check('v1.7.0: el menú del engranaje ya no tiene la opción de editar la ficha y se llama "Promoción del negocio"', !html.includes('Editar ficha del negocio') && html.includes("bizGearItem('📣','Promoción del negocio'"));
   check('v1.7.0: filas del menú uniformes (icono en columna fija, color oscuro del estilo de la app)', html.includes('color:var(--dark);border-radius:10px') && html.includes('width:26px;text-align:center'));
   // (b) renderBizDetail pinta desde el caché: la primera carga muestra
@@ -1804,7 +1804,9 @@ async function api(path, body) {
     $: (s) => (s === '#negocios-page' ? pageEl170 : (s === '#biz-detail' ? (mounted170 ? bizEl170 : null) : null)),
   };
   vm.createContext(sb170);
-  vm.runInContext(rbdSrc170 + '\n' + gearSrc170 + '\n' + folSrc170, sb170);
+  const styHelpers170 = html.slice(html.indexOf('const BIZ_STYLES = ['), html.indexOf('// (v1.7.4) Cuerpo del perfil con estilo'))
+    + '\n' + html.slice(html.indexOf('// (v1.7.4) Icono de WhatsApp'), html.indexOf('// (v1.6.4) Publicidad propia del negocio'));
+  vm.runInContext(styHelpers170 + '\n' + rbdSrc170 + '\n' + gearSrc170 + '\n' + folSrc170, sb170);
   await vm.runInContext('renderBizDetail()', sb170);
   check('v1.7.0: primera carga muestra "Cargando…" y pide /api/business una sola vez', sb170.apiCalls170.filter(p => p.indexOf('/api/business?') === 0).length === 1 && pageWrites170.some(w => String(w).includes('Cargando…')) && bizWrites170.some(w => String(w).includes('HEADER f=0')), JSON.stringify({ calls: sb170.apiCalls170, page: pageWrites170.length, biz: bizWrites170 }));
   await vm.runInContext('bizGearToggle()', sb170);
@@ -1907,7 +1909,9 @@ async function api(path, body) {
     $: (s) => (s === '#negocios-page' ? pageEl172 : (s === '#biz-detail' ? (mounted172 ? bizEl172 : null) : null)),
   };
   vm.createContext(sb172);
-  vm.runInContext(rbdSrc172, sb172);
+  const styHelpers172 = html.slice(html.indexOf('const BIZ_STYLES = ['), html.indexOf('// (v1.7.4) Cuerpo del perfil con estilo'))
+    + '\n' + html.slice(html.indexOf('// (v1.7.4) Icono de WhatsApp'), html.indexOf('// (v1.6.4) Publicidad propia del negocio'));
+  vm.runInContext(styHelpers172 + '\n' + rbdSrc172, sb172);
   for (let i = 0; i < 10; i++) { sb172.bizAdPopupShownFor = null; await vm.runInContext('renderBizDetail()', sb172); }
   check('v1.7.2: 10 aperturas desde el caché muestran la vertical Y el video (el sorteo se hace en cada apertura)', sb172.shown172.length === 10 && sb172.shown172.includes('vertical') && sb172.shown172.includes('video'), JSON.stringify(sb172.shown172));
   check('v1.7.2: las 10 aperturas desde el caché NO vuelven a pedir la ficha ni ponen "Cargando…"', sb172.apiCalls172.filter(p => p.indexOf('/api/business?') === 0).length === 0 && !pageWrites172.some(w => String(w).includes('Cargando…')) && bizWrites172.some(w => String(w).includes('HEADER172')), JSON.stringify({ calls: sb172.apiCalls172, page: pageWrites172.length }));
@@ -2146,7 +2150,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.7.4', JSON.stringify(h27));
+  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.7.5', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 5 pasos (v1.7.4: paso 2 solo categoría, paso 3 nombre/datos, paso 4 vista previa + horario + secciones, paso 5 elige el estilo), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && html.includes('onclick="nbNext(3)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('onclick="showBizStep(3)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('Elige el estilo de tu negocio') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function setBizType('));
@@ -2191,7 +2195,7 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.7.4', JSON.stringify(h28));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.7.5', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
   check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('id="biz-options-row"') && rbmBody.indexOf('id="biz-options-row"') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
@@ -2205,7 +2209,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.7.4', JSON.stringify(h29));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.7.5', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -2214,7 +2218,7 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.7.4', JSON.stringify(h30));
+  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.7.5', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
@@ -3748,7 +3752,7 @@ async function api(path, body) {
   const car58Sec = html.slice(html.indexOf('async function renderBizAdsCarousel'), html.indexOf('async function renderBizDetail'));
   check('v1.4.58: el carrusel es el mismo de Negocios (solo anuncios activos con banner_image, nada si no hay, 5 s, puntos, pausa al tocar)', car58Sec.includes('function renderBizAdsCarousel(wrapId)') && car58Sec.includes('.filter(a=>a.banner_image || a.video)') && car58Sec.includes("if(!ads.length){ wrap.innerHTML = ''; return; }") && car58Sec.includes('5000') && car58Sec.includes('biz-carousel-dots'));
   // (7) El anuncio vinculado abre el menú del negocio (estático + evaluado).
-  check('v1.4.58: openBusiness(id, toMenu) y los 3 menús (entrega/catálogo/citas) tienen ancla #biz-menu (v1.7.4: 2 en fuente — menú y cuadrícula del bazar — pero solo una se pinta a la vez)', html.includes('function openBusiness(id, toMenu)') && html.includes('bizDetailMenu = !!toMenu') && (html.match(/id="biz-menu"/g) || []).length === 2 && html.includes("bizProfileMenuHtml(b, 'product', isOwner, true)") && html.includes("bizProfileMenuHtml(b, 'service', isOwner, true)") && html.includes('scrollBizMenu()'));
+  check('v1.4.58: openBusiness(id, toMenu) y los menús con estilo tienen ancla #biz-menu (v1.7.5: 4 en fuente — cuadrícula del restaurante, filas de servicios, cuadrícula del bazar y el menú genérico — pero solo una se pinta a la vez)', html.includes('function openBusiness(id, toMenu)') && html.includes('bizDetailMenu = !!toMenu') && (html.match(/id="biz-menu"/g) || []).length === 4 && html.includes('bizStyleMenuGridHtml(b, isOwner)') && html.includes('bizStyleServiceRowsHtml(b, st, isOwner') && html.includes('bizBazarGridHtml(b, isOwner)') && html.includes('scrollBizMenu()'));
   check('v1.4.58: el tap del anuncio vinculado (carrusel y flotante) abre el menú; el libre no hace nada', html.includes('openBusiness(+slide.dataset.biz, true)') && html.includes('openBusiness(businessId, true)') && html.includes('if(businessId) openBusiness(businessId, true)') && html.includes('if(slide && slide.dataset.biz)'));
   let menu58Ok = false, menu58NoOk = false;
   try {
@@ -5546,7 +5550,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.7.4', JSON.stringify(h85));
+  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.7.5', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
@@ -6289,83 +6293,97 @@ async function api(path, body) {
   check('v1.4.99: Solicitudes ya no muestra negocios activos ni suspendidos — solo la cola pendiente con Activar/Rechazar', !solSec.includes('Negocios activos') && !solSec.includes('Negocios suspendidos') && !solSec.includes("api('/api/businesses?token='") && !solSec.includes("api('/api/admin-businesses?token='") && solSec.includes('No hay solicitudes de negocio pendientes.'), '');
   check('v1.4.99: las acciones de negocio (aprobar, rechazar, Premium, suspender, eliminar) re-renderizan la pantalla del admin en curso', bizActionsSec.includes('renderAdmin();') && !bizActionsSec.includes('renderAdminBusinessRequests()'), '');
 
-  // ===== v1.7.4 (2026-12-10): estilos del perfil del negocio (4 opciones) + lista de Negocios sin título =====
-  console.log('== v1.7.4: estilos del perfil (4 opciones) ==');
+  // ===== v1.7.5 (2026-12-10): estilos del perfil tal cual los modelos aprobados (cabecera, botones, pestañas, secciones) =====
+  console.log('== v1.7.5: estilos del perfil tal cual los modelos ==');
   const h174 = await api('/api/health');
-  check('v1.7.4: versión 1.7.4 en /api/health', h174.ok && h174.version === '1.7.4', JSON.stringify(h174));
+  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.7.5', JSON.stringify(h174));
   // (a) API: el estilo se guarda al crear, se devuelve en /api/business y se cambia con update-business.
   const acc174 = await api('/api/register-account', { name: 'Estilo Negocio', username: 'est_' + RUN, phone: '961402' + RUN.slice(0, 4), password: 'secreta123' });
-  check('v1.7.4: cuenta nueva para el negocio con estilo', acc174.ok && !!acc174.token, JSON.stringify(acc174));
+  check('v1.7.5: cuenta nueva para el negocio con estilo', acc174.ok && !!acc174.token, JSON.stringify(acc174));
   const biz174 = await api('/api/request-business', { token: acc174.token, name: 'Taquería Estilo ' + RUN, type: 'entrega', whatsapp: '9610000174', category: 'Comida', description: 'Tacos', style: 'restaurante' });
-  check('v1.7.4: crear negocio con style=restaurante lo guarda', biz174.ok && biz174.business.style === 'restaurante', JSON.stringify(biz174.business));
+  check('v1.7.5: crear negocio con style=restaurante lo guarda', biz174.ok && biz174.business.style === 'restaurante', JSON.stringify(biz174.business));
   await api('/api/approve-business', { token: ADM.token, business_id: biz174.business.id });
   const biz174Get = await api('/api/business?id=' + biz174.business.id + '&token=' + acc174.token);
-  check('v1.7.4: /api/business devuelve el style', biz174Get.ok && biz174Get.business.style === 'restaurante', JSON.stringify(biz174Get.business && biz174Get.business.style));
+  check('v1.7.5: /api/business devuelve el style', biz174Get.ok && biz174Get.business.style === 'restaurante', JSON.stringify(biz174Get.business && biz174Get.business.style));
   const biz174Upd = await api('/api/update-business', { token: acc174.token, business_id: biz174.business.id, style: 'bazar' });
-  check('v1.7.4: update-business cambia el estilo a bazar', biz174Upd.ok && biz174Upd.business.style === 'bazar', JSON.stringify(biz174Upd.business));
+  check('v1.7.5: update-business cambia el estilo a bazar', biz174Upd.ok && biz174Upd.business.style === 'bazar', JSON.stringify(biz174Upd.business));
   const biz174Bad = await api('/api/update-business', { token: acc174.token, business_id: biz174.business.id, style: 'invento' });
-  check('v1.7.4: estilo inválido no cambia el estilo guardado', biz174Bad.ok && biz174Bad.business.style === 'bazar', JSON.stringify(biz174Bad.business));
-  // (b) Sin estilo, el negocio nace sin style (NULL = diseño genérico actual).
+  check('v1.7.5: estilo inválido no cambia el estilo guardado', biz174Bad.ok && biz174Bad.business.style === 'bazar', JSON.stringify(biz174Bad.business));
+  // (b) Sin estilo, el negocio nace con style 'restaurante' (v1.7.5: el diseño genérico viejo ya no existe).
   const acc174b = await api('/api/register-account', { name: 'Sin Estilo', username: 'sin_' + RUN, phone: '961403' + RUN.slice(0, 4), password: 'secreta123' });
   const biz174b = await api('/api/request-business', { token: acc174b.token, name: 'Pan Sin Estilo ' + RUN, type: 'entrega', whatsapp: '9610000175', category: 'Panadería' });
-  check('v1.7.4: sin style, el negocio nace con style null (diseño genérico)', biz174b.ok && (biz174b.business.style === null || biz174b.business.style === undefined), JSON.stringify(biz174b.business));
+  check('v1.7.5: sin style, el negocio nace con style restaurante (por defecto)', biz174b.ok && biz174b.business.style === 'restaurante', JSON.stringify(biz174b.business));
+  // (b2) El registro guarda el estilo que la dueña eligió: crear con style 'citas' lo guarda y /api/business lo devuelve.
+  // (Cuenta nueva: la versión gratis solo permite un negocio por cuenta.)
+  const acc174c = await api('/api/register-account', { name: 'Citas Estilo', username: 'cit_' + RUN, phone: '961404' + RUN.slice(0, 4), password: 'secreta123' });
+  const biz174c = await api('/api/request-business', { token: acc174c.token, name: 'Barbería Estilo ' + RUN, type: 'citas', whatsapp: '9610000174', category: 'Barbería', style: 'citas' });
+  check('v1.7.5: crear negocio con style=citas lo guarda', biz174c.ok && biz174c.business.style === 'citas', JSON.stringify(biz174c.business));
+  const biz174cGet = await api('/api/business?id=' + biz174c.business.id + '&token=' + acc174c.token);
+  check('v1.7.5: /api/business devuelve style=citas del negocio creado', biz174cGet.ok && biz174cGet.business.style === 'citas', JSON.stringify(biz174cGet.business && biz174cGet.business.style));
   // (c) El selector trae las 4 opciones con sus imágenes HD y las 4 imágenes se sirven.
-  check('v1.7.4: el selector trae las 4 opciones (Restaurante, Bazar y catálogo, Citas y servicios, Uñas y belleza)', ['Restaurante', 'Bazar y catálogo', 'Citas y servicios', 'Uñas y belleza'].every(n => html.includes("name:'" + n + "'")) && ['style-restaurante.webp', 'style-bazar.webp', 'style-citas.webp', 'style-unas.webp'].every(f => html.includes("img:'" + f + "'")), 'BIZ_STYLES? ' + html.includes('const BIZ_STYLES = ['));
+  check('v1.7.5: el selector trae las 4 opciones (Restaurante, Bazar y catálogo, Citas y servicios, Uñas y belleza)', ['Restaurante', 'Bazar y catálogo', 'Citas y servicios', 'Uñas y belleza'].every(n => html.includes("name:'" + n + "'")) && ['style-restaurante.webp', 'style-bazar.webp', 'style-citas.webp', 'style-unas.webp'].every(f => html.includes("img:'" + f + "'")), 'BIZ_STYLES? ' + html.includes('const BIZ_STYLES = ['));
   for (const f of ['style-restaurante.webp', 'style-bazar.webp', 'style-citas.webp', 'style-unas.webp']) {
     const r174 = await fetch(B + '/' + f);
-    check('v1.7.4: la imagen HD del selector se sirve: ' + f, r174.ok && (r174.headers.get('content-type') || '').includes('image'), 'status=' + r174.status);
+    check('v1.7.5: la imagen HD del selector se sirve: ' + f, r174.ok && (r174.headers.get('content-type') || '').includes('image'), 'status=' + r174.status);
   }
   // (d) El registro tiene 5 pasos: el 5º es el estilo (preseleccionado restaurante) y el paso 4 trae "Agregar sección".
-  check('v1.7.4: el registro tiene 5 pasos con el estilo al final (nb-step4, Elige el estilo)', html.includes('id="nb-step4"') && html.includes('Elige el estilo de tu negocio') && html.includes('wizSteps(n, 5)') && html.includes("bizCreateStyle = 'restaurante'"), 'nb-step4? ' + html.includes('id="nb-step4"'));
-  check('v1.7.4: el registro envía el estilo y guarda las secciones en borrador', html.includes('style: bizCreateStyle') && html.includes('nb-sections-box') && html.includes('Agregar sección') && html.includes('Menú del día') && html.includes("'/api/add-product'") && html.includes("'/api/add-service'"), 'submitBusiness con style? ' + html.includes('style: bizCreateStyle'));
+  check('v1.7.5: el registro tiene 5 pasos con el estilo al final (nb-step4, Elige el estilo)', html.includes('id="nb-step4"') && html.includes('Elige el estilo de tu negocio') && html.includes('wizSteps(n, 5)') && html.includes("bizCreateStyle = 'restaurante'"), 'nb-step4? ' + html.includes('id="nb-step4"'));
+  check('v1.7.5: el registro envía el estilo y guarda las secciones en borrador', html.includes('style: bizCreateStyle') && html.includes('nb-sections-box') && html.includes('Agregar sección') && html.includes('Menú del día') && html.includes("'/api/add-product'") && html.includes("'/api/add-service'"), 'submitBusiness con style? ' + html.includes('style: bizCreateStyle'));
   // (e) El engranaje trae "Cambiar estilo del perfil" y la pantalla guarda sin refetch.
-  check('v1.7.4: el engranaje trae Cambiar estilo del perfil y la pantalla guarda con /api/update-business', html.includes('Cambiar estilo del perfil') && html.includes('function renderBizStyleScreen') && html.includes('function bizSaveStyle') && html.includes("bizScreen='style'"), 'gear? ' + html.includes('Cambiar estilo del perfil'));
+  check('v1.7.5: el engranaje trae Cambiar estilo del perfil y la pantalla guarda con /api/update-business', html.includes('Cambiar estilo del perfil') && html.includes('function renderBizStyleScreen') && html.includes('function bizSaveStyle') && html.includes("bizScreen='style'"), 'gear? ' + html.includes('Cambiar estilo del perfil'));
   // (f) Render real en vm de la fila de contacto por estilo (iconos y etiquetas del modelo aprobado).
   const rowSrc174 = html.slice(html.indexOf('// (v1.7.4) Icono de WhatsApp'), html.indexOf('// (v1.6.4) Publicidad propia del negocio'));
   const sbRow174 = { esc: (s) => String(s == null ? '' : s) };
   vm.createContext(sbRow174);
-  vm.runInContext(rowSrc174 + '\nthis.bizStyleContactRowHtml174 = bizStyleContactRowHtml;', sbRow174);
+  vm.runInContext('function bizStyleOf(b){ return (b && b.style) ? b.style : \'restaurante\'; }\n' + rowSrc174 + '\nthis.bizStyleContactRowHtml174 = bizStyleContactRowHtml;', sbRow174);
   const fakeBiz174 = { name: 'Negocio VM 174', whatsapp: '9610000174', colony: 'Centro' };
   const rowRes174 = sbRow174.bizStyleContactRowHtml174({ ...fakeBiz174, style: 'restaurante' }, 'https://wa.me/9610000174', 'https://maps.example/x');
-  check('v1.7.4 (vm): restaurante trae Cómo llegar / Llamar / Reservar / solo icono de WhatsApp (sin texto WhatsApp)', rowRes174.includes('Cómo llegar') && rowRes174.includes('Llamar') && rowRes174.includes('>Reservar</a>') && rowRes174.includes('aria-label="WhatsApp"') && !rowRes174.includes('>WhatsApp</a>'), rowRes174.slice(0, 300));
+  check('v1.7.5 (vm): restaurante trae Cómo llegar / Llamar / Reservar / solo icono de WhatsApp, en píldoras claras con icono arriba (sin verde/naranja relleno)', rowRes174.includes('Cómo llegar') && rowRes174.includes('Llamar') && rowRes174.includes('>Reservar</span>') && rowRes174.includes('aria-label="WhatsApp"') && rowRes174.includes('background:#f3f4f6') && rowRes174.includes('background:#22c55e') && !rowRes174.includes('background:var(--orange)') && !rowRes174.includes('>WhatsApp</a>'), rowRes174.slice(0, 300));
   const rowBaz174 = sbRow174.bizStyleContactRowHtml174({ ...fakeBiz174, style: 'bazar' }, 'https://wa.me/9610000174', 'https://maps.example/x');
-  check('v1.7.4 (vm): bazar trae Mapa / Contactar / Ver Catálogo / solo icono de WhatsApp', rowBaz174.includes('>Mapa</a>') && rowBaz174.includes('>Contactar</a>') && rowBaz174.includes('Ver Catálogo') && rowBaz174.includes('aria-label="WhatsApp"') && !rowBaz174.includes('>WhatsApp</a>'), rowBaz174.slice(0, 300));
+  check('v1.7.5 (vm): bazar trae Mapa / Contactar / Ver Catálogo / solo icono de WhatsApp, en píldoras claras (Contactar y Ver Catálogo ya no van rellenos)', rowBaz174.includes('>Mapa</span>') && rowBaz174.includes('>Contactar</span>') && rowBaz174.includes('Ver Catálogo') && rowBaz174.includes('aria-label="WhatsApp"') && rowBaz174.includes('background:#f3f4f6') && !rowBaz174.includes('background:var(--orange)') && !rowBaz174.includes('background:#25d366') && !rowBaz174.includes('>WhatsApp</a>'), rowBaz174.slice(0, 300));
   const rowCit174 = sbRow174.bizStyleContactRowHtml174({ ...fakeBiz174, style: 'citas' }, 'https://wa.me/9610000174', 'https://maps.example/x');
-  check('v1.7.4 (vm): citas trae Agendar Cita / Ubicación / Llamar / WhatsApp con texto', rowCit174.includes('Agendar Cita') && rowCit174.includes('Ubicación') && rowCit174.includes('Llamar') && rowCit174.includes(' WhatsApp</a>'), rowCit174.slice(0, 300));
+  check('v1.7.5 (vm): citas trae Agendar Cita / Ubicación / Llamar / WhatsApp con texto, en píldoras claras (WhatsApp verde claro)', rowCit174.includes('Agendar Cita') && rowCit174.includes('Ubicación') && rowCit174.includes('Llamar') && rowCit174.includes('<span>WhatsApp</span>') && rowCit174.includes('background:#f3f4f6') && rowCit174.includes('background:#dcfce7'), rowCit174.slice(0, 300));
   const rowUna174 = sbRow174.bizStyleContactRowHtml174({ ...fakeBiz174, style: 'unas' }, 'https://wa.me/9610000174', 'https://maps.example/x');
-  check('v1.7.4 (vm): uñas trae Agendar / Ubicación / Llamar / WhatsApp con texto', rowUna174.includes('>Agendar<') && rowUna174.includes('Ubicación') && rowUna174.includes('Llamar') && (rowUna174.includes(' WhatsApp</a>') || rowUna174.includes('>WhatsApp</a>')), rowUna174.slice(0, 300));
+  check('v1.7.5 (vm): uñas trae Agendar / Ubicación / Llamar / WhatsApp con texto, en píldoras rosas claras', rowUna174.includes('>Agendar</span>') && rowUna174.includes('Ubicación') && rowUna174.includes('Llamar') && rowUna174.includes('<span>WhatsApp</span>') && rowUna174.includes('background:#fce7f3'), rowUna174.slice(0, 300));
   const rowNull174 = sbRow174.bizStyleContactRowHtml174({ ...fakeBiz174, style: null }, 'https://wa.me/9610000174', 'https://maps.example/x');
-  check('v1.7.4 (vm): sin estilo, la fila actual (WhatsApp / Llamar / Cómo llegar) no cambia', rowNull174.includes('>WhatsApp</a>') && rowNull174.includes('>Llamar</a>') && rowNull174.includes('Cómo llegar') && !rowNull174.includes('Reservar'), rowNull174.slice(0, 300));
+  check('v1.7.5 (vm): sin estilo, la fila es la de restaurante (por defecto, ya no hay fila genérica)', rowNull174.includes('Cómo llegar') && rowNull174.includes('Llamar') && rowNull174.includes('>Reservar</span>') && rowNull174.includes('aria-label="WhatsApp"'), rowNull174.slice(0, 300));
   // (g) Render real en vm del cuerpo con estilo: pestañas y contenido de cada modelo.
   const stySrc174 = html.slice(html.indexOf('const BIZ_STYLES = ['), html.indexOf('function bizGroupItems'))
     + '\n' + html.slice(html.indexOf('// (v1.7.4) Cuerpo del perfil con estilo'), html.indexOf('// (v1.6.0) Cabecera del perfil'));
   const sbSty174 = { esc: (s) => String(s == null ? '' : s), fmt$: (n) => '$' + n, bizCart: {}, bizProfileShowAdd: null,
     bizProfileMenuHtml: (b, kind, owner, anchor, title) => 'MENU:' + kind + ':' + (title || ''),
-    bizProfilePhotosHtml: () => 'PHOTOS', bizProfileItemManageHtml: () => '', bizProfileAddFormHtml: () => '' };
+    bizProfilePhotosHtml: () => 'PHOTOS', bizProfileItemManageHtml: () => '', bizProfileAddFormHtml: () => '',
+    bizGroupItems: (items) => { const groups = [], bySec = {}; let plain = null; for (const it of (items || [])) { const sec = (it.section || '').trim(); if (!sec) { if (!plain) { plain = { section: '', items: [] }; } plain.items.push(it); continue; } if (!bySec[sec]) { bySec[sec] = { section: sec, items: [] }; groups.push(bySec[sec]); } bySec[sec].items.push(it); } return plain ? [plain].concat(groups) : groups; } };
   vm.createContext(sbSty174);
   vm.runInContext(stySrc174 + '\nthis.bizStyledProfileHtml174 = bizStyledProfileHtml;', sbSty174);
   const vmBiz174 = (style, type) => ({ style, type, name: 'VM 174', whatsapp: '9610000174', description: 'Desc 174', schedule: 'Lun-Sáb', colony: 'Centro', category: 'Comida', open: 1, followers: 3, likes: 5, products: [{ id: 201, name: 'Taco VM', price: 25, available: 1 }], services: [{ id: 202, name: 'Corte VM', price: 100, duration_minutes: 30, available: 1 }], photos: [{ image: 'FOTO174' }] });
   vm.runInContext('bizProfileTab = null', sbSty174);
   const styRes174 = sbSty174.bizStyledProfileHtml174(vmBiz174('restaurante', 'entrega'), false);
-  check('v1.7.4 (vm): restaurante pinta pestañas Menú/Reseñas/Fotos/Info, menú por apartados y barra Pedir a domicilio', ['Menú', 'Reseñas', 'Fotos', 'Info'].every(t => styRes174.includes('>' + t + '<')) && styRes174.includes('MENU:product:Menú') && styRes174.includes('Pedir a domicilio'), styRes174.slice(0, 400));
+  check('v1.7.5 (vm): restaurante pinta pestañas Menú/Reseñas/Fotos/Info, cuadrícula con Platos Populares y botón Ver Menú y Ordenar', ['Menú', 'Reseñas', 'Fotos', 'Info'].every(t => styRes174.includes('>' + t + '<')) && styRes174.includes('Platos Populares') && styRes174.includes('Taco VM') && styRes174.includes('Ver Menú y Ordenar') && !styRes174.includes('Pedir a domicilio'), styRes174.slice(0, 400));
   vm.runInContext('bizProfileTab = null', sbSty174);
   const styBaz174 = sbSty174.bizStyledProfileHtml174(vmBiz174('bazar', 'catalogo'), false);
-  check('v1.7.4 (vm): bazar pinta pestañas Catálogo/Colecciones/Sobre nosotros/Opiniones y la cuadrícula', ['Catálogo', 'Colecciones', 'Sobre nosotros', 'Opiniones'].every(t => styBaz174.includes('>' + t + '<')) && styBaz174.includes('id="biz-menu"') && styBaz174.includes('Taco VM'), styBaz174.slice(0, 400));
+  check('v1.7.5 (vm): bazar pinta pestañas Catálogo/Colecciones/Sobre nosotros/Opiniones, Novedades de la semana y el botón Explorar Catálogo / Visitar', ['Catálogo', 'Colecciones', 'Sobre nosotros', 'Opiniones'].every(t => styBaz174.includes('>' + t + '<')) && styBaz174.includes('Novedades de la semana') && styBaz174.includes('Ver todo') && styBaz174.includes('Explorar Catálogo / Visitar') && styBaz174.includes('Taco VM'), styBaz174.slice(0, 400));
   vm.runInContext('bizProfileTab = null', sbSty174);
   const styCit174 = sbSty174.bizStyledProfileHtml174(vmBiz174('citas', 'citas'), false);
-  check('v1.7.4 (vm): citas pinta pestañas Servicios/Cortes/Reseñas/Galería y servicios con tarjeta de reseñas', ['Servicios', 'Cortes', 'Reseñas', 'Galería'].every(t => styCit174.includes('>' + t + '<')) && styCit174.includes('MENU:service:Servicios') && styCit174.includes('Calificación y reseñas'), styCit174.slice(0, 400));
+  check('v1.7.5 (vm): citas pinta pestañas Servicios/Cortes/Reseñas/Galería, filas compactas con Reservar y la tarjeta con Reservar Turno', ['Servicios', 'Cortes', 'Reseñas', 'Galería'].every(t => styCit174.includes('>' + t + '<')) && styCit174.includes('Corte VM') && styCit174.includes('>Reservar</button>') && styCit174.includes('Calificación y reseñas') && styCit174.includes('Reservar Turno'), styCit174.slice(0, 400));
   vm.runInContext('bizProfileTab = null', sbSty174);
   const styUna174 = sbSty174.bizStyledProfileHtml174(vmBiz174('unas', 'citas'), false);
-  check('v1.7.4 (vm): uñas pinta pestañas Servicios/Galería/Especialistas/Opiniones, Servicios Populares y Trabajos', ['Servicios', 'Galería', 'Especialistas', 'Opiniones'].every(t => styUna174.includes('>' + t + '<')) && styUna174.includes('MENU:service:Servicios Populares') && styUna174.includes('Nuestros trabajos'), styUna174.slice(0, 400));
+  check('v1.7.5 (vm): uñas pinta pestañas Servicios/Galería/Especialistas/Opiniones, Servicios Populares, Trabajos y Agendar Cita', ['Servicios', 'Galería', 'Especialistas', 'Opiniones'].every(t => styUna174.includes('>' + t + '<')) && styUna174.includes('Corte VM') && styUna174.includes('>Agendar</button>') && styUna174.includes('Nuestros trabajos') && styUna174.includes('Agendar Cita'), styUna174.slice(0, 400));
   vm.runInContext("bizProfileTab = 'especialistas'", sbSty174);
   const styEsp174 = sbSty174.bizStyledProfileHtml174(vmBiz174('unas', 'citas'), false);
-  check('v1.7.4 (vm): la pestaña Especialistas de uñas muestra el trabajo de las especialistas (sin sección de personas)', styEsp174.includes('Conoce el trabajo de nuestras especialistas') && styEsp174.includes('Nuestros trabajos'), styEsp174.slice(0, 400));
-  check('v1.7.4: los perfiles con estilo no traen las secciones quitadas (sin Elige tu barbero, sin ¿Qué encontrarás aquí?, sin Nuestras Especialistas)', !html.includes('Elige tu barbero') && !html.includes('¿Qué encontrarás aquí?') && !html.includes('Nuestras Especialistas'), 'forbidden? ' + html.includes('Elige tu barbero'));
-  check('v1.7.4: con estilo, la línea de dirección no sale en la cabecera (el botón de ubicación queda)', html.includes("if(!b.style) h += (b.colony"), 'colony-guard? ' + html.includes('if(!b.style)'));
+  check('v1.7.5 (vm): la pestaña Especialistas de uñas muestra el trabajo de las especialistas (sin sección de personas)', styEsp174.includes('Conoce el trabajo de nuestras especialistas') && styEsp174.includes('Nuestros trabajos'), styEsp174.slice(0, 400));
+  vm.runInContext('bizProfileTab = null', sbSty174);
+  const styNull174 = sbSty174.bizStyledProfileHtml174(vmBiz174(null, 'entrega'), false);
+  check('v1.7.5 (vm): sin estilo, el perfil se pinta como restaurante (por defecto)', ['Menú', 'Reseñas', 'Fotos', 'Info'].every(t => styNull174.includes('>' + t + '<')) && styNull174.includes('Platos Populares') && styNull174.includes('Ver Menú y Ordenar'), styNull174.slice(0, 400));
+  check('v1.7.5: los perfiles con estilo no traen las secciones quitadas (sin Elige tu barbero, sin ¿Qué encontrarás aquí?, sin Nuestras Especialistas)', !html.includes('Elige tu barbero') && !html.includes('¿Qué encontrarás aquí?') && !html.includes('Nuestras Especialistas'), 'forbidden? ' + html.includes('Elige tu barbero'));
+  check('v1.7.5: la cabecera ya no trae línea de dirección ("Está en:") ni conteos; la dirección completa sigue en la pestaña Info', !hdr165.includes('Está en:') && !hdr165.includes('seguidores<br>') && html.includes("Está en: '+esc(b.colony)"), 'header-sin-dirección? ' + hdr165.includes('Está en:'));
+  check('v1.7.5: la cabecera trae la línea de calificación (5 estrellas doradas + "Nuevo · Sin reseñas", sin número inventado) y la hora de cierre del horario', html.includes('function bizRatingParts') && html.includes('★★★★★') && html.includes('Nuevo · Sin reseñas') && html.includes('function bizCloseTime') && !html.includes('4.9 · ') && !html.includes('4.8 · '), 'rating? ' + html.includes('Nuevo · Sin reseñas'));
+  check('v1.7.5: el logo va a la izquierda junto al nombre en bazar y uñas, y centrado en restaurante y citas', html.includes("if(st === 'bazar' || st === 'unas')") && html.includes('display:flex;align-items:flex-end;margin-top:-52px;position:relative;gap:12px') && html.includes('margin-top:-52px;text-align:center;position:relative'), 'logo? ' + html.includes("st === 'bazar'"));
+  check('v1.7.5: las pestañas van en barra segmentada gris con flex:1 (las 4 caben sin scroll)', html.includes('display:flex;gap:2px;background:#f3f4f6;border-radius:12px;padding:4px;margin-top:14px') && html.includes('flex:1;min-width:0;padding:10px 1px') && !html.includes('overflow-x:auto;background:#f3f4f6'), 'tabs? ' + html.includes('background:#f3f4f6;border-radius:12px'));
   // (h) Lista de Negocios: sin título "Negocios", los 3 botones siguen y van más compactos.
-  check('v1.7.4: la lista de Negocios ya no trae el título <h2>Negocios</h2>', !html.includes('<h2>Negocios</h2>'), 'h2-Negocios? ' + html.includes('<h2>Negocios</h2>'));
-  check('v1.7.4: la lista de Negocios conserva buscador y los 3 botones (Administrar / Ver mi cita / Ver mi pedido)', html.includes('id="biz-options-row"') && html.includes('Ver mi cita') && html.includes('Ver mi pedido') && html.includes("?'Administrar':'Crear'"), 'shortcuts? ' + html.includes('id="biz-options-row"'));
-  check('v1.7.4: los 3 botones de la lista van más compactos (menos padding, icono más chico)', html.includes('padding:7px 4px 6px') && html.includes('.biz-shortcut .ic{font-size:22px'), 'css-compacto? ' + html.includes('padding:7px 4px 6px'));
+  check('v1.7.5: la lista de Negocios ya no trae el título <h2>Negocios</h2>', !html.includes('<h2>Negocios</h2>'), 'h2-Negocios? ' + html.includes('<h2>Negocios</h2>'));
+  check('v1.7.5: la lista de Negocios conserva buscador y los 3 botones (Administrar / Ver mi cita / Ver mi pedido)', html.includes('id="biz-options-row"') && html.includes('Ver mi cita') && html.includes('Ver mi pedido') && html.includes("?'Administrar':'Crear'"), 'shortcuts? ' + html.includes('id="biz-options-row"'));
+  check('v1.7.5: los 3 botones de la lista van más compactos (menos padding, icono más chico)', html.includes('padding:7px 4px 6px') && html.includes('.biz-shortcut .ic{font-size:22px'), 'css-compacto? ' + html.includes('padding:7px 4px 6px'));
 
   console.log('== Listados ==');
   const all = await api('/api/requests');

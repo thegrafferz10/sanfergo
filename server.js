@@ -1045,7 +1045,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, los duplicados siguen y la subida los reemplaza */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.4' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.5' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1779,7 +1779,7 @@ async function api(req, res, pathname) {
     let deliveryFee = Number(body.delivery_fee);
     if (!Number.isFinite(deliveryFee)) deliveryFee = BIZ_DELIVERY_FEE;
     deliveryFee = Math.max(20, Math.round(deliveryFee / 5) * 5); // de $20 en adelante, de cinco en cinco
-    const style = bizStyleOrNull(body.style); // v1.7.4: estilo elegido en el registro (puede ser null)
+    const style = bizStyleOrNull(body.style) || 'restaurante'; // v1.7.5: estilo elegido en el registro; por defecto 'restaurante' (ningún negocio nace con el diseño genérico viejo)
     const r = db.prepare(`INSERT INTO businesses (owner_account_id, name, type, description, whatsapp, photo, logo, status, open, category, colony, schedule, delivery_fee, style)
       VALUES (?,?,?,?,?,?,?, 'pendiente', 1, ?,?,?,?,?)`).run(a.id, name, type, String(body.description || '').trim() || null, whatsapp, body.photo || null, body.logo || null, category, colony, schedule, deliveryFee, style);
     return send(res, 200, { ok: true, pending: true, message: 'Tu solicitud se mandó al administrador. Cuando la active, tu negocio aparecerá en Negocios.', business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(r.lastInsertRowid)) });
