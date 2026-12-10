@@ -812,7 +812,9 @@ function send(res, code, obj) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', ch => { data += ch; if (data.length > 8 * 1024 * 1024) req.destroy(); });
+    // (v1.7.1) Tope 20 MB: un video de inicio de hasta 10 MB viaja como
+    // data URL en base64 (~13.7 MB) más el JSON; antes 8 MB lo tumbaba.
+    req.on('data', ch => { data += ch; if (data.length > 20 * 1024 * 1024) req.destroy(); });
     req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -1040,7 +1042,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, los duplicados siguen y la subida los reemplaza */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.0' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.1' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
