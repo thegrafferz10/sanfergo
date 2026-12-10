@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.7.5'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.7.6'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7463,12 +7463,20 @@ function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail
 // (v1.6.2) "Administrar" va directo al perfil del negocio, sin la pantalla
 // intermedia: con 1 negocio abre su perfil; sin negocio abre el registro;
 // con varios muestra la lista para elegir.
+// (v1.7.6) Con 1 negocio Y posibilidad de crear más (Premium o admin), ir
+// a la lista "Administrar negocio" donde vive "+ Crear otro negocio": con
+// 1 negocio ese botón no tenía camino para llegar. Con 1 negocio gratis se
+// sigue abriendo el perfil directo.
 async function openMyBusiness(){
   if(!myAccount){ toast('Primero inicia sesión.'); openLogin('login'); return; }
   try {
     const j = await api('/api/my-businesses?token=' + encodeURIComponent(store.token));
     const list = j.businesses || [];
-    if(list.length === 1){ openBusiness(list[0].id); return; }
+    if(list.length === 1){
+      const canCreateMore = (myAccount && myAccount.role==='admin') || !!list[0].is_premium;
+      if(canCreateMore){ bizScreen='mine'; renderNegocios(); return; }
+      openBusiness(list[0].id); return;
+    }
     if(!list.length){ bizScreen='create'; renderNegocios(); return; }
     bizScreen='mine'; renderNegocios();
   } catch(e){ toast(e.message); }
