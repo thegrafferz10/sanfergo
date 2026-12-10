@@ -1042,7 +1042,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, los duplicados siguen y la subida los reemplaza */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.1' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.2' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1744,6 +1744,11 @@ async function api(req, res, pathname) {
     // (v1.6.8) Bienvenida al azar: si el negocio tiene vertical Y video,
     // cada vez que se abre el perfil se sortea UNO solo (nunca los dos).
     out.approved_ad_popup = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY RANDOM() LIMIT 1`).get(b.id) || null;
+    // (v1.7.2) Todos los anuncios de popup aprobados (vertical + video):
+    // el cliente sortea uno en CADA apertura del perfil. Antes el
+    // servidor sorteaba uno solo por carga y el caché (v1.7.0) lo
+    // congelaba, así el video nunca salía al entrar y salir del perfil.
+    out.approved_ad_popups = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY id`).all(b.id);
     out.approved_ad_banner = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format='horizontal' ORDER BY id DESC LIMIT 1`).get(b.id) || null;
     // (v1.6.9) Formatos con anuncio activo: la pantalla de subir
     // publicidad avisa debajo de cada tarjeta si ya hay uno en ese
