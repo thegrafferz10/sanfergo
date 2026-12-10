@@ -1021,7 +1021,26 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la publicidad sigue pendiente y el admin la ve */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.6.8' });
+  // v1.6.9 (límite Free: un solo anuncio activo por formato): los
+  // negocios sin Premium que acumularon varios anuncios activos del
+  // mismo formato se quedan solo con el más reciente; los demás se
+  // desactivan y nunca vuelven a salir (la bienvenida al azar ya no
+  // puede sacar un anuncio viejo reemplazado). Premium no se toca.
+  // También idempotente: cuando ya no hay duplicados no hace nada.
+  try {
+    const dupMig = db.prepare(`SELECT business_id, format, MAX(id) AS keepId FROM business_ads WHERE status='aprobado' GROUP BY business_id, format`).all();
+    for (const g of dupMig) {
+      const bb = db.prepare('SELECT * FROM businesses WHERE id=?').get(g.business_id);
+      if (!bb || businessIsPremium(bb)) continue;
+      const olds = db.prepare(`SELECT id, ads_id FROM business_ads WHERE business_id=? AND format=? AND status='aprobado' AND id<>?`).all(g.business_id, g.format, g.keepId);
+      for (const o of olds) {
+        if (o.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(o.ads_id);
+        db.prepare(`UPDATE business_ads SET status='rechazado', ads_id=NULL WHERE id=?`).run(o.id);
+      }
+    }
+  } catch (e) { /* si falla, los duplicados siguen y la subida los reemplaza */ }
+
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.6.9' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1724,6 +1743,10 @@ async function api(req, res, pathname) {
     // cada vez que se abre el perfil se sortea UNO solo (nunca los dos).
     out.approved_ad_popup = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY RANDOM() LIMIT 1`).get(b.id) || null;
     out.approved_ad_banner = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format='horizontal' ORDER BY id DESC LIMIT 1`).get(b.id) || null;
+    // (v1.6.9) Formatos con anuncio activo: la pantalla de subir
+    // publicidad avisa debajo de cada tarjeta si ya hay uno en ese
+    // formato (en Free, subir otro lo reemplaza).
+    out.active_ad_formats = db.prepare(`SELECT DISTINCT format FROM business_ads WHERE business_id=? AND status='aprobado'`).all(b.id).map(r => r.format);
     return send(res, 200, { ok: true, business: out });
   }
   // Crear un negocio = mandar solicitud: al crear se pregunta de qué tipo
@@ -1971,7 +1994,7 @@ async function api(req, res, pathname) {
     db.prepare('DELETE FROM business_photos WHERE id=?').run(ph.id);
     return send(res, 200, { ok: true });
   }
-  // ---- Publicidad del negocio (v1.6.3, formatos v1.6.4, reglas v1.6.8) ----
+  // ---- Publicidad del negocio (v1.6.3, formatos v1.6.4, reglas v1.6.8, límite Free v1.6.9) ----
   // La dueña sube su publicidad desde el engranaje de su perfil: GRATIS
   // para todos los negocios (sin pago y sin Premium). Tres formatos:
   // 'vertical' (imagen 9:16, popup al abrir su perfil), 'horizontal'
@@ -1981,9 +2004,12 @@ async function api(req, res, pathname) {
   // ahorita; si el negocio es Premium ($100 al mes), TODOS sus anuncios
   // salen también en toda la app (carrusel/flotante/inicio, en rotación
   // al azar con los demás Premium) y, si el Premium vence, vuelven a ser
-  // solo de su perfil. ads_id enlaza el anuncio de toda la app que se
-  // creó al subirla o al activar el Premium (un anuncio por negocio y
-  // formato). El admin solo puede quitar una publicidad (rechazarla).
+  // solo de su perfil. (v1.6.9) Límite Free: un solo anuncio activo por
+  // formato — al subir uno nuevo se reemplaza el anterior del mismo
+  // formato (Premium no tiene límite). ads_id enlaza el anuncio de toda
+  // la app que se creó al subirla o al activar el Premium (un anuncio
+  // por negocio y formato). El admin solo puede quitar una publicidad
+  // (rechazarla).
   // Publica la publicidad app-wide de un negocio en la tabla ads (un
   // anuncio por negocio y formato). Solo si el negocio es Premium
   // ahora mismo; si no, no se crea nada (queda pendiente de Premium).
@@ -2038,6 +2064,22 @@ async function api(req, res, pathname) {
       image = String(body.image);
     }
     const text = String(body.text || '').trim().slice(0, 120) || null;
+    // (v1.6.9) Límite Free: un solo anuncio activo por formato. Si el
+    // negocio NO es Premium y ya tiene un anuncio activo de este
+    // formato, el nuevo lo REEMPLAZA: el anterior se desactiva y nunca
+    // vuelve a salir (ni en su perfil ni en la bienvenida al azar).
+    // Premium no tiene límite: el más reciente es el que se ve y el
+    // anterior queda activo (el admin, al quitar el nuevo, vuelve al
+    // anterior, como en v1.6.8).
+    let replaced = 0;
+    if (!businessIsPremium(b)) {
+      const prev = db.prepare(`SELECT id, ads_id FROM business_ads WHERE business_id=? AND format=? AND status='aprobado'`).all(b.id, format);
+      for (const p of prev) {
+        if (p.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(p.ads_id);
+        db.prepare(`UPDATE business_ads SET status='rechazado', ads_id=NULL WHERE id=?`).run(p.id);
+      }
+      replaced = prev.length;
+    }
     const r = db.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status) VALUES (?,?,?,?,?,'propio','aprobado')`).run(b.id, image, video, text, format);
     const ad = db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid);
     // (v1.6.8) Si el negocio ya es Premium, el anuncio sale en toda la
@@ -2046,7 +2088,7 @@ async function api(req, res, pathname) {
       const adsId = publishBizAdAppWide(ad);
       if (adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, ad.id);
     }
-    return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid) });
+    return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid), replaced });
   }
   if (pathname === '/api/admin-business-ads') {
     const a = accountFromToken(q.get('token') || body.token);
