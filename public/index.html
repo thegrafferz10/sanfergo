@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1545,11 +1545,12 @@ function renderEntryAd(ad){
   const biz = ad.business_name || ad.label || '';
   const prem = ad.business_premium ? ' <span class="chip amber">★ Premium · Verificado</span>' : '';
   let media = '';
-  // (v1.7.7) El video ya NO sale en toda la app: el servidor no manda
-  // videos en /api/entry-ad, así que el flotante solo muestra imágenes
-  // (vertical u horizontal) o el texto del negocio.
-  if(ad.image || ad.banner_image){
-    media = '<img src="'+(ad.image || ad.banner_image)+'" alt="Publicidad" onclick="entryAdTap('+ad.id+','+(ad.business_id||'null')+')">';
+  // (v1.8.2) El flotante es SOLO vertical: solo 'image' (la vertical)
+  // se pinta como foto; un anuncio solo-horizontal cae al texto del
+  // negocio (el servidor ya no los manda, pero el cliente tampoco los
+  // puede pintar por accidente). El video ya NO sale en toda la app.
+  if(ad.image){
+    media = '<img src="'+ad.image+'" alt="Publicidad" onclick="entryAdTap('+ad.id+','+(ad.business_id||'null')+')">';
   } else if(ad.business_id){
     media = '<div class="card white" style="margin:0"><b>'+esc(biz)+'</b><p class="muted mt">'+esc(ad.text||ad.title||'')+'</p></div>';
   } else {
@@ -7612,7 +7613,7 @@ async function renderBizMain(){
   // a pintar solo al buscar o cambiar de categoría, sin perder el foco
   // del buscador ni recargar nada. Orden: buscador → atajos → carrusel →
   // ofertas → pestañas → cuadrícula.
-  box.innerHTML = '<div class="biz-search"><input id="biz-search-input" type="search" placeholder="Buscar negocios y productos…" value="'+esc(bizSearch)+'" oninput="bizSearch=this.value;renderBizFeed()"><button type="button" onclick="bizSearch=(document.getElementById(\'biz-search-input\')||{value:bizSearch}).value;renderBizFeed()">Buscar</button></div>'
+  box.innerHTML = '<div class="biz-search"><input id="biz-search-input" type="search" placeholder="Buscar negocios y productos…" value="'+esc(bizSearch)+'" oninput="bizSearch=this.value;renderBizFeed()"><button type="button" onclick="bizDoSearch()">Buscar</button></div>'
     + '<div id="biz-options-row" class="biz-shortcuts">'
     + '<button type="button" class="biz-shortcut" onclick="openMyBusiness()"><span class="ic">🏪</span><span class="lb" style="color:#b45309">'+(mine.length?'Administrar':'Crear')+'</span></button>'
     + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-appts\';renderNegocios()"><span class="ic">📅</span><span class="lb" style="color:#5b21b6">Ver mi cita</span></button>'
@@ -7680,6 +7681,29 @@ function bizOfertasOrder(items, seed){
   const free = (items || []).filter(x=>!(x.biz && x.biz.is_premium)).sort(byHash);
   return prem.concat(free);
 }
+/* (v1.8.2) Rotación de la CUADRÍCULA mezclada: la unidad es el BLOQUE
+   de negocio (su tarjeta + sus productos van juntos, no se mezclan
+   tarjetas sueltas). Misma semilla y mismos disparadores que Ofertas
+   (bizOfertasSeed: fecha de Chiapas + nonce; cambia cada día, al abrir
+   la app y al volver al inicio; estable mientras navega, busca o cambia
+   de categoría) y mismo orden por niveles: bloques Premium abiertos
+   primero (mezclados dentro de su nivel), bloques Free abiertos después
+   (mezclados dentro del suyo); el límite se mueve con la cantidad de
+   Premium, igual que en Ofertas. Los CERRADOS no rotan: se quedan abajo
+   en el orden del servidor, con su chip CERRADO (regla v1.7.8). La
+   búsqueda y el filtro de categoría aplican SOBRE la lista ya rotada
+   (renderBizFeed la recibe ordenada). La fila de Ofertas no cambia:
+   sigue con su propia rotación de items (bizOfertasOrder). */
+function bizGridOrder(list, seed){
+  const s = (seed == null ? bizOfertasSeed() : String(seed));
+  const key = (b)=> (b.id != null ? b.id : (b.name || ''));
+  const byHash = (a, b)=> bizOfertasHash(s + '|' + key(a) + '|grid') - bizOfertasHash(s + '|' + key(b) + '|grid');
+  const open = (list || []).filter(b=>b.open);
+  const closed = (list || []).filter(b=>!b.open);
+  const prem = open.filter(b=>b.is_premium).sort(byHash);
+  const free = open.filter(b=>!b.is_premium).sort(byHash);
+  return prem.concat(free, closed);
+}
 function bizMiniBizCard(b){
   return '<div class="biz-mini" onclick="openBusiness('+b.id+')">'
     + (b.photo?'<img src="'+b.photo+'" alt="">':'<div style="height:110px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:24px">🏪</div>')
@@ -7695,11 +7719,23 @@ function bizMiniItemCard(b, it){
     + (it.image?'<img src="'+it.image+'" alt="">':'<div style="height:110px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:24px">🛍️</div>')
     + '<div class="inf"><div class="nm">'+esc(it.name)+'</div><div class="pr">'+fmt$(it.price)+'</div><div class="sub">'+esc(b.name)+'</div></div></div>';
 }
+/* (v1.8.2) Buscar en Negocios: antes el botón solo repintaba la lista
+   y no se veía nada (los resultados quedaban debajo del carrusel y
+   detrás del teclado abierto, así que parecía que "no busca nada").
+   Ahora Buscar (a) toma el texto, (b) suelta el foco para cerrar el
+   teclado, (c) repinta y (d) baja la pantalla hasta los resultados.
+   El filtrado en vivo por oninput sigue igual. */
+function bizDoSearch(){
+  const inp = document.getElementById('biz-search-input');
+  if(inp){ bizSearch = inp.value; try { inp.blur(); } catch(e){} }
+  renderBizFeed();
+  try { const f = document.getElementById('biz-feed'); if(f && f.scrollIntoView) f.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch(e){}
+}
 function renderBizFeed(){
   const wrap = document.getElementById('biz-feed'); if(!wrap) return;
   const list = bizListCache || [];
   const cats = [...new Set(list.map(b=>b.category).filter(Boolean))];
-  const feed = bizFeedItems(list, bizCatFilter, bizSearch);
+  const feed = bizFeedItems(bizGridOrder(list), bizCatFilter, bizSearch);
   // (v1.7.9) Ofertas del día: SOLO de negocios ABIERTOS (abierto
   // efectivo del servidor). Un negocio cerrado no presta sus productos
   // aquí. La cuadrícula mezclada de abajo NO cambia: el cerrado sigue
@@ -7743,6 +7779,11 @@ function renderBizFeed(){
   } else {
     h += '<p class="muted center mt">'+(list.length ? (String(bizSearch||'').trim() ? 'Nada coincide con tu búsqueda. Prueba con otra palabra.' : 'No hay negocios de esta categoría todavía. Prueba con «Todos».') : 'Todavía no hay negocios aceptados en la app.')+'</p>';
   }
+  // (v1.8.2) Con una búsqueda activa el carrusel se esconde: empujaba
+  // los resultados debajo del pliegue y parecía que Buscar no hacía
+  // nada. Al limpiar la búsqueda vuelve a aparecer.
+  const car = document.getElementById('biz-ads-carousel');
+  if(car) car.style.display = String(bizSearch||'').trim() ? 'none' : '';
   wrap.innerHTML = h;
 }
 /* Carrusel de anuncios en Negocios (v1.4.16): banners horizontales con
