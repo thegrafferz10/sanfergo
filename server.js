@@ -1151,7 +1151,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.1' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.2' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1705,10 +1705,11 @@ async function api(req, res, pathname) {
     const entry = String(q.get('entry') || 'viajes');
     if (!AD_ENTRIES.includes(entry)) return send(res, 400, { ok: false, error: 'Entrada no válida: viajes, negocios o mandados.' });
     const all = db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id ASC').all()
-      // (v1.7.7) El flotante muestra la imagen vertical ('image') o la
-      // horizontal ('banner_image') de un negocio Premium; el video
-      // nunca sale en toda la app (adVisibleAppWide también lo esconde).
-      .filter(a => (a.image || a.banner_image) && adEntries(a).includes(entry) && adVisibleAppWide(a)).map(adWithBusiness);
+      // (v1.8.2) El flotante es SOLO vertical: solo admite anuncios con
+      // 'image' (la vertical). Un anuncio solo-horizontal ('banner_image')
+      // pertenece al carrusel, nunca al flotante; el video nunca sale en
+      // toda la app (adVisibleAppWide también lo esconde).
+      .filter(a => a.image && adEntries(a).includes(entry) && adVisibleAppWide(a)).map(adWithBusiness);
     if (!all.length) return send(res, 200, { ok: true, ad: null });
     // Sorteo AL AZAR entre TODOS los anuncios activos de esta entrada, sin
     // preferencia por historial: con historial la persona también debe ver
