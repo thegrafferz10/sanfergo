@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7479,7 +7479,8 @@ async function adminViewBizCatalog(id){
    publicidad gratis. Topes gratis: 10 productos, 10 servicios,
    30 pedidos/citas al mes. */
 let bizScreen = 'main', bizCurrent = null, bizCreateType = 'entrega', bizCategory = 'Panadería', bizCart = {}, bizPhoto = null, bizLogo = null, bizItemPhoto = null, bizFromAdmin = false, bizStep = 0;
-let bizOrderShow = false, bizBookId = null, bizOrderDone = null;
+let bizOrderShow = false, bizOrderDone = null;
+let bizWiz = null; // (v1.8.3 wizard) asistente de reserva de citas en 4 pasos, o null fuera de él: {step, serviceIds, date, time, name, phone, showMonth, calYear, calMonth, dayAppts, dayCache, busy}
 function bizTypeLabel(t){ return t==='entrega' ? 'Pedir a domicilio' : t==='catalogo' ? 'Catálogo y contacto' : 'Reservar cita'; }
 let bizCatFilter = 'Todas';
 let bizSearch = ''; // texto del buscador de Negocios (filtra negocios y productos, en el cliente, sobre lo ya cargado)
@@ -7510,7 +7511,7 @@ function bizZoneOptions(sel){
 function openNegocios(){ if(!negociosCanEnter()){ toast('Negocios está bloqueado por ahora.'); return; } bizScreen = 'main'; bizCurrent = null; bizFromAdmin = false; go('negocios'); }
 function openMandados(){ if(!mandadosCanEnter()){ toast('Mandados está bloqueado por ahora.'); return; } go('mandados'); } // v1.4.79: espejo de openNegocios (v1.4.64)
 let bizDetailMenu = false; // (v1.4.58) al abrir desde un anuncio, la ficha baja directo al menú (sus productos/servicios)
-function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizBookId = null; bizOrderDone = null; bizProfileTab = null;
+function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizWiz = null; bizOrderDone = null; bizProfileTab = null;
   closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
@@ -8016,28 +8017,12 @@ function paintBizDetail(b){
       box.innerHTML = html;
       return;
     }
-    // citas: si se está reservando, el formulario va primero (igual con
-    // estilo o sin él; antes vivía solo en la rama de citas).
-    if(bizBookId && b.type === 'citas'){
-      const servs = b.services || [];
-      const sv = servs.find(x=>x.id===bizBookId);
-      if(sv){
-        const today = new Date().toISOString().slice(0,10);
-        let opts = '';
-        for(let h=9; h<=19; h++){ for(const m of [0,30]){ const t = String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'); opts += '<option value="'+t+'">'+t+' hrs</option>'; } }
-        html += '<div class="card white"><h3>Reservar: '+esc(sv.name)+'</h3>'
-          + '<p class="muted mt">'+fmt$(sv.price)+' · dura aprox. '+(sv.duration_minutes||60)+' min · pagas en el local</p>'
-          + '<label class="mt">Día de tu cita</label><input type="date" id="ap-date" min="'+today+'">'
-          + '<label class="mt">Hora</label><select id="ap-time">'+opts+'</select>'
-          + '<p class="muted mt">Horario del negocio: '+esc(b.schedule||'pregunta por WhatsApp')+'. Si la hora ya está ocupada, la app te avisa al reservar.</p>'
-          + '<label class="mt">Tu nombre</label><input id="ap-name" placeholder="Ej. María Hernández" value="'+esc(myPassenger?myPassenger.name:'')+'">'
-          + '<label class="mt">Tu WhatsApp</label><input id="ap-phone" placeholder="Ej. 961 000 0000" value="'+esc(myPassenger?myPassenger.phone:'')+'">'
-          + '<button class="btn" onclick="bizBookConfirm('+b.id+','+sv.id+')">Confirmar mi cita</button>'
-          + '<button class="btn ghost" onclick="bizBookId=null;renderBizDetail()">Cancelar</button></div>';
-        box.innerHTML = html;
-        return;
-      }
-      bizBookId = null;
+    // (v1.8.3 wizard) citas: si el asistente está abierto, se pinta
+    // SOLO el asistente (mismo patrón de salida temprana del formulario
+    // viejo): ni pestañas ni menú del perfil debajo.
+    if(bizWiz && b.type === 'citas'){
+      box.innerHTML = bizWizHtml(b);
+      return;
     }
     // (v1.7.5) Todos los perfiles usan un estilo (por defecto
     // 'restaurante', ver bizStyleOf): el diseño genérico viejo ya no
@@ -8084,7 +8069,7 @@ function bizStyledProfileHtml(b, isOwner){
   } else if(view === 'services-trabajos'){
     h += bizStyleServiceRowsHtml(b, st, isOwner, 'Servicios Populares');
     h += bizProfileTrabajosHtml(b, false);
-    h += '<button type="button" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})" style="width:100%;margin-top:14px;background:linear-gradient(90deg,#ec4899,#f472b6);color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Agendar Cita</button>';
+    h += '<button type="button" onclick="'+((b.type==='citas' && !isOwner) ? 'bizWizOpen()' : "var m=document.getElementById('biz-menu');if(m)m.scrollIntoView({behavior:'smooth',block:'start'})")+'" style="width:100%;margin-top:14px;background:linear-gradient(90deg,#ec4899,#f472b6);color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Agendar Cita</button>';
   } else if(view === 'gallery'){
     h += bizProfilePhotosHtml(b, isOwner);
   } else if(view === 'especialistas'){
@@ -8154,9 +8139,9 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
           if(st==='unas' && b.type!=='citas'){
             r += '<a href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, quiero agendar «'+sv.name+'» ('+fmt$(sv.price)+') en '+b.name+'.')+'" style="flex:none;background:#fff;color:#db2777;border:1.5px solid #f9a8d4;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px;text-decoration:none">Agendar</a>';
           } else if(st==='unas'){
-            r += '<button type="button" onclick="bizBookId='+sv.id+';renderBizDetail()" style="flex:none;background:#fff;color:#db2777;border:1.5px solid #f9a8d4;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Agendar</button>';
+            r += '<button type="button" onclick="bizWizOpen('+sv.id+')" style="flex:none;background:#fff;color:#db2777;border:1.5px solid #f9a8d4;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Agendar</button>';
           } else if(b.type==='citas' && sv.available!==0){
-            r += '<button type="button" onclick="bizBookId='+sv.id+';renderBizDetail()" style="flex:none;background:#111827;color:#fff;border:none;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Reservar</button>';
+            r += '<button type="button" onclick="bizWizOpen('+sv.id+')" style="flex:none;background:#111827;color:#fff;border:none;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Reservar</button>';
           }
         }
         r += '</div>';
@@ -8207,7 +8192,7 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
       h += qty ? '<div class="stepper" style="margin:8px 0 0;gap:8px"><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',-1)">−</button><span class="val" style="font-size:20px;min-width:0">'+qty+'</span><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',1)">+</button></div>'
         : '<button class="btn small" style="margin-top:8px" onclick="bizCartSet('+it.id+',1)">Agregar</button>';
     } else if(!isProd && b.type==='citas' && it.available!==0){
-      h += '<button class="btn small" style="margin-top:8px" onclick="bizBookId='+it.id+';renderBizDetail()">Reservar cita</button>';
+      h += '<button class="btn small" style="margin-top:8px" onclick="bizWizOpen('+it.id+')">Reservar cita</button>';
     } else if(b.type==='catalogo'){
       h += '<a class="btn ghost small" style="text-decoration:none;text-align:center;margin-top:8px" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+it.name+'» ('+fmt$(it.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a>';
     }
@@ -8321,7 +8306,7 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl){
   }
   // (v1.7.5) Fila de contacto con el estilo del perfil (ver
   // bizStyleContactRowHtml): píldoras claras con icono arriba.
-  h += bizStyleContactRowHtml(b, waLink, mapsUrl);
+  h += bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner);
   if(isOwner) h += '<p class="center" style="margin-top:4px"><button type="button" class="linklike" onclick="bizProfileOpenContactEditor()">Editar contacto y ubicación</button></p>';
   if(bizProfileEditContact) h += bizContactEditorHtml(b);
   if(isMine && b.status!=='activo'){
@@ -8408,7 +8393,7 @@ function bizIcBag(color){ return '<svg viewBox="0 0 24 24" width="22" height="22
 // Catálogo). WhatsApp: verde relleno solo con icono en restaurante y
 // bazar; verde claro con icono y texto en citas; rosa claro con icono y
 // texto en uñas.
-function bizStyleContactRowHtml(b, waLink, mapsUrl){
+function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner){
   const st = bizStyleOf(b);
   const tel = 'tel:'+esc(b.whatsapp||'');
   const gray = '#f3f4f6', pink = '#fce7f3', icDark = '#374151', icPink = '#db2777';
@@ -8416,6 +8401,9 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl){
   const pillA = (href, icon, label, bg, blank)=> '<a href="'+href+'"'+(blank?' target="_blank" rel="noopener"':'')+' style="'+P(bg||gray)+'">'+icon+'<span>'+label+'</span></a>';
   const pillBtn = (js, icon, label, bg)=> '<button type="button" onclick="'+js+'" style="'+P(bg||gray)+'">'+icon+'<span>'+label+'</span></button>';
   const scrollMenu = "var m=document.getElementById('biz-menu');if(m)m.scrollIntoView({behavior:'smooth',block:'start'})";
+  // (v1.8.3 wizard) Solo clientes y solo negocios de citas abren el
+  // asistente; la dueña sigue bajando al menú/servicios como antes.
+  const wizOrScroll = (b.type==='citas' && !isOwner) ? 'bizWizOpen()' : scrollMenu;
   const waIconOnly = '<a href="'+waLink+'" aria-label="WhatsApp" style="flex:1;display:flex;align-items:center;justify-content:center;background:#22c55e;border:none;border-radius:14px;padding:10px 2px;text-decoration:none">'+bizWaIconSvg('#fff')+'</a>';
   const waReserve = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent('Hola, quiero hacer una reservación en ' + b.name + '.');
   if(st === 'restaurante'){
@@ -8434,14 +8422,14 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl){
   }
   if(st === 'citas'){
     return '<div style="display:flex;gap:8px;margin-top:10px">'
-      + pillBtn(scrollMenu, bizIcCal(icDark), 'Agendar Cita', gray)
+      + pillBtn(wizOrScroll, bizIcCal(icDark), 'Agendar Cita', gray)
       + pillA(mapsUrl, bizIcPin(icDark), 'Ubicación', gray, true)
       + pillA(tel, bizIcPhone(icDark), 'Llamar', gray)
       + '<a href="'+waLink+'" style="'+P('#dcfce7')+'color:#15803d">'+bizWaIconSvg('#15803d')+'<span>WhatsApp</span></a></div>';
   }
   // uñas
   return '<div style="display:flex;gap:8px;margin-top:10px">'
-    + pillBtn(scrollMenu, bizIcCal(icPink), 'Agendar', pink)
+    + pillBtn(wizOrScroll, bizIcCal(icPink), 'Agendar', pink)
     + pillA(mapsUrl, bizIcPin(icPink), 'Ubicación', pink, true)
     + pillA(tel, bizIcPhone(icPink), 'Llamar', pink)
     + '<a href="'+waLink+'" style="'+P(pink)+'">'+bizWaIconSvg('#16a34a')+'<span>WhatsApp</span></a></div>';
@@ -8552,7 +8540,7 @@ function bizProfileServiceCard(b, sv, isOwner){
     + (sv.available===0 ? '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible ahorita</div>' : '')
     + '</div></div>';
   if(!isOwner){
-    if(b.type==='citas' && sv.available!==0) h += '<button class="btn small" style="margin-top:8px" onclick="bizBookId='+sv.id+';renderBizDetail()">Reservar cita</button>';
+    if(b.type==='citas' && sv.available!==0) h += '<button class="btn small" style="margin-top:8px" onclick="bizWizOpen('+sv.id+')">Reservar cita</button>';
     if(b.type==='catalogo') h += '<a class="btn ghost small" style="text-decoration:none;text-align:center;margin-top:8px" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+sv.name+'» ('+fmt$(sv.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a>';
   }
   if(isOwner) h += bizProfileItemManageHtml(b, 'service', sv);
@@ -9211,27 +9199,245 @@ async function bizOrder(bid){
     renderBizDetail(true);
   } catch(e){ toast(e.message); }
 }
-async function bizBook(bid, sid){
-  bizBookId = sid; renderBizDetail();
+// ===== Asistente de reserva de citas en 4 pasos (v1.8.3 wizard) =====
+// Reemplaza el formulario viejo de un solo servicio (fecha + select de
+// 30 min). Mockups aprobados: paso 1 multi-select con foto, paso 2 con
+// chips de día + "Ver mes completo" y calendario, paso 3 datos, paso 4
+// confirmación. El flujo tiene EXACTAMENTE 4 pasos/puntos (un mockup
+// traía 5 por error del generador) y el "Regresar" es texto plano, sin
+// icono fantasma. La duración solo se muestra cuando el servicio la
+// trae (duration_minutes); nunca se inventa ninguna.
+const NB_MONTHS = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const NB_MONTHS_CAP = NB_MONTHS.map(m=>m.charAt(0).toUpperCase()+m.slice(1));
+const BIZ_WIZ_GRAD = 'background:linear-gradient(90deg,#ec4899,#f472b6);color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800;width:100%';
+function bizWizDateStr(y, mo, d){ return y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'); }
+function bizWizTodayStr(){ const n = new Date(); return bizWizDateStr(n.getFullYear(), n.getMonth(), n.getDate()); }
+function bizWizParseDate(s){ const p = String(s||'').split('-'); return { y:+p[0], mo:+p[1]-1, d:+p[2] }; }
+function bizWizMon0(y, mo, d){ return (new Date(y, mo, d).getDay()+6)%7; } // lunes=0
+function bizWizSlotLabel(min){ const h = Math.floor(min/60), mm = min%60, ap = h>=12?'PM':'AM'; let hh = h%12; if(!hh) hh = 12; return hh+':'+String(mm).padStart(2,'0')+' '+ap; }
+function bizWizMinToHHMM(min){ return String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0'); }
+function bizWizTimeMin(t){ const p = String(t||'').split(':'); return (+p[0]||0)*60 + (+p[1]||0); }
+// Abre el asistente en el paso 1. Solo clientes y solo negocios de
+// citas: la dueña nunca llega aquí (sus botones no llaman a esto) y
+// bizWizOpen con otro tipo no hace nada. sid preselecciona un servicio.
+function bizWizOpen(sid){
+  const b = bizDetailBiz; if(!b || b.type!=='citas') return;
+  const n = new Date();
+  bizWiz = { step:1, serviceIds: (sid ? [sid] : []), date:'', time:'', name: (myPassenger?myPassenger.name:''), phone: (myPassenger?myPassenger.phone:''), showMonth:false, calYear:n.getFullYear(), calMonth:n.getMonth(), dayAppts:[], dayCache:{}, busy:false };
+  renderBizDetail();
 }
-async function bizBookConfirm(bid, sid){
-  const date = ($('#ap-date')||{}).value || '', time = ($('#ap-time')||{}).value || '';
-  const name = ($('#ap-name')||{}).value ? $('#ap-name').value.trim() : '';
-  const phone = ($('#ap-phone')||{}).value ? $('#ap-phone').value.trim() : '';
-  if(!date || !time) return toast('Elige el día y la hora de tu cita.');
-  if(!name) return toast('Pon tu nombre.');
-  if(!phone) return toast('Pon tu WhatsApp.');
+function bizWizServices(b){ const ids = bizWiz ? bizWiz.serviceIds : []; return (b.services||[]).filter(s=>ids.indexOf(s.id)>=0); }
+function bizWizTotal(b){ return bizWizServices(b).reduce((t,s)=>t+(+s.price||0), 0); }
+function bizWizTotalDur(b){ return bizWizServices(b).reduce((t,s)=>t+((s.duration_minutes!=null?s.duration_minutes:60)||60), 0); }
+// Nombres de una cita para las listas (multi-servicio cuando el
+// servidor ya trae services; si no, el service_name viejo).
+function bizApptNames(a){ if(a && Array.isArray(a.services) && a.services.length) return a.services.map(s=>s.name).join(' + '); return (a && a.service_name) || ''; }
+function bizApptTotal(a){ if(a && a.total_price!=null) return a.total_price; return (a && a.price!=null) ? a.price : 0; }
+function bizApptDur(a){ if(a && a.total_duration!=null) return a.total_duration; return (a && a.duration_minutes!=null) ? a.duration_minutes : 60; }
+function bizWizToggle(id){
+  if(!bizWiz) return;
+  const i = bizWiz.serviceIds.indexOf(id);
+  if(i>=0) bizWiz.serviceIds.splice(i,1); else bizWiz.serviceIds.push(id);
+  bizWiz.time = ''; // la duración total cambió: la hora elegida ya no vale
+  renderBizDetail();
+}
+function bizWizGo(step){ if(!bizWiz) return; bizWiz.step = step; renderBizDetail(); }
+// Los próximos 6 días ABIERTOS según el horario del negocio (se
+// saltan los días pasados y los cerrados; ej. sin domingos en Lun–Sáb).
+function bizWizNextDays(b){
+  const sched = nbParseSchedule(b.schedule||'');
+  const out = []; const n = new Date();
+  for(let i=0; out.length<6 && i<90; i++){
+    const d = new Date(n.getFullYear(), n.getMonth(), n.getDate()+i);
+    if(sched.days.indexOf((d.getDay()+6)%7)>=0) out.push(bizWizDateStr(d.getFullYear(), d.getMonth(), d.getDate()));
+  }
+  return out;
+}
+function bizWizShortDate(ds){ const p = bizWizParseDate(ds); return NB_DAY_SHORT[bizWizMon0(p.y, p.mo, p.d)]+' '+p.d; }
+function bizWizLongDate(ds){ const p = bizWizParseDate(ds); return NB_DAY_NAMES[bizWizMon0(p.y, p.mo, p.d)]+' '+p.d+' de '+NB_MONTHS[p.mo]; }
+async function bizWizPickDay(ds){
+  if(!bizWiz) return;
+  bizWiz.date = ds; bizWiz.time = ''; bizWiz.dayAppts = [];
+  renderBizDetail();
+  const b = bizDetailBiz; if(!b) return;
+  if(bizWiz.dayCache[ds]){ bizWiz.dayAppts = bizWiz.dayCache[ds]; renderBizDetail(); return; }
   try {
-    const j = await api('/api/create-appointment', { token: store.token, business_id: bid, service_id: sid, date, time, client_name: name, client_phone: phone });
-    bizBookId = null;
-    const svc = j.appointment ? j.appointment.service_name : '';
+    const j = await api('/api/appointment-day?business_id='+b.id+'&date='+ds);
+    const arr = j.appointments||[];
+    bizWiz.dayCache[ds] = arr;
+    if(bizWiz && bizWiz.date===ds){ bizWiz.dayAppts = arr; renderBizDetail(); }
+  } catch(e){ toast(e.message); }
+}
+function bizWizPickTime(hhmm){ if(!bizWiz) return; bizWiz.time = hhmm; renderBizDetail(); }
+function bizWizShowMonth(v){ if(!bizWiz) return; bizWiz.showMonth = v; if(v && bizWiz.date){ const p = bizWizParseDate(bizWiz.date); bizWiz.calYear = p.y; bizWiz.calMonth = p.mo; } renderBizDetail(); }
+function bizWizCalNav(dir){
+  if(!bizWiz) return;
+  const n = new Date(); let y = bizWiz.calYear, mo = bizWiz.calMonth + dir;
+  if(mo<0){ mo = 11; y--; } if(mo>11){ mo = 0; y++; }
+  if(y < n.getFullYear() || (y===n.getFullYear() && mo < n.getMonth())) return; // nunca antes del mes actual
+  bizWiz.calYear = y; bizWiz.calMonth = mo; renderBizDetail();
+}
+function bizWizHead(b, step, title){
+  const dots = [1,2,3,4].map(i=>'<span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:'+(i<=step?'#ec4899':'#fff')+';border:2px solid '+(i<=step?'#ec4899':'#d1d5db')+';margin-left:6px"></span>').join('');
+  return backPill('Volver', "bizWiz=null;renderBizDetail()")
+    + '<h2 style="text-align:center;margin-top:10px">Agendar cita</h2><p class="muted center" style="margin-top:2px">'+esc(b.name)+'</p>'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:16px"><b style="font-size:15px">Paso '+step+' de 4 · '+title+'</b><span style="white-space:nowrap">'+dots+'</span></div>';
+}
+function bizWizSummaryChip(b){
+  const svcs = bizWizServices(b);
+  const label = svcs.length===1 ? svcs[0].name : svcs.length+' servicios';
+  let t = esc(label)+' · '+fmt$(bizWizTotal(b));
+  if(bizWiz.date) t += ' · '+esc(bizWizShortDate(bizWiz.date));
+  if(bizWiz.time) t += ' · '+esc(bizWizSlotLabel(bizWizTimeMin(bizWiz.time)));
+  return '<div style="text-align:center;margin-top:12px"><span style="display:inline-block;background:#fce7f3;color:#be185d;border-radius:999px;padding:8px 14px;font-weight:700;font-size:14px">'+t+'</span></div>';
+}
+function bizWizStep1Html(b){
+  const servs = (b.services||[]).filter(s=>s.available!==0);
+  const n = bizWiz.serviceIds.length, total = bizWizTotal(b);
+  let h = bizWizHead(b, 1, 'Elige tus servicios')
+    + '<p class="muted" style="margin-top:6px">Puedes elegir más de uno</p>';
+  if(!servs.length){
+    h += '<p class="muted center mt">Este negocio aún no tiene servicios disponibles para reservar.</p>';
+  } else {
+    h += servs.map(sv=>{
+      const sel = bizWiz.serviceIds.indexOf(sv.id)>=0;
+      return '<div onclick="bizWizToggle('+sv.id+')" style="position:relative;margin-top:12px;border:3px solid '+(sel?'#ec4899':'#e5e7eb')+';border-radius:16px;overflow:hidden;background:#fff;cursor:pointer">'
+        + (sv.image?'<img src="'+sv.image+'" style="width:100%;height:180px;object-fit:cover;display:block">':'<div style="width:100%;height:120px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:13px">Sin foto</div>')
+        + (sel ? '<span style="position:absolute;top:10px;right:10px;width:36px;height:36px;border-radius:50%;background:linear-gradient(90deg,#ec4899,#f472b6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800">✓</span>' : '')
+        + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:12px 14px"><b style="font-size:17px">'+esc(sv.name)+'</b><b style="color:#ec4899;font-size:17px;white-space:nowrap">'+fmt$(sv.price)+'</b></div>'
+        + (sv.duration_minutes ? '<div style="padding:0 14px 12px"><span style="display:inline-block;background:#fce7f3;color:#be185d;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700">'+sv.duration_minutes+' min</span></div>' : '')
+        + '</div>';
+    }).join('');
+  }
+  h += '<p class="center muted" style="margin-top:16px">'+n+' servicio'+(n===1?'':'s')+' seleccionado'+(n===1?'':'s')+' · Total '+fmt$(total)+'</p>'
+    + '<button type="button" style="'+BIZ_WIZ_GRAD+(n?'':' ;opacity:.45')+'" '+(n?'':'disabled')+' onclick="bizWizGo(2)">Continuar</button>';
+  return h;
+}
+function bizWizMonthHtml(b){
+  const w = bizWiz, sched = nbParseSchedule(b.schedule||'');
+  const y = w.calYear, mo = w.calMonth;
+  const n = new Date(); const curY = n.getFullYear(), curM = n.getMonth();
+  const isCur = y===curY && mo===curM;
+  const first = new Date(y, mo, 1); const offset = first.getDay(); // D=0, semana empieza en domingo
+  const daysIn = new Date(y, mo+1, 0).getDate();
+  const todayStr = bizWizTodayStr();
+  let cells = '';
+  for(let i=0;i<offset;i++) cells += '<span></span>';
+  for(let d=1; d<=daysIn; d++){
+    const ds = bizWizDateStr(y, mo, d);
+    const past = ds < todayStr;
+    const closed = sched.days.indexOf(bizWizMon0(y, mo, d))<0;
+    const dis = past || closed;
+    const sel = w.date===ds;
+    cells += '<button type="button" '+(dis?'disabled':'onclick="bizWizPickDay(\''+ds+'\')"')+' style="width:40px;height:40px;border-radius:50%;border:none;font-size:16px;font-weight:'+(sel?'800':'400')+';background:'+(sel?'#ec4899':'transparent')+';color:'+(sel?'#fff':(dis?'#d1d5db':'#111827'))+';cursor:'+(dis?'default':'pointer')+'">'+d+'</button>';
+  }
+  return '<div class="card white" style="margin-top:12px;padding:14px">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between"><button type="button" '+(isCur?'disabled':'onclick="bizWizCalNav(-1)"')+' style="width:40px;height:40px;border-radius:12px;border:none;background:'+(isCur?'#f3f4f6':'#fce7f3')+';color:'+(isCur?'#d1d5db':'#db2777')+';font-size:20px">‹</button>'
+    + '<b style="font-size:18px">'+NB_MONTHS_CAP[mo]+' '+y+'</b>'
+    + '<button type="button" onclick="bizWizCalNav(1)" style="width:40px;height:40px;border-radius:12px;border:none;background:#fce7f3;color:#db2777;font-size:20px">›</button></div>'
+    + '<div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;margin-top:12px;color:#9ca3af;font-weight:700;font-size:14px"><span>D</span><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span></div>'
+    + '<div style="display:grid;grid-template-columns:repeat(7,1fr);justify-items:center;gap:4px;margin-top:6px">'+cells+'</div></div>'
+    + '<p class="center" style="margin-top:10px"><button type="button" class="linklike" style="color:#db2777;text-decoration:underline" onclick="bizWizShowMonth(false)">Ver menos</button></p>';
+}
+function bizWizSlotsHtml(b){
+  const w = bizWiz;
+  if(!w.date) return '<p class="muted mt">Elige un día para ver las horas disponibles.</p>';
+  const totalDur = bizWizTotalDur(b);
+  const sched = nbParseSchedule(b.schedule||'');
+  const now = new Date(); const nowMin = now.getHours()*60 + now.getMinutes();
+  const isToday = w.date===bizWizTodayStr();
+  let h = '<h3 style="margin-top:18px">Selecciona la hora</h3>';
+  if(sched.openMin + totalDur > sched.closeMin){
+    return h + '<p class="muted mt">Con la duración total ('+totalDur+' min) no cabe ninguna cita en el horario de este negocio ('+esc(b.schedule||'')+'). Quita un servicio para reservar.</p>';
+  }
+  h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">';
+  for(let t=sched.openMin; t+totalDur<=sched.closeMin; t+=60){
+    const occ = (w.dayAppts||[]).some(ap=>{ const s = bizWizTimeMin(ap.time), e = s + ((ap.duration_minutes!=null?ap.duration_minutes:60)||60); return t<e && s<t+totalDur; });
+    const past = isToday && t < nowMin;
+    const dis = occ || past;
+    const sel = w.time===bizWizMinToHHMM(t);
+    h += '<button type="button" '+(dis?'disabled':'onclick="bizWizPickTime(\''+bizWizMinToHHMM(t)+'\')"')+' style="border:1.5px solid '+(sel?'#ec4899':'#d1d5db')+';border-radius:14px;padding:12px 4px;background:'+(sel?'linear-gradient(90deg,#ec4899,#f472b6)':(dis?'#d1d5db':'#fff'))+';color:'+(sel?'#fff':(dis?'#6b7280':'#111827'))+';font-size:16px;font-weight:700;cursor:'+(dis?'default':'pointer')+'">'+bizWizSlotLabel(t)+(occ?'<span style="display:block;font-size:11px;font-weight:600">Ocupada</span>':'')+'</button>';
+  }
+  return h + '</div>';
+}
+function bizWizStep2Html(b){
+  const days = bizWizNextDays(b);
+  let h = bizWizHead(b, 2, 'Elige día y hora') + bizWizSummaryChip(b)
+    + '<h3 style="margin-top:18px">Selecciona el día</h3>'
+    + '<div style="display:flex;gap:8px;margin-top:10px;overflow-x:auto">'
+    + days.map(ds=>{ const p = bizWizParseDate(ds); const sel = bizWiz.date===ds;
+      return '<button type="button" onclick="bizWizPickDay(\''+ds+'\')" style="flex:1;min-width:52px;border:1.5px solid '+(sel?'#ec4899':'#d1d5db')+';border-radius:16px;padding:12px 2px;background:'+(sel?'linear-gradient(90deg,#ec4899,#f472b6)':'#fff')+';color:'+(sel?'#fff':'#111827')+';font-size:15px;font-weight:700">'+NB_DAY_SHORT[bizWizMon0(p.y,p.mo,p.d)]+'<span style="display:block;font-size:16px">'+p.d+'</span></button>'; }).join('')
+    + '</div>';
+  if(bizWiz.showMonth){
+    h += bizWizMonthHtml(b);
+  } else {
+    h += '<button type="button" onclick="bizWizShowMonth(true)" style="width:100%;margin-top:12px;background:#fff;color:#db2777;border:1.5px solid #f9a8d4;border-radius:14px;padding:12px;font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px">'+bizIcCal('#db2777')+'<span>Ver mes completo</span></button>';
+  }
+  h += bizWizSlotsHtml(b);
+  const ok = bizWiz.date && bizWiz.time;
+  h += '<div style="display:flex;gap:10px;margin-top:18px"><button type="button" class="btn ghost" style="flex:1" onclick="bizWizGo(1)">Regresar</button>'
+    + '<button type="button" style="flex:1;'+BIZ_WIZ_GRAD+(ok?'':' ;opacity:.45')+'" '+(ok?'':'disabled')+' onclick="bizWizGo(3)">Continuar</button></div>';
+  return h;
+}
+function bizWizStep3Html(b){
+  return bizWizHead(b, 3, 'Tus datos') + bizWizSummaryChip(b)
+    + '<label class="mt" style="margin-top:18px">Tu nombre</label><input id="biz-wiz-name" placeholder="Ej. María López" value="'+esc(bizWiz.name||'')+'" oninput="bizWiz.name=this.value">'
+    + '<label class="mt">Tu WhatsApp</label><input id="biz-wiz-phone" placeholder="961 000 0000" inputmode="tel" value="'+esc(bizWiz.phone||'')+'" oninput="bizWiz.phone=this.value">'
+    + '<p class="muted mt">ⓘ Te avisaremos en la app cuando el negocio confirme tu cita.</p>'
+    + '<div style="display:flex;gap:10px;margin-top:18px"><button type="button" class="btn ghost" style="flex:1" onclick="bizWizGo(2)">Regresar</button>'
+    + '<button type="button" style="flex:1;'+BIZ_WIZ_GRAD+'" onclick="bizWizNext3()">Continuar</button></div>';
+}
+function bizWizNext3(){
+  if(!bizWiz) return;
+  bizWiz.name = ((($('#biz-wiz-name')||{}).value)||'').trim();
+  bizWiz.phone = ((($('#biz-wiz-phone')||{}).value)||'').trim();
+  if(!bizWiz.name) return toast('Pon tu nombre.');
+  if(!bizWiz.phone) return toast('Pon tu WhatsApp.');
+  bizWizGo(4);
+}
+function bizWizStep4Html(b){
+  const svcs = bizWizServices(b);
+  const rows = svcs.map(sv=>'<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #f3f4f6"><span style="color:#6b7280">Servicio</span><b style="text-align:right">'+esc(sv.name)+' · '+fmt$(sv.price)+'</b></div>').join('')
+    + '<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #f3f4f6"><span style="color:#6b7280">Total</span><b>'+fmt$(bizWizTotal(b))+'</b></div>';
+  return bizWizHead(b, 4, 'Confirma tu cita')
+    + '<div class="card white" style="margin-top:14px">'
+    + rows
+    + '<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #f3f4f6"><span style="color:#6b7280">Día</span><b style="text-align:right">'+esc(bizWizLongDate(bizWiz.date))+'</b></div>'
+    + '<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #f3f4f6"><span style="color:#6b7280">Hora</span><b>'+esc(bizWizSlotLabel(bizWizTimeMin(bizWiz.time)))+'</b></div>'
+    + '<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #f3f4f6"><span style="color:#6b7280">Nombre</span><b style="text-align:right">'+esc(bizWiz.name)+'</b></div>'
+    + '<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0"><span style="color:#6b7280">WhatsApp</span><b>'+esc(bizWiz.phone)+'</b></div>'
+    + '</div>'
+    + '<p class="muted center" style="margin-top:12px">ⓘ El pago es directo en el local.</p>'
+    + '<button type="button" style="'+BIZ_WIZ_GRAD+(bizWiz.busy?' ;opacity:.45':'')+'" '+(bizWiz.busy?'disabled':'')+' onclick="bizWizConfirm('+b.id+')">Confirmar cita</button>'
+    + '<p class="center" style="margin-top:12px"><button type="button" class="linklike" style="text-decoration:underline" onclick="bizWizGo(3)">Regresar</button></p>';
+}
+function bizWizHtml(b){
+  if(!bizWiz) return '';
+  if(bizWiz.step===2) return bizWizStep2Html(b);
+  if(bizWiz.step===3) return bizWizStep3Html(b);
+  if(bizWiz.step===4) return bizWizStep4Html(b);
+  return bizWizStep1Html(b);
+}
+async function bizWizConfirm(bid){
+  if(!bizWiz || bizWiz.busy) return;
+  const w = bizWiz;
+  if(!w.serviceIds.length || !w.date || !w.time) return toast('Falta elegir servicios, día y hora.');
+  if(!w.name || !w.phone) return toast('Pon tu nombre y tu WhatsApp.');
+  w.busy = true; renderBizDetail();
+  try {
+    const j = await api('/api/create-appointment', { token: store.token, business_id: bid, service_ids: w.serviceIds, date: w.date, time: w.time, client_name: w.name, client_phone: w.phone });
+    const ap = j.appointment || {};
+    const names = (ap.services && ap.services.length) ? ap.services.map(s=>s.name).join(' + ') : bizWizServices(bizDetailBiz).map(s=>s.name).join(' + ');
+    const total = (ap.total_price!=null) ? ap.total_price : bizWizTotal(bizDetailBiz);
+    const dateTxt = bizWizLongDate(w.date), timeTxt = bizWizSlotLabel(bizWizTimeMin(w.time));
+    bizWiz = null;
     const page = $('#negocios-page');
     page.innerHTML = backPill('Volver a los servicios', "bizScreen='detail';renderNegocios()")
       + '<h2>¡Cita reservada!</h2>'
-      + '<p class="mt">Tu cita para «'+esc(svc)+'» el '+esc(date)+' a las '+esc(time)+' hrs quedó registrada y está pendiente de confirmación del negocio. El pago es directo en el local.</p>'
+      + '<p class="mt">Tu cita para «'+esc(names)+'» el '+esc(dateTxt)+' a las '+esc(timeTxt)+' quedó registrada y está pendiente de confirmación del negocio. Total '+fmt$(total)+'. El pago es directo en el local.</p>'
       + '<button class="btn" onclick="bizScreen=\'my-appts\';renderNegocios()">Ver mi cita</button>'
       + '<button class="btn ghost" onclick="bizScreen=\'detail\';renderNegocios()">Volver a los servicios</button>';
-  } catch(e){ toast(e.message); }
+  } catch(e){ w.busy = false; toast(e.message); renderBizDetail(); }
 }
 // (v1.6.0) Horario con días y horas: los selectores producen el mismo
 // texto de horario que la app ya mostraba ("Lunes a sábado, 9 AM a 7 PM").
@@ -9679,7 +9885,8 @@ async function renderBizManage(){
       try {
         const ap = await api('/api/business-appointments?business_id='+id+'&token='+encodeURIComponent(store.token));
         const list = ap.appointments||[];
-        tab.innerHTML = '<h3 class="mt2">Citas / agenda ('+list.length+')</h3>' + (list.length ? list.map(a2=>'<div class="card white"><b>'+esc(a2.service_name||'')+' · '+esc(a2.date)+' '+esc(a2.time)+'</b><div class="muted">'+esc(a2.client_name||'')+' · '+esc(a2.client_phone||'')+' · '+esc(a2.status)+'</div>'
+        tab.innerHTML = '<h3 class="mt2">Citas / agenda ('+list.length+')</h3>' + (list.length ? list.map(a2=>'<div class="card white"><b>'+esc(bizApptNames(a2))+' · '+esc(a2.date)+' '+esc(a2.time)+'</b><div class="muted">'+esc(a2.client_name||'')+' · '+esc(a2.client_phone||'')+' · '+esc(a2.status)+' · '+fmt$(bizApptTotal(a2))+' · '+bizApptDur(a2)+' min</div>'
+          + ((a2.status==='reservada') ? '<div class="btnrow"><button class="btn small" style="background:#25d366;color:#fff" onclick="bizConfirmAppt('+a2.id+',\'confirmar\')">Confirmar cita</button><button class="btn ghost small" onclick="bizConfirmAppt('+a2.id+',\'rechazar\')">Rechazar</button></div>' : '')
           + ((a2.status==='reservada'||a2.status==='confirmada') ? '<button class="btn ghost small" onclick="bizCancelApptOwner('+a2.id+')">Cancelar cita</button>' : '')+'</div>').join('') : '<p class="muted center mt">Sin citas todavía.</p>');
       } catch(e){ tab.innerHTML = '<p class="muted">No se pudieron cargar las citas.</p>'; }
       return;
@@ -9819,6 +10026,16 @@ async function bizCancelApptOwner(id){
   try { await api('/api/cancel-appointment', { token: store.token, appointment_id: id }); renderBizManage(); }
   catch(e){ toast(e.message); }
 }
+// (v1.8.3) Confirmar o rechazar una cita reservada desde la agenda:
+// la cita pasa a 'confirmada' o 'cancelada' y el cliente recibe el
+// aviso por push. La agenda se repinta con el estado nuevo.
+async function bizConfirmAppt(id, action){
+  try {
+    await api('/api/confirm-appointment', { token: store.token, appointment_id: id, action });
+    toast(action==='confirmar' ? 'Cita confirmada. Se avisó al cliente.' : 'Cita rechazada. Se avisó al cliente.');
+    renderBizManage();
+  } catch(e){ toast(e.message); }
+}
 async function bizSetOrder(oid, status){
   try { await api('/api/set-order-status', { token: store.token, order_id: oid, status }); renderBizManage(); }
   catch(e){ toast(e.message); }
@@ -9916,7 +10133,7 @@ async function renderBizMyAppointments(){
       list = j.appointments || [];
     }
     box.innerHTML = list.length ? list.map(a=>'<div class="card white"><b>'+esc(a.business_name||'')+'</b> <span class="chip '+(a.status==='cancelada'?'red':'')+'">'+bizApptStatusPill(a)+'</span>'
-      + '<div class="muted mt">'+esc(a.service_name||'')+' · '+fmt$(a.price||0)+' · '+(a.duration_minutes||60)+' min</div>'
+      + '<div class="muted mt">'+esc(bizApptNames(a))+' · '+fmt$(bizApptTotal(a))+' · '+bizApptDur(a)+' min</div>'
       + '<div class="muted">'+esc(a.date)+' · '+esc(a.time)+' hrs</div>'
       + ((a.status==='reservada'||a.status==='confirmada') ? '<div id="biz-appt-cancel-'+a.id+'"><button class="btn ghost small" onclick="bizCancelApptAsk('+a.id+')">Cancelar esta cita</button></div>' : '') + '</div>').join('')
       : '<p class="muted center mt">No tienes citas reservadas con este número. Cuando reserves una cita en un negocio de uñas, pestañas o peluquería, aparecerá aquí con su estado.</p>';
