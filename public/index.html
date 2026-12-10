@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.7.9'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1300,7 +1300,7 @@ function go(view){
   window.scrollTo(0,0);
   // Al salir del panel se detiene el sondeo de solicitudes del admin.
   if(view!=='admin' && typeof adminPoll !== 'undefined' && adminPoll){ clearInterval(adminPoll); adminPoll = null; }
-  if(view==='home') renderHome();
+  if(view==='home'){ bizOfertasNonce++; /* (v1.8.0) al volver al inicio rota la fila de Ofertas del día (se ve la próxima vez que se abra Negocios) */ renderHome(); }
   if(view==='viajes'){ renderViajes(); showEntryAd('viajes'); }
   if(view==='mandados'){ renderMandados(); showEntryAd('mandados'); }
   if(view==='negocios'){ renderNegocios(); /* (v1.6.4) En Administrar y en el perfil NO sale el flotante de entrada: en Administrar no hay anuncios, y en el perfil sale el popup propio del negocio (sin dos popups a la vez). (v1.6.7) Tampoco sale en la pantalla propia de subir anuncios. */ if(bizScreen!=='manage' && bizScreen!=='detail' && bizScreen!=='ad') showEntryAd('negocios'); }
@@ -7587,6 +7587,39 @@ function bizFeedItems(list, cat, q){
   }
   return out;
 }
+/* (v1.8.0) Rotación de Ofertas del día. La fila es HORIZONTAL
+   (biz-ofertas-row, tarjetas de 128px con scroll): "primera fila" =
+   los primeros lugares de la fila y "la cuarta" = el 4º lugar. El
+   orden cambia (a) cada día, (b) cada vez que se abre la app y (c) al
+   volver al inicio. Premium va primero (mezclado dentro de su nivel)
+   y los normales desde el 4º lugar en adelante (mezclados dentro del
+   suyo); así todos van rotando y nadie queda fijo abajo de su nivel.
+   Solo negocios ABIERTOS (Regla 1 v1.7.9: la lista ya llega filtrada).
+   La cuadrícula mezclada de abajo NO se toca: sigue el orden estable
+   del servidor (abierto, Premium). El orden es determinista por
+   semilla (hash de la clave de cada producto): misma semilla = mismo
+   orden; semilla distinta = otro orden. La semilla es fecha de Chiapas
+   + contador: el contador sube en cada apertura de la app (guardado
+   en localStorage) y al volver al inicio (en memoria). */
+function bizOfertasHash(s){
+  let h = 0x811c9dc5;
+  for(let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h;
+}
+function bizOfertasDateChiapas(){
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+  catch(e){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+}
+let bizOfertasNonce = 0; // (v1.8.0) sube al abrir la app y al volver al inicio
+function bizOfertasSeed(){ return bizOfertasDateChiapas() + ':' + bizOfertasNonce; }
+function bizOfertasOrder(items, seed){
+  const s = (seed == null ? bizOfertasSeed() : String(seed));
+  const key = (x)=> (x.biz && x.biz.id != null ? x.biz.id : (x.biz && x.biz.name || '')) + ':' + (x.it && x.it.id != null ? x.it.id : (x.it && x.it.name || ''));
+  const byHash = (a, b)=> bizOfertasHash(s + '|' + key(a) + '|ofertas') - bizOfertasHash(s + '|' + key(b) + '|ofertas');
+  const prem = (items || []).filter(x=>x.biz && x.biz.is_premium).sort(byHash);
+  const free = (items || []).filter(x=>!(x.biz && x.biz.is_premium)).sort(byHash);
+  return prem.concat(free);
+}
 function bizMiniBizCard(b){
   return '<div class="biz-mini" onclick="openBusiness('+b.id+')">'
     + (b.photo?'<img src="'+b.photo+'" alt="">':'<div style="height:110px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:24px">🏪</div>')
@@ -7612,7 +7645,11 @@ function renderBizFeed(){
   // aquí. La cuadrícula mezclada de abajo NO cambia: el cerrado sigue
   // ahí con su chip CERRADO y sus productos, ordenado hasta abajo.
   const allItems = feed.filter(x=>x.kind==='item');
-  const items = allItems.filter(x=>x.biz.open);
+  // (v1.8.0) La fila de Ofertas rota: Premium primero y normales
+  // desde el 4º lugar, mezclados dentro de cada nivel según la semilla
+  // (día + aperturas + vueltas al inicio). Es una COPIA ordenada: el
+  // feed canónico de la cuadrícula de abajo no se toca.
+  const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));
   let h = '';
   // (v1.7.9) Lista vieja por fallo de carga: avisar arriba, con
   // Reintentar, en vez de dejar que parezca que está al día. (El typeof
@@ -9943,6 +9980,9 @@ document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && myDri
 
 /* ===== Inicio ===== */
 (async function init(){
+  // (v1.8.0) Rotación de Ofertas: cada apertura de la app sube el
+  // contador guardado, así la semilla cambia aunque sea el mismo día.
+  try { bizOfertasNonce = (parseInt(localStorage.getItem('sfg_ofertas_nonce') || '0', 10) || 0) + 1; localStorage.setItem('sfg_ofertas_nonce', String(bizOfertasNonce)); } catch(e){ bizOfertasNonce = Date.now() % 100000; }
   // v1.4.67: el enlace de recomendación (/?ref=<usuario>) deja el código
   // listo para el registro, aunque la persona entre directo a crear cuenta.
   try { refCodeFromUrl = (new URLSearchParams(location.search).get('ref') || '').trim().toLowerCase(); } catch(e){}
