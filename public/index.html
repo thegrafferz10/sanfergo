@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -795,7 +795,11 @@ async function api(path, body){
     opt.signal = ctrl.signal;
     const r = await fetch(API + path, opt);
     const j = await r.json().catch(()=>({ok:false,error:'Respuesta no válida'}));
-    if(!j.ok){ const e = new Error(j.error || 'Algo salió mal. Inténtalo de nuevo.'); e.data = j; throw e; }
+    // (v1.8.1) El error lleva el código HTTP: loadMe() debe distinguir
+    // un 401 (token inválido, la sesión sí se cierra) de un 502/503 o
+    // un fallo de red (la sesión NO se toca). Antes no había status y
+    // cualquier fallo borraba el token del teléfono.
+    if(!j.ok){ const e = new Error(j.error || 'Algo salió mal. Inténtalo de nuevo.'); e.data = j; e.status = r.status; throw e; }
     return j;
   } catch(e){
     if(e && e.name==='AbortError') throw new Error('La conexión tardó demasiado. Revisa tu señal e inténtalo de nuevo.');
@@ -930,10 +934,18 @@ async function loadMe(){
         if (myPassenger) store.pid = myPassenger.id; else store.pid = null;
         if (myDriver) store.did = myDriver.id; else store.did = null;
       } catch(e){
-        // v1.4.30: si la cuenta está suspendida o bloqueada, /api/me
-        // devuelve 403 y se le avisa al entrar (la sesión se cierra).
-        if(/suspendida|bloqueada/.test(e.message||'')) toast(e.message);
-        store.token = null; myAccount = null;
+        // (v1.8.1) La sesión SOLO se cierra cuando el servidor lo dice
+        // de forma positiva: 401 (el token ya no vale) o 403 por cuenta
+        // suspendida/bloqueada. Un fallo de red, un timeout o un 502/503
+        // (como el del redeploy del 2026-12-10, que borró el token del
+        // teléfono y sacó al usuario) NO borran el token: la sesión
+        // sigue viva en el servidor y se revalida en la próxima carga.
+        const st = e && e.status;
+        const blocked = st === 403 && /suspendida|bloqueada/.test(e.message||'');
+        if(st === 401 || blocked){
+          if(blocked) toast(e.message);
+          store.token = null; myAccount = null;
+        }
       }
     }
     // Sin sesión (modo sin cuenta, heredado): el teléfono recuerda sus
@@ -1314,6 +1326,11 @@ function go(view){
   if(view==='chofer') driverTab('inicio');
   if(view==='live') setTimeout(()=>{ if(liveMap) liveMap.resize(); }, 60);
   if(view==='picker') setTimeout(()=>{ if(pickMap) pickMap.resize(); }, 60);
+  // (v1.8.1) Al navegar a una pantalla donde el flotante no vive, se
+  // cierra si quedó abierto (H1 de la auditoría: antes sobrevivía
+  // encima de inicio, cuenta, panel, Administrar y el perfil al salir
+  // de la lista, porque go() nunca lo cerraba).
+  if(!bizEntryAdAllowed()) closeEntryAd();
 }
 function backPill(label, fn){ return '<button class="backpill" onclick="'+fn+'">‹ '+esc(label)+'</button>'; }
 /* Pantallas de pasos cortos sin scroll: solo se aplica donde el contenido
@@ -1468,18 +1485,30 @@ async function preloadEntryAds(){
     } catch(err){}
   }
 }
-// (v1.7.9) ¿El usuario SIGUE en la pantalla de entrada que pidió el
-// flotante? La llamada a /api/entry-ad es asíncrona: sin este chequeo
-// tras el await, el anuncio llegaba DESPUÉS de que el usuario abriera
-// un negocio y se pintaba ENCIMA del perfil, como si fuera el popup de
-// bienvenida del negocio (el usuario vio ahí el anuncio general
-// horizontal, con solo "PUBLICIDAD" abajo). En Negocios el flotante
-// solo vive en la lista (nunca en el perfil, Administrar ni la pantalla
-// de publicidad).
+// (v1.8.1) Una sola regla para el flotante de entrada: solo vive en
+// las pantallas de ENTRADA — Viajes, Mandados y la LISTA de Negocios
+// (bizScreen 'main'). Auditoría v1.8.1 (el usuario lo vio a las 12:53
+// del 2026-12-10 con la 1.8.0, o sea con el guard de v1.7.9 ya puesto):
+// el guard de v1.7.9 solo evitaba PINTARLO nuevo sobre el perfil, pero
+// (H1) nada cerraba el flotante YA MOSTRADO al ir a Administrar, Crear
+// otro negocio, Ver mi cita/pedido o al inicio/cuenta/panel —
+// openMyBusiness, openBusinessManage, los atajos y go() cambiaban de
+// pantalla sin closeEntryAd(); (H2) el propio guard permitía pintarlo
+// en 'mine', 'create', 'cover', 'style', 'my-orders' y 'my-appts'
+// (solo excluía detail/manage/ad), así que un fetch en vuelo lo
+// pintaba ahí después de navegar. La captura de las 12:53 llevaba la
+// píldora "‹ Regresar al inicio", que es la de la LISTA (el perfil dice
+// "‹ Regresar"): ese caso era el flotante sobre la lista, donde vive
+// por diseño; los agujeros H1/H2 son los que se cierran aquí. Desde
+// ahora: todo cambio de pantalla que no sea de entrada lo cierra
+// (go() y renderNegocios()), y ningún fetch en vuelo lo puede pintar
+// fuera de una pantalla de entrada.
+function bizEntryAdAllowed(){
+  if(currentView === 'viajes' || currentView === 'mandados') return true;
+  return currentView === 'negocios' && bizScreen === 'main';
+}
 function entryAdStillHere(entry){
-  if(entry === 'viajes') return currentView === 'viajes';
-  if(entry === 'mandados') return currentView === 'mandados';
-  return currentView === 'negocios' && bizScreen !== 'detail' && bizScreen !== 'manage' && bizScreen !== 'ad';
+  return entry === currentView && bizEntryAdAllowed();
 }
 async function showEntryAd(entry){
   if(suppressEntryAdOnce){ suppressEntryAdOnce = false; return; }
@@ -1497,12 +1526,9 @@ async function showEntryAd(entry){
   } catch(err){}
 }
 function renderEntryAd(ad){
-  // (v1.7.9) El flotante solo se pinta en una pantalla de entrada: si el
-  // usuario ya se movió (por ejemplo, abrió un negocio), no se pinta
-  // nada — antes se pintaba encima del perfil y parecía el popup de
-  // bienvenida del negocio (anuncio horizontal general con solo
-  // "PUBLICIDAD" abajo). showEntryAd también lo revisa tras el fetch.
-  if(currentView !== 'viajes' && currentView !== 'mandados' && !(currentView === 'negocios' && bizScreen !== 'detail' && bizScreen !== 'manage' && bizScreen !== 'ad')) return;
+  // (v1.8.1) El flotante solo se pinta en una pantalla de entrada
+  // (bizEntryAdAllowed): si el usuario ya se movió, no se pinta nada.
+  if(!bizEntryAdAllowed()) return;
   // Flotante de entrada (app real; geometría exacta de la app desde
   // v1.4.13): overlay oscuro 60%, tarjeta pegada arriba (pt 7dvh), ancho
   // mín. 92vw y máx. 340 px, radio 24 px, SIN borde — la imagen va a todo
@@ -7457,6 +7483,7 @@ function bizTypeLabel(t){ return t==='entrega' ? 'Pedir a domicilio' : t==='cata
 let bizCatFilter = 'Todas';
 let bizSearch = ''; // texto del buscador de Negocios (filtra negocios y productos, en el cliente, sobre lo ya cargado)
 let bizListCache = []; // negocios activos con sus productos/servicios, ya cargados por renderBizMain
+let bizMineList = null; // (v1.8.1) negocios propios de Administrar (lista ligera; las fotos se parchean con bizLoadPhotos)
 let bizListStale = false; // (v1.7.9) true cuando la última carga de /api/businesses falló y se muestra la lista vieja
 function bizTypeAction(t){ return t==='entrega' ? 'Ver productos y pedir' : t==='catalogo' ? 'Ver su catálogo' : 'Ver servicios y reservar cita'; }
 const BIZ_CATEGORIES = ['Panadería','Comida','Tienda / Abarrotes','Uñas','Pestañas','Peluquería / Barbería','Farmacia','Otro'];
@@ -7511,6 +7538,12 @@ async function openMyBusiness(){
 function scrollBizMenu(){ if(!bizDetailMenu) return; bizDetailMenu = false; const el = document.getElementById('biz-menu'); if(el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function renderNegocios(){
   const page = $('#negocios-page'); if(!page) return;
+  // (v1.8.1) El flotante solo vive en la lista ('main'): cualquier otra
+  // pantalla de Negocios lo cierra al pintarse. Esto cubre los caminos
+  // que NO pasan por go() — openMyBusiness (Administrar/Crear), los
+  // atajos Ver mi cita/pedido y los regresos directos al perfil — donde
+  // el flotante quedaba pintado encima (H1 de la auditoría).
+  if(bizScreen !== 'main') closeEntryAd();
   if(bizScreen==='detail') return renderBizDetail();
   if(bizScreen==='cover') return renderBizCoverGuide();
   if(bizScreen==='ad') return renderBizAd();
@@ -7521,6 +7554,32 @@ function renderNegocios(){
   if(bizScreen==='my-orders') return renderBizMyOrders();
   if(bizScreen==='my-appts') return renderBizMyAppointments();
   return renderBizMain();
+}
+// (v1.8.1) Fotos perezosas de la lista. La lista llega LIGERA (sin
+// fotos base64: /api/businesses pesaba ~6.9 MB para 5 negocios y en LTE
+// tardaba minutos). Las fotos se bajan DESPUÉS, en segundo plano, con
+// /api/business-photos, y se parchean en los cachés; luego se repinta
+// la pantalla que se esté viendo. La lista (nombres, precios,
+// ABIERTO/CERRADO) sale al instante; las fotos llegan solas después.
+function bizApplyPhotos(list, pb){
+  const b = (list||[]).find(x=>x.id===pb.id); if(!b) return;
+  if(pb.photo) b.photo = pb.photo;
+  if(pb.logo) b.logo = pb.logo;
+  for(const pi of (pb.products||[])){ const it = (b.products||[]).find(p=>p.id===pi.id); if(it && pi.image) it.image = pi.image; }
+  for(const si of (pb.services||[])){ const it = (b.services||[]).find(s=>s.id===si.id); if(it && si.image) it.image = si.image; }
+}
+let bizPhotosLoading = false;
+async function bizLoadPhotos(){
+  if(bizPhotosLoading) return; bizPhotosLoading = true;
+  try {
+    const ids = [...new Set([...(bizListCache||[]).map(b=>b.id), ...(bizMineList||[]).map(b=>b.id)])];
+    if(!ids.length) return;
+    const j = await api('/api/business-photos?ids=' + ids.join(',') + '&token=' + encodeURIComponent(store.token || ''));
+    for(const pb of (j.businesses||[])){ bizApplyPhotos(bizListCache, pb); bizApplyPhotos(bizMineList, pb); }
+    if(currentView==='negocios' && bizScreen==='main' && document.getElementById('biz-feed')) renderBizFeed();
+    else if(currentView==='negocios' && bizScreen==='mine') bizPaintMine();
+  } catch(e){ /* sin fotos la lista ya se ve; se reintentan al volver a entrar */ }
+  finally { bizPhotosLoading = false; }
 }
 async function renderBizMain(){
   const page = $('#negocios-page');
@@ -7562,6 +7621,7 @@ async function renderBizMain(){
     + '<div id="biz-feed"></div>';
   renderBizAdsCarousel();
   renderBizFeed();
+  bizLoadPhotos(); // (v1.8.1) las fotos llegan después, sin bloquear la lista
 }
 /* (v1.4.57) La cuadrícula mezclada de Negocios: UNA sola lista en la
    que cada negocio chico va seguido de inmediato por las tarjetas
@@ -9431,25 +9491,33 @@ async function submitBusiness(){
       + (id ? '<button class="btn" onclick="openBusiness('+id+')">Terminar de configurar tu negocio</button>' : '<button class="btn" onclick="bizScreen=\'main\';renderNegocios()">Volver a Negocios</button>');
   } catch(e){ toast(e.message); }
 }
+// (v1.8.1) Pinta Administrar desde bizMineList (la lista ligera; la
+// foto del avatar llega perezosa con bizLoadPhotos y repinta aquí).
+function bizPaintMine(){
+  const box = $('#biz-mine'); if(!box || !bizMineList) return;
+  const list = bizMineList;
+  const isAdmin = myAccount && myAccount.role==='admin';
+  const hasPremium = list.some(b=>b.is_premium);
+  const canCreateMore = isAdmin || hasPremium || list.length < 1;
+  box.innerHTML = bizPremiumCard(list[0]||null)
+    + (list.length ? list.map(b=>'<div class="card white"><div class="flex">'
+      + (b.photo?'<img class="avatar" src="'+b.photo+'">':'<div class="avatar">S/F</div>')
+      + '<div class="flex1"><b>'+esc(b.name)+'</b>'
+      + (b.is_premium ? ' <span class="chip amber">★ PREMIUM · VERIFICADO</span>' : '')
+      + '<div class="muted">'+bizTypeLabel(b.type)+' · '+(b.status==='activo'?'Activo en la app':b.status==='suspendido'?'Suspendido por el administrador':'Pendiente de aprobación')+'</div></div></div>'
+      + '<button class="btn small" onclick="openBusinessManage('+b.id+', false)">Administrar</button></div>').join('') : '<p class="muted center mt">Todavía no has creado ningún negocio.</p>')
+    + (list.length>=1 && !hasPremium && !isAdmin ? '<div class="card warn"><b>Versión gratis: solo puedes crear un negocio en SanFerGo, y ya tienes el tuyo. Aquí lo administras: sus productos o servicios, sus pedidos y sus citas. Para crear más negocios, activa el Paquete Premium de la tarjeta de arriba.</b></div>' : '')
+    + (canCreateMore ? '<button class="btn" style="border:2px dashed #f59e0b;color:#b45309;background:#fff" onclick="bizScreen=\'create\';renderNegocios()">+ Crear otro negocio</button>' : '');
+}
 async function renderBizMine(){
   const page = $('#negocios-page');
   page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()") + '<h2>Administrar negocio</h2><div id="biz-mine"><p class="muted mt">Cargando…</p></div>';
   const box = $('#biz-mine'); if(!box) return;
   try {
     const j = await api('/api/my-businesses?token=' + encodeURIComponent(store.token));
-    const list = j.businesses || [];
-    const isAdmin = myAccount && myAccount.role==='admin';
-    const hasPremium = list.some(b=>b.is_premium);
-    const canCreateMore = isAdmin || hasPremium || list.length < 1;
-    box.innerHTML = bizPremiumCard(list[0]||null)
-      + (list.length ? list.map(b=>'<div class="card white"><div class="flex">'
-        + (b.photo?'<img class="avatar" src="'+b.photo+'">':'<div class="avatar">S/F</div>')
-        + '<div class="flex1"><b>'+esc(b.name)+'</b>'
-        + (b.is_premium ? ' <span class="chip amber">★ PREMIUM · VERIFICADO</span>' : '')
-        + '<div class="muted">'+bizTypeLabel(b.type)+' · '+(b.status==='activo'?'Activo en la app':b.status==='suspendido'?'Suspendido por el administrador':'Pendiente de aprobación')+'</div></div></div>'
-        + '<button class="btn small" onclick="openBusinessManage('+b.id+', false)">Administrar</button></div>').join('') : '<p class="muted center mt">Todavía no has creado ningún negocio.</p>')
-      + (list.length>=1 && !hasPremium && !isAdmin ? '<div class="card warn"><b>Versión gratis: solo puedes crear un negocio en SanFerGo, y ya tienes el tuyo. Aquí lo administras: sus productos o servicios, sus pedidos y sus citas. Para crear más negocios, activa el Paquete Premium de la tarjeta de arriba.</b></div>' : '')
-      + (canCreateMore ? '<button class="btn" style="border:2px dashed #f59e0b;color:#b45309;background:#fff" onclick="bizScreen=\'create\';renderNegocios()">+ Crear otro negocio</button>' : '');
+    bizMineList = j.businesses || [];
+    bizPaintMine();
+    bizLoadPhotos(); // (v1.8.1) la foto del negocio llega después
   } catch(e){ box.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
 async function openBusinessManage(id, fromAdmin){
@@ -9461,8 +9529,23 @@ async function fetchBizForManage(id){
     const j = await api('/api/admin-businesses?token=' + encodeURIComponent(store.token));
     return (j.businesses||[]).find(b=>b.id==id) || null;
   }
-  const j = await api('/api/my-businesses?token=' + encodeURIComponent(store.token));
-  return (j.businesses||[]).find(b=>b.id==id) || null;
+  // (v1.8.1) La ficha de Administrar necesita el negocio COMPLETO (la
+  // foto se muestra y se guarda al editar): /api/my-businesses ya es
+  // ligera (sin fotos), así que se trae la ficha con /api/business.
+  // Antes, con la lista ligera, bizPhoto quedaba en null y guardar la
+  // ficha habría borrado la foto del negocio. Si /api/business no lo
+  // trae (suspendido: lo esconde hasta para la dueña), se trae la fila
+  // ligera y se le parchean las fotos (el endpoint trae las del negocio
+  // propio aunque no esté activo).
+  try {
+    const j = await api('/api/business?id=' + id + '&token=' + encodeURIComponent(store.token));
+    return j.business || null;
+  } catch(e){
+    const m = await api('/api/my-businesses?token=' + encodeURIComponent(store.token));
+    const b = (m.businesses||[]).find(x=>x.id==id) || null;
+    if(b){ try { const ph = await api('/api/business-photos?ids=' + id + '&token=' + encodeURIComponent(store.token)); bizApplyPhotos([b], (ph.businesses||[])[0] || {}); } catch(_){} }
+    return b;
+  }
 }
 async function renderBizManage(){
   const page = $('#negocios-page');
