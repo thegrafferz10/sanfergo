@@ -394,7 +394,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.7.6', JSON.stringify(h));
+  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.7.7', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -495,7 +495,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.7.4', h134.ok && h134.version === '1.7.6', JSON.stringify(h134));
+  check('versión 1.7.4', h134.ok && h134.version === '1.7.7', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -657,7 +657,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.7.6';") && h.version === '1.7.6', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.7.7';") && h.version === '1.7.7', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -1049,7 +1049,7 @@ async function api(path, body) {
   // que saltan al banner, auto-avance cada 5 s que se pausa al tocar, tap
   // (sin arrastre) abre el negocio vinculado y el libre no hace nada.
   // Sin anuncios activos no se muestra nada (sin caja vacía).
-  check('carrusel Negocios: se alimenta de /api/ads filtrando por banner_image, auto-avance 5 s, tap abre el menú del negocio vinculado (v1.4.58) y el libre no hace nada, sin anuncios no muestra nada (v1.4.16, v1.4.30: el banner es la imagen horizontal)', html.includes("async function renderBizAdsCarousel(wrapId){") && html.includes("api('/api/ads')") && html.includes("filter(a=>a.banner_image || a.video)") && html.includes("if(!ads.length){ wrap.innerHTML = ''; return; }") && html.includes('}, 5000);') && html.includes("if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);") && html.includes("bizCarouselStop()") && html.includes('class="biz-carousel-dots"') && html.includes('data-biz="')); 
+  check('carrusel Negocios: se alimenta de /api/ads filtrando por banner_image o image (v1.7.7: horizontal y vertical, sin video), auto-avance 5 s, tap abre el menú del negocio vinculado (v1.4.58) y el libre no hace nada, sin anuncios no muestra nada (v1.4.16, v1.4.30: el banner es la imagen horizontal)', html.includes("async function renderBizAdsCarousel(wrapId){") && html.includes("api('/api/ads')") && html.includes("filter(a=>a.banner_image || a.image)") && html.includes("if(!ads.length){ wrap.innerHTML = ''; return; }") && html.includes('}, 5000);') && html.includes("if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);") && html.includes("bizCarouselStop()") && html.includes('class="biz-carousel-dots"') && html.includes('data-biz="')); 
   // El pie del anuncio se resuelve en el mismo payload (v1.4.12): el
   // servidor trae business_id/business_name ya resueltos en /api/entry-ad
   // (adWithBusiness), así que no hay carrera entre cargar anuncios y
@@ -1417,14 +1417,16 @@ async function api(path, body) {
   const ad3 = await api('/api/upload-business-ad', { token: accBea.token, business_id: biz2.business.id, image: ADIMG, text: 'Tercera ' + RUN });
   const pubAds3a = await api('/api/ads');
   check('v1.6.3: la tercera publicidad (la más reciente) es la que se ve en el carrusel', (pubAds3a.ads || []).some(a => a.business_id === biz2.business.id && a.banner_image === ADIMG), JSON.stringify(pubAds3a.ads));
-  // Quitar la publicidad nueva hace que vuelva la anterior aprobada.
+  // (v1.7.7) El reemplazo al subir ya desactivó las anteriores: al
+  // quitar la nueva no hay anterior aprobada a la que volver — el
+  // banner se apaga (igual que en Free, v1.6.9).
   const rej3 = await api('/api/set-business-ad-status', { token: ADM.token, ad_id: ad3.ad.id, status: 'rechazado' });
   const pubAds3 = await api('/api/ads');
-  check('v1.6.3: quitar la publicidad nueva hace que vuelva la anterior aprobada (no apaga el banner)', rej3.ok && rej3.ad.status === 'rechazado' && (pubAds3.ads || []).some(a => a.business_id === biz2.business.id && a.banner_image === ADIMG163), JSON.stringify(pubAds3.ads));
-  // Quitar la segunda hace que vuelva la primera.
+  check('v1.6.3: quitar la publicidad nueva apaga el banner (v1.7.7: las anteriores ya se reemplazaron al subir, no hay a qué volver)', rej3.ok && rej3.ad.status === 'rechazado' && !(pubAds3.ads || []).some(a => a.business_id === biz2.business.id), JSON.stringify(pubAds3.ads));
+  // Quitar la segunda (ya reemplazada) no cambia nada: sigue apagado.
   const rejAppr163 = await api('/api/set-business-ad-status', { token: ADM.token, ad_id: ad2.ad.id, status: 'rechazado' });
   const pubAds4a = await api('/api/ads');
-  check('v1.6.3: quitar la segunda hace que vuelva la primera', rejAppr163.ok && (pubAds4a.ads || []).some(a => a.business_id === biz2.business.id && a.banner_image === ADIMG), JSON.stringify(pubAds4a.ads));
+  check('v1.6.3: quitar la segunda (ya reemplazada al subir) deja el banner apagado', rejAppr163.ok && !(pubAds4a.ads || []).some(a => a.business_id === biz2.business.id), JSON.stringify(pubAds4a.ads));
   // Quitar la última que queda sí apaga el banner del carrusel.
   const rej1 = await api('/api/set-business-ad-status', { token: ADM.token, ad_id: ad1.ad.id, status: 'rechazado' });
   const pubAds4 = await api('/api/ads');
@@ -1453,8 +1455,8 @@ async function api(path, body) {
   // la app; no hay selector de alcance ni candado Premium.
   const dlg164 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.4: el diálogo dice "Sube tu publicidad gratis" y ofrece los 3 formatos, sin selector de alcance', dlg164.includes('Sube tu publicidad gratis') && dlg164.includes('Publicidad en vertical') && dlg164.includes('Publicidad en horizontal') && dlg164.includes('Video de inicio') && !dlg164.includes('Solo en mi negocio (gratis)') && !dlg164.includes('En toda la aplicación (Premium)') && !dlg164.includes('¿Dónde se ve tu anuncio?'));
-  check('v1.6.4: el diálogo explica las reglas nuevas (sale en su negocio desde ahorita, sin revisión; Premium la pone en toda la app)', dlg164.includes('Tu anuncio sale en tu negocio desde ahorita, sin revisión.') && dlg164.includes('Si tu negocio es Premium ($100 al mes), tu anuncio también aparece en toda la aplicación.'));
-  check('v1.6.4: subir publicidad no tiene candado Premium (ni el diálogo ni el envío lo piden) y no manda alcance (v1.6.9: is_premium solo se usa para el aviso de reemplazo en Free)', (dlg164.match(/is_premium/g) || []).length === 1 && dlg164.includes('se reemplaza el anterior') && html.includes("await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt,") && !html.includes("format: fmt, scope,"));
+  check('v1.6.4: el diálogo explica las reglas nuevas (sale en su negocio desde ahorita, sin revisión; Premium hasta 3, video solo en su negocio; Free solo horizontal y vertical)', dlg164.includes('Tu anuncio sale en tu negocio desde ahorita, sin revisión.') && dlg164.includes('Con Premium ($100 al mes) puedes tener hasta 3 anuncios') && dlg164.includes('el video solo sale en tu negocio') && dlg164.includes('Con la versión gratis, solo horizontal y vertical.'));
+  check('v1.6.4: subir publicidad no tiene candado Premium (ni el diálogo ni el envío lo piden) y no manda alcance (v1.7.7: is_premium solo bloquea la tarjeta de video en Free)', (dlg164.match(/is_premium/g) || []).length === 1 && dlg164.includes('se reemplaza el anterior') && html.includes("await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt,") && !html.includes("format: fmt, scope,"));
   check('v1.6.4: el botón dice "Publicar anuncio" (ya no "Enviar a revisión") y el aviso es "ya está activa en tu negocio"', dlg164.includes('Publicar anuncio') && !dlg164.includes('Enviar a revisión') && html.includes("toast('Tu publicidad ya está activa en tu negocio.')") && !html.includes('se mandó a revisión'));
   // (d) Negocio nuevo SIN Premium para las pruebas de alcance.
   const acc164 = await api('/api/register-account', { name: 'Ceci 164', username: 'ceci_' + RUN, phone: '961600' + RUN.slice(0, 4), password: 'secreta123' });
@@ -1470,22 +1472,22 @@ async function api(path, body) {
   check('v1.6.4: subir publicidad con formato no válido se rechaza', !adBadFmt.ok, JSON.stringify(adBadFmt));
   const adNoVid = await api('/api/upload-business-ad', { token: acc164.token, business_id: biz164.business.id, format: 'video', image: ADH164, text: 'Sin video' });
   check('v1.6.4: video de inicio sin video se rechaza', !adNoVid.ok, JSON.stringify(adNoVid));
-  // (e) Propio + gratis: vertical, horizontal y video se suben y quedan
-  // activos en su perfil desde ahorita, sin revisión.
+  // (e) Propio + gratis: vertical y horizontal se suben y quedan activos
+  // en su perfil desde ahorita, sin revisión (v1.7.7: el video es solo
+  // con Premium, se rechaza en Free).
   const adV164 = await api('/api/upload-business-ad', { token: acc164.token, business_id: biz164.business.id, format: 'vertical', image: ADV164, text: 'Vertical 164 ' + RUN });
   const adH164 = await api('/api/upload-business-ad', { token: acc164.token, business_id: biz164.business.id, format: 'horizontal', image: ADH164, text: 'Horizontal 164 ' + RUN });
   const adVid164 = await api('/api/upload-business-ad', { token: acc164.token, business_id: biz164.business.id, format: 'video', video: VID164, text: 'Video 164 ' + RUN });
-  check('v1.6.4: el negocio SIN Premium sube publicidad vertical, horizontal y video (gratis) y quedan activas desde ahorita', adV164.ok && adV164.ad.format === 'vertical' && adV164.ad.status === 'aprobado' && adH164.ok && adH164.ad.format === 'horizontal' && adH164.ad.status === 'aprobado' && adVid164.ok && adVid164.ad.format === 'video' && adVid164.ad.video === VID164 && adVid164.ad.status === 'aprobado', JSON.stringify([adV164, adH164, adVid164]));
+  check('v1.6.4: el negocio SIN Premium sube publicidad vertical y horizontal (gratis) y quedan activas desde ahorita; el video se rechaza (v1.7.7)', adV164.ok && adV164.ad.format === 'vertical' && adV164.ad.status === 'aprobado' && adH164.ok && adH164.ad.format === 'horizontal' && adH164.ad.status === 'aprobado' && !adVid164.ok && String(adVid164.error || '').includes('Premium'), JSON.stringify([adV164, adH164, adVid164]));
   const apprV164 = await api('/api/set-business-ad-status', { token: ADM.token, ad_id: adV164.ad.id, status: 'aprobado' });
   const apprH164 = await api('/api/set-business-ad-status', { token: ADM.token, ad_id: adH164.ad.id, status: 'aprobado' });
-  const apprVid164 = await api('/api/set-business-ad-status', { token: ADM.token, ad_id: adVid164.ad.id, status: 'aprobado' });
-  check('v1.6.4: el admin puede volver a aprobar las 3 publicidades (ya estaban activas)', apprV164.ok && apprH164.ok && apprVid164.ok, JSON.stringify([apprV164, apprH164, apprVid164]));
+  check('v1.6.4: el admin puede volver a aprobar las 2 publicidades (ya estaban activas)', apprV164.ok && apprH164.ok, JSON.stringify([apprV164, apprH164]));
   const biz164Pub = await api('/api/business?id=' + biz164.business.id + '&token=' + li1.token);
-  check('v1.6.4: la ficha trae la publicidad propia: popup (vertical o video, al azar) y banner (horizontal)', biz164Pub.ok && biz164Pub.business.approved_ad_popup && ['vertical', 'video'].includes(biz164Pub.business.approved_ad_popup.format) && ((biz164Pub.business.approved_ad_popup.format === 'video' && biz164Pub.business.approved_ad_popup.video === VID164) || (biz164Pub.business.approved_ad_popup.format === 'vertical' && biz164Pub.business.approved_ad_popup.image === ADV164)) && biz164Pub.business.approved_ad_banner && biz164Pub.business.approved_ad_banner.format === 'horizontal' && biz164Pub.business.approved_ad_banner.image === ADH164, JSON.stringify(biz164Pub.business));
-  // El sorteo es al azar: en varias aperturas salen los dos formatos.
+  check('v1.6.4: la ficha trae la publicidad propia: popup (v1.7.7: Free sin video, solo el vertical) y banner (horizontal)', biz164Pub.ok && biz164Pub.business.approved_ad_popup && biz164Pub.business.approved_ad_popup.format === 'vertical' && biz164Pub.business.approved_ad_popup.image === ADV164 && biz164Pub.business.approved_ad_banner && biz164Pub.business.approved_ad_banner.format === 'horizontal' && biz164Pub.business.approved_ad_banner.image === ADH164, JSON.stringify(biz164Pub.business));
+  // El sorteo es al azar: en varias aperturas sale siempre el vertical.
   const popFormats164 = new Set();
   for (let i = 0; i < 12; i++) { const r164 = await api('/api/business?id=' + biz164.business.id + '&token=' + li1.token); if (r164.ok && r164.business.approved_ad_popup) popFormats164.add(r164.business.approved_ad_popup.format); }
-  check('v1.6.4: el popup de bienvenida es al azar (en 12 aperturas salen la vertical y el video)', popFormats164.has('vertical') && popFormats164.has('video'), JSON.stringify([...popFormats164]));
+  check('v1.6.4: el popup de bienvenida Free es siempre el vertical (v1.7.7: sin video)', popFormats164.size === 1 && popFormats164.has('vertical'), JSON.stringify([...popFormats164]));
   check('v1.6.4: el sorteo del popup es en el servidor (ORDER BY RANDOM)', srv.includes("format IN ('vertical','video') ORDER BY RANDOM() LIMIT 1"));
   const pubAds164 = await api('/api/ads');
   check('v1.6.4: la publicidad propia (gratis) NUNCA sale en el carrusel de toda la app', pubAds164.ok && !(pubAds164.ads || []).some(a => a.business_id === biz164.business.id), JSON.stringify(pubAds164.ads));
@@ -1507,7 +1509,7 @@ async function api(path, body) {
   const pubAds164c = await api('/api/ads');
   const carApp164 = (pubAds164c.ads || []).find(a => a.business_id === biz164.business.id && a.format === 'horizontal');
   check('v1.6.4: al activar el Premium, la publicidad aprobada aparece en el carrusel sin publicar nada más', sub164.ok && !!carApp164 && carApp164.banner_image === ADH164 && carApp164.active === 1, JSON.stringify(carApp164));
-  check('v1.6.4: al activar el Premium, TODOS los formatos salen en toda la app (vertical, horizontal y video)', (pubAds164c.ads || []).some(a => a.business_id === biz164.business.id && a.format === 'vertical' && a.image === ADV164) && (pubAds164c.ads || []).some(a => a.business_id === biz164.business.id && a.format === 'video' && a.video === VID164), JSON.stringify(pubAds164c.ads));
+  check('v1.6.4: al activar el Premium, vertical y horizontal salen en toda la app (v1.7.7: el video NUNCA sale en toda la app)', (pubAds164c.ads || []).some(a => a.business_id === biz164.business.id && a.format === 'vertical' && a.image === ADV164) && (pubAds164c.ads || []).some(a => a.business_id === biz164.business.id && a.format === 'horizontal' && a.banner_image === ADH164) && !(pubAds164c.ads || []).some(a => a.business_id === biz164.business.id && a.format === 'video'), JSON.stringify(pubAds164c.ads));
   // (i) Al vencer el Premium, la app-wide se quita sola de toda la app
   // y la propia sigue en su perfil.
   {
@@ -1520,14 +1522,15 @@ async function api(path, body) {
   const pubAds164d = await api('/api/ads');
   const biz164Lapse = await api('/api/business?id=' + biz164.business.id + '&token=' + li1.token);
   check('v1.6.4: al vencer el Premium, la app-wide deja de salir en el carrusel pero la propia sigue en su perfil', !(pubAds164d.ads || []).some(a => a.business_id === biz164.business.id) && biz164Lapse.ok && !!biz164Lapse.business.approved_ad_banner && !!biz164Lapse.business.approved_ad_popup, JSON.stringify(pubAds164d.ads));
-  // (j) Video app-wide Premium: sale en el carrusel y en el inicio con
-  // "Visitar el negocio"; el carrusel y el flotante reproducen video.
+  // (j) Video Premium: se sube y queda activo en su perfil, pero NUNCA
+  // sale en toda la app (v1.7.7); el carrusel, el flotante y el inicio
+  // solo muestran imágenes (horizontal/vertical).
   const adVidApp = await api('/api/upload-business-ad', { token: accBea.token, business_id: biz2.business.id, format: 'video', video: VID164, text: 'Video app ' + RUN });
   const pubAdsVid = await api('/api/ads');
   const carVid = (pubAdsVid.ads || []).find(a => a.business_id === biz2.business.id && a.format === 'video');
-  check('v1.6.4: el video del negocio Premium sale en /api/ads (toda la app) desde ahorita con su video', adVidApp.ok && adVidApp.ad.status === 'aprobado' && !!carVid && carVid.video === VID164 && carVid.active === 1, JSON.stringify(carVid));
-  check('v1.6.4: el carrusel reproduce el video sin sonido y el flotante de entrada acepta video', html.includes("filter(a=>a.banner_image || a.video)") && html.includes("'<video src=\"'+a.video+'\" muted autoplay loop playsinline") && srv.includes(".filter(a => (a.image || a.video) && adEntries(a).includes(entry)"));
-  check('v1.6.4: el inicio muestra el video Premium con "Visitar el negocio" que abre el perfil', html.includes('id="home-ads"') && html.includes("filter(a=>a.format==='video' && a.video && a.business_id)") && html.includes('Visitar el negocio') && html.includes("onclick=\"openBusiness('+a.business_id+')\""));
+  check('v1.6.4: el video del negocio Premium queda activo en su perfil pero NUNCA sale en /api/ads (v1.7.7)', adVidApp.ok && adVidApp.ad.status === 'aprobado' && !carVid && !(pubAdsVid.ads || []).some(a => a.format === 'video'), JSON.stringify(pubAdsVid.ads));
+  check('v1.6.4: el carrusel solo muestra imágenes (horizontal o vertical, sin video) y el flotante de entrada también', html.includes("filter(a=>a.banner_image || a.image)") && !html.includes("filter(a=>a.banner_image || a.video)") && srv.includes(".filter(a => (a.image || a.banner_image) && adEntries(a).includes(entry)") && !srv.includes(".filter(a => (a.image || a.video) && adEntries(a).includes(entry)"));
+  check('v1.6.4: el inicio muestra la vertical Premium con "Visitar el negocio" que abre el perfil (v1.7.7: ya no el video)', html.includes('id="home-ads"') && html.includes("filter(a=>a.format==='vertical' && a.image && a.business_id)") && html.includes('Visitar el negocio') && html.includes("onclick=\"openBusiness('+a.business_id+')\""));
   check('v1.7.1: el popup propio del video va sin bucle y CON sonido (autoplay, loop apagado, sin controles desde v1.7.3)', pop164.includes('autoplay playsinline') && !pop164.includes('controls') && !pop164.includes('muted autoplay') && !pop164.includes('autoplay loop'));
   const lockClose164 = await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: true });
   check('v1.6.4: el candado de Negocios vuelve a cerrarse al final de la sección', lockClose164.ok && lockClose164.negocios_locked === true, JSON.stringify(lockClose164));
@@ -1602,12 +1605,12 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: sin "se mandó a revisión", sin selector
   // de alcance, botón "Publicar anuncio", aviso "ya está activa".
   const h168 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.7.6', JSON.stringify(h168));
+  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.7.7', JSON.stringify(h168));
   const dlg168 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.8: el diálogo ya no tiene selector de alcance (ni "Solo en mi negocio" ni "En toda la aplicación", ni bizAdScope)', !dlg168.includes('Solo en mi negocio') && !dlg168.includes('En toda la aplicación') && !dlg168.includes('¿Dónde se ve tu anuncio?') && !html.includes('bizAdScope'));
-  check('v1.6.8: el diálogo explica las reglas nuevas y el botón dice "Publicar anuncio"', dlg168.includes('Tu anuncio sale en tu negocio desde ahorita, sin revisión.') && dlg168.includes('Si tu negocio es Premium ($100 al mes), tu anuncio también aparece en toda la aplicación.') && dlg168.includes('Publicar anuncio'));
+  check('v1.6.8: el diálogo explica las reglas nuevas y el botón dice "Publicar anuncio" (v1.7.7: Premium hasta 3, horizontal+vertical en toda la app, video solo en su negocio; Free solo horizontal y vertical)', dlg168.includes('Tu anuncio sale en tu negocio desde ahorita, sin revisión.') && dlg168.includes('Con Premium ($100 al mes) puedes tener hasta 3 anuncios') && dlg168.includes('el video solo sale en tu negocio') && dlg168.includes('Con la versión gratis, solo horizontal y vertical.') && dlg168.includes('Publicar anuncio'));
   check('v1.6.8: el aviso tras subir es "Tu publicidad ya está activa en tu negocio." y no queda rastro de revisión', html.includes("toast('Tu publicidad ya está activa en tu negocio.')") && !html.includes('se mandó a revisión') && !html.includes('Enviar a revisión'));
-  check('v1.6.8: el inicio elige al azar entre los videos Premium (no siempre el primero)', html.includes('ads[Math.floor(Math.random()*ads.length)]'));
+  check('v1.6.8: el inicio elige al azar entre los anuncios Premium (v1.7.7: verticales, no videos)', html.includes('ads[Math.floor(Math.random()*ads.length)]') && html.includes("filter(a=>a.format==='vertical' && a.image && a.business_id)"));
   // El candado de Negocios se abre para probar la ficha como cliente y
   // se vuelve a cerrar al final de esta sección (igual que en v1.6.4).
   const lockOpen168 = await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: false });
@@ -1628,8 +1631,8 @@ async function api(path, body) {
   const migPub = await api('/api/ads');
   const migBiz = await api('/api/business?id=' + biz2.business.id + '&token=' + li1.token);
   check('v1.6.8: la migración aprueba sola la publicidad pendiente (negocio Premium: también sale en toda la app y en su perfil)', migRow && migRow.status === 'aprobado' && (migPub.ads || []).some(a => a.business_id === biz2.business.id && a.format === 'horizontal' && a.banner_image === MIGIMG168) && migBiz.ok && migBiz.business.approved_ad_banner && migBiz.business.approved_ad_banner.image === MIGIMG168, JSON.stringify(migRow));
-  // (c) En vivo: negocio nuevo sin Premium sube vertical, video y
-  // horizontal; quedan activos desde ahorita; el popup es al azar.
+  // (c) En vivo: negocio nuevo sin Premium sube vertical y horizontal;
+  // quedan activos desde ahorita; el video se rechaza (v1.7.7).
   const acc168 = await api('/api/register-account', { name: 'Dani 168', username: 'dani_' + RUN, phone: '961601' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.6.8: cuenta nueva para el negocio sin Premium', acc168.ok && !!acc168.token, JSON.stringify(acc168));
   const biz168 = await api('/api/request-business', { token: acc168.token, name: 'Pan 168 ' + RUN, type: 'entrega', whatsapp: '9610000168', category: 'Panadería', colony: 'Centro', schedule: 'Lunes a sábado, 9 AM a 7 PM', delivery_fee: 20, description: 'Pan 168' });
@@ -1638,21 +1641,22 @@ async function api(path, body) {
   const ADV168 = PHOTO + 'V'.repeat(120);
   const ADH168 = PHOTO + 'H'.repeat(120);
   const adV168 = await api('/api/upload-business-ad', { token: acc168.token, business_id: biz168.business.id, format: 'vertical', image: ADV168, text: 'Vertical 168 ' + RUN });
-  const adVid168 = await api('/api/upload-business-ad', { token: acc168.token, business_id: biz168.business.id, format: 'video', video: VID164, text: 'Video 168 ' + RUN });
   const adH168 = await api('/api/upload-business-ad', { token: acc168.token, business_id: biz168.business.id, format: 'horizontal', image: ADH168, text: 'Horizontal 168 ' + RUN });
-  check('v1.6.8: el negocio nuevo sube vertical, video y horizontal y quedan activos desde ahorita (sin revisión)', adV168.ok && adV168.ad.status === 'aprobado' && adVid168.ok && adVid168.ad.status === 'aprobado' && adH168.ok && adH168.ad.status === 'aprobado', JSON.stringify([adV168, adVid168, adH168]));
+  const adVid168 = await api('/api/upload-business-ad', { token: acc168.token, business_id: biz168.business.id, format: 'video', video: VID164, text: 'Video 168 ' + RUN });
+  check('v1.6.8: el negocio nuevo sube vertical y horizontal y quedan activos desde ahorita (sin revisión); el video se rechaza (v1.7.7)', adV168.ok && adV168.ad.status === 'aprobado' && adH168.ok && adH168.ad.status === 'aprobado' && !adVid168.ok && String(adVid168.error || '').includes('Premium'), JSON.stringify([adV168, adVid168, adH168]));
   const biz168Pub = await api('/api/business?id=' + biz168.business.id + '&token=' + li1.token);
-  check('v1.6.8: la ficha trae popup (vertical o video) y banner (horizontal) desde ahorita', biz168Pub.ok && biz168Pub.business.approved_ad_popup && ['vertical', 'video'].includes(biz168Pub.business.approved_ad_popup.format) && biz168Pub.business.approved_ad_banner && biz168Pub.business.approved_ad_banner.format === 'horizontal' && biz168Pub.business.approved_ad_banner.image === ADH168, JSON.stringify(biz168Pub.business));
+  check('v1.6.8: la ficha trae popup (v1.7.7: Free sin video, solo el vertical) y banner (horizontal) desde ahorita', biz168Pub.ok && biz168Pub.business.approved_ad_popup && biz168Pub.business.approved_ad_popup.format === 'vertical' && biz168Pub.business.approved_ad_popup.image === ADV168 && biz168Pub.business.approved_ad_banner && biz168Pub.business.approved_ad_banner.format === 'horizontal' && biz168Pub.business.approved_ad_banner.image === ADH168, JSON.stringify(biz168Pub.business));
   const popFormats168 = new Set();
   for (let i = 0; i < 12; i++) { const r168 = await api('/api/business?id=' + biz168.business.id + '&token=' + li1.token); if (r168.ok && r168.business.approved_ad_popup) popFormats168.add(r168.business.approved_ad_popup.format); }
-  check('v1.6.8: la bienvenida es UN solo popup al azar por apertura (en 12 aperturas salen vertical y video)', popFormats168.has('vertical') && popFormats168.has('video'), JSON.stringify([...popFormats168]));
+  check('v1.6.8: la bienvenida es UN solo popup por apertura (v1.7.7: Free sin video, solo el vertical)', popFormats168.size === 1 && popFormats168.has('vertical'), JSON.stringify([...popFormats168]));
   const pubAds168 = await api('/api/ads');
   check('v1.6.8: sin Premium, la publicidad activa NO sale en toda la app', !(pubAds168.ads || []).some(a => a.business_id === biz168.business.id), JSON.stringify(pubAds168.ads));
-  // (d) Al activar el Premium, los 3 formatos salen en toda la app
-  // solos; al vencer, se quitan solos y la propia sigue en su perfil.
+  // (d) Al activar el Premium, vertical y horizontal salen en toda la
+  // app solos (v1.7.7: el video nunca); al vencer, se quitan solos y
+  // la propia sigue en su perfil.
   const sub168 = await api('/api/subscribe-business', { token: acc168.token, business_id: biz168.business.id });
   const pubAds168b = await api('/api/ads');
-  check('v1.6.8: al activar el Premium, los 3 formatos salen en toda la app sin volver a subir nada', sub168.ok && (pubAds168b.ads || []).some(a => a.business_id === biz168.business.id && a.format === 'vertical' && a.image === ADV168) && (pubAds168b.ads || []).some(a => a.business_id === biz168.business.id && a.format === 'horizontal' && a.banner_image === ADH168) && (pubAds168b.ads || []).some(a => a.business_id === biz168.business.id && a.format === 'video' && a.video === VID164), JSON.stringify(pubAds168b.ads));
+  check('v1.6.8: al activar el Premium, vertical y horizontal salen en toda la app sin volver a subir nada (v1.7.7: el video nunca)', sub168.ok && (pubAds168b.ads || []).some(a => a.business_id === biz168.business.id && a.format === 'vertical' && a.image === ADV168) && (pubAds168b.ads || []).some(a => a.business_id === biz168.business.id && a.format === 'horizontal' && a.banner_image === ADH168) && !(pubAds168b.ads || []).some(a => a.business_id === biz168.business.id && a.format === 'video'), JSON.stringify(pubAds168b.ads));
   const entry168 = await api('/api/entry-ad?entry=negocios');
   check('v1.6.8: el flotante de entrada sigue sorteando al azar entre los anuncios activos (incluidos los Premium nuevos)', entry168.ok && !!entry168.ad, JSON.stringify(entry168.ad));
   {
@@ -1664,7 +1668,7 @@ async function api(path, body) {
   }
   const pubAds168c = await api('/api/ads');
   const biz168Lapse = await api('/api/business?id=' + biz168.business.id + '&token=' + li1.token);
-  check('v1.6.8: al vencer el Premium, los 3 formatos dejan de salir en toda la app pero la propia sigue en su perfil', !(pubAds168c.ads || []).some(a => a.business_id === biz168.business.id) && biz168Lapse.ok && !!biz168Lapse.business.approved_ad_banner && !!biz168Lapse.business.approved_ad_popup, JSON.stringify(pubAds168c.ads));
+  check('v1.6.8: al vencer el Premium, los 2 formatos dejan de salir en toda la app pero la propia sigue en su perfil', !(pubAds168c.ads || []).some(a => a.business_id === biz168.business.id) && biz168Lapse.ok && !!biz168Lapse.business.approved_ad_banner && !!biz168Lapse.business.approved_ad_popup, JSON.stringify(pubAds168c.ads));
   // (e) El admin sigue pudiendo quitar una publicidad activa.
   const quit168 = await api('/api/set-business-ad-status', { token: ADM.token, ad_id: adH168.ad.id, status: 'rechazado' });
   const biz168Quit = await api('/api/business?id=' + biz168.business.id + '&token=' + li1.token);
@@ -1675,7 +1679,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: aviso de reemplazo debajo de cada
   // tarjeta del diálogo y en el aviso tras subir.
   const h169 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.7.6', JSON.stringify(h169));
+  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.7.7', JSON.stringify(h169));
   const dlg169 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.9: el diálogo avisa debajo de cada tarjeta que subir uno nuevo reemplaza el anterior', dlg169.includes('Ya tienes un ') && dlg169.includes('se reemplaza el anterior.'));
   check('v1.6.9: el aviso tras subir menciona el reemplazo (anuncio anterior en vertical/horizontal, video de inicio anterior)', html.includes('Reemplazó ') && html.includes('tu anuncio anterior en ') && html.includes('tu video de inicio anterior') && html.includes('if(r.replaced)'));
@@ -1707,7 +1711,8 @@ async function api(path, body) {
   const popV169 = new Set();
   for (let i = 0; i < 8; i++) { const r169 = await api('/api/business?id=' + biz169.business.id + '&token=' + li1.token); if (r169.ok && r169.business.approved_ad_popup) popV169.add(r169.business.approved_ad_popup.image); }
   check('v1.6.9: la bienvenida solo muestra el vertical nuevo, el viejo nunca sale', popV169.size === 1 && popV169.has(ADV169b), JSON.stringify([...popV169]));
-  // Lo mismo con la horizontal (banner) y con el video (popup).
+  // Lo mismo con la horizontal (banner). El video ya no se puede subir
+  // en Free (v1.7.7): se rechaza y la bienvenida solo muestra el vertical.
   const adH169a = await api('/api/upload-business-ad', { token: acc169.token, business_id: biz169.business.id, format: 'horizontal', image: ADH169a, text: 'Horizontal 169a ' + RUN });
   const adH169b = await api('/api/upload-business-ad', { token: acc169.token, business_id: biz169.business.id, format: 'horizontal', image: ADH169b, text: 'Horizontal 169b ' + RUN });
   const biz169H = await api('/api/business?id=' + biz169.business.id + '&token=' + li1.token);
@@ -1716,9 +1721,9 @@ async function api(path, body) {
   const adVid169b = await api('/api/upload-business-ad', { token: acc169.token, business_id: biz169.business.id, format: 'video', video: VID169b, text: 'Video 169b ' + RUN });
   const popVid169 = new Set();
   for (let i = 0; i < 12; i++) { const r169 = await api('/api/business?id=' + biz169.business.id + '&token=' + li1.token); if (r169.ok && r169.business.approved_ad_popup) popVid169.add(r169.business.approved_ad_popup.format + ':' + (r169.business.approved_ad_popup.image || r169.business.approved_ad_popup.video)); }
-  check('v1.6.9: Free reemplaza el video: la bienvenida sortea solo entre el vertical nuevo y el video nuevo', adVid169b.ok && adVid169b.replaced === 1 && popVid169.size === 2 && [...popVid169].every(s => s.endsWith(ADV169b) || s.endsWith(VID169b)), JSON.stringify([...popVid169]));
+  check('v1.6.9: Free NO puede subir video (v1.7.7): se rechaza y la bienvenida solo muestra el vertical nuevo', !adVid169a.ok && !adVid169b.ok && String(adVid169a.error || '').includes('Premium') && popVid169.size === 1 && [...popVid169].every(s => s.endsWith(ADV169b)), JSON.stringify([...popVid169]));
   const biz169Fmt = await api('/api/business?id=' + biz169.business.id + '&token=' + li1.token);
-  check('v1.6.9: la ficha trae los formatos con anuncio activo (vertical, horizontal y video)', biz169Fmt.ok && Array.isArray(biz169Fmt.business.active_ad_formats) && ['vertical', 'horizontal', 'video'].every(f => biz169Fmt.business.active_ad_formats.includes(f)), JSON.stringify(biz169Fmt.business.active_ad_formats));
+  check('v1.6.9: la ficha trae los formatos con anuncio activo (v1.7.7: Free solo vertical y horizontal, sin video)', biz169Fmt.ok && Array.isArray(biz169Fmt.business.active_ad_formats) && ['vertical', 'horizontal'].every(f => biz169Fmt.business.active_ad_formats.includes(f)) && !biz169Fmt.business.active_ad_formats.includes('video'), JSON.stringify(biz169Fmt.business.active_ad_formats));
   // (c) Migración: un negocio Free que acumuló varios anuncios activos
   // del mismo formato se queda solo con el más reciente.
   const MIGV169a = PHOTO + 'G'.repeat(120);
@@ -1738,16 +1743,16 @@ async function api(path, body) {
   const popMig169 = new Set();
   for (let i = 0; i < 8; i++) { const r169 = await api('/api/business?id=' + biz169.business.id + '&token=' + li1.token); if (r169.ok && r169.business.approved_ad_popup) popMig169.add(r169.business.approved_ad_popup.image || r169.business.approved_ad_popup.video); }
   check('v1.6.9: tras la migración, la bienvenida nunca muestra los verticales viejos', ![...popMig169].includes(MIGV169a) && ![...popMig169].includes(ADV169b), JSON.stringify([...popMig169]));
-  // (d) Premium no tiene límite: subir otro vertical NO desactiva el anterior.
+  // (d) Premium también reemplaza (v1.7.7): tope de uno por formato.
   const sub169 = await api('/api/subscribe-business', { token: acc169.token, business_id: biz169.business.id });
   const adV169c = await api('/api/upload-business-ad', { token: acc169.token, business_id: biz169.business.id, format: 'vertical', image: PHOTO + 'J'.repeat(120), text: 'Vertical 169c ' + RUN });
   const ads169p = await api('/api/admin-business-ads?token=' + ADM.token);
   const m169bAfter = (ads169p.ads || []).find(a => a.text === 'Migración 169b ' + RUN);
-  check('v1.6.9: en Premium, subir otro vertical NO desactiva el anterior (sigue aprobado)', sub169.ok && adV169c.ok && !adV169c.replaced && m169bAfter && m169bAfter.status === 'aprobado', JSON.stringify([sub169, adV169c, m169bAfter]));
+  check('v1.6.9: en Premium, subir otro vertical SÍ reemplaza el anterior (v1.7.7: tope de uno por formato también en Premium)', sub169.ok && adV169c.ok && adV169c.replaced === 1 && m169bAfter && m169bAfter.status === 'rechazado', JSON.stringify([sub169, adV169c, m169bAfter]));
   // (e) El admin quita la única horizontal activa (la anterior ya fue
   // reemplazada al subir esta) y no hay a qué volver: el banner se
   // apaga. El respaldo de v1.6.8 solo aplica si queda otra aprobada
-  // del mismo formato, como en Premium con varias.
+  // del mismo formato.
   const quit169 = await api('/api/set-business-ad-status', { token: ADM.token, ad_id: adH169b.ad.id, status: 'rechazado' });
   const biz169Quit = await api('/api/business?id=' + biz169.business.id + '&token=' + li1.token);
   check('v1.6.9: el admin quita la única horizontal activa y el banner se apaga (sin anterior al que volver)', quit169.ok && quit169.ad.status === 'rechazado' && biz169Quit.ok && !biz169Quit.business.approved_ad_banner, JSON.stringify(biz169Quit.business));
@@ -1756,7 +1761,7 @@ async function api(path, body) {
   console.log('== v1.7.0: sin parpadeo en blanco al picar el engranaje, Seguir o Me gusta; menú ordenado; promoción por pasos ==');
   // (a) Versión y textos nuevos.
   const h170 = await api('/api/health');
-  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.7.6', JSON.stringify(h170));
+  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.7.7', JSON.stringify(h170));
   check('v1.7.0: el menú del engranaje ya no tiene la opción de editar la ficha y se llama "Promoción del negocio"', !html.includes('Editar ficha del negocio') && html.includes("bizGearItem('📣','Promoción del negocio'"));
   check('v1.7.0: filas del menú uniformes (icono en columna fija, color oscuro del estilo de la app)', html.includes('color:var(--dark);border-radius:10px') && html.includes('width:26px;text-align:center'));
   // (b) renderBizDetail pinta desde el caché: la primera carga muestra
@@ -1851,6 +1856,11 @@ async function api(path, body) {
   // el cliente lo rechazaba (tope 5 MB) y el servidor tumbaba el cuerpo
   // (tope 8 MB). El video real del usuario (la panadería, 5.18 MB) ya cabe.
   const VID171 = 'data:video/mp4;base64,' + 'B'.repeat(9*1024*1024);
+  // (v1.7.7) El video es solo con Premium: se activa el Premium en el
+  // negocio 170 para que el video de prueba se suba (la prueba es del
+  // tope de 10 MB, no del plan).
+  const sub170 = await api('/api/subscribe-business', { token: acc170.token, business_id: biz170.business.id });
+  check('v1.7.1: el negocio 170 activa Premium para subir el video (v1.7.7: el video es solo Premium)', sub170.ok && sub170.business.is_premium === 1, JSON.stringify(sub170.business));
   const adVid171 = await api('/api/upload-business-ad', { token: acc170.token, business_id: biz170.business.id, format: 'video', video: VID171, text: 'Video 171 ' + RUN });
   check('v1.7.1: un video de ~6.75 MB (9 MB en base64) sí se sube: el cliente lo acepta (tope 10 MB) y el servidor ya no tumba el cuerpo (tope 20 MB)', adVid171.ok && adVid171.ad.status === 'aprobado', JSON.stringify({ ok: adVid171.ok, error: adVid171.error, status: adVid171.ad && adVid171.ad.status }));
   // (b) El servidor acepta cuerpos hasta 20 MB (readBody).
@@ -1860,7 +1870,12 @@ async function api(path, body) {
   // el carrusel siguen sin sonido (autoplay sin gesto).
   const pop171 = html.slice(html.indexOf('function bizShowOwnAdPopup'), html.indexOf('function closeBizAdPopup'));
   check('v1.7.1: el popup de bienvenida tiene video con sonido y botón de bocina (sin muted, sin controles desde v1.7.3)', pop171.includes('id="biz-ad-popup-video"') && pop171.includes('autoplay playsinline') && !pop171.includes('controls') && pop171.includes('bizAdPopupMuteToggle') && !pop171.includes(' muted ') && html.includes('function bizAdPopupMuteToggle'));
-  check('v1.7.1: el flotante de entrada, el inicio y el carrusel siguen con video sin sonido (muted autoplay)', html.includes("'<video src=\"'+ad.video+'\" muted autoplay loop playsinline onclick=\"entryAdTap") && html.includes("'<video src=\"'+a.video+'\" muted autoplay loop playsinline style=\"width:100%;max-height:300px") && html.includes("'<video src=\"'+a.video+'\" muted autoplay loop playsinline draggable=\"false\""));
+  // (v1.7.7) El video ya no sale en ninguna superficie de toda la app;
+  // la miniatura de video que queda es solo la del admin en Tiendas.
+  const entrySrc171 = html.slice(html.indexOf('function renderEntryAd(ad){'), html.indexOf('function entryAdTap'));
+  const homeSrc171 = html.slice(html.indexOf('async function loadHomeAds(){'), html.indexOf('/* ===== Anuncio flotante de entrada'));
+  const carSrc171 = html.slice(html.indexOf('async function renderBizAdsCarousel'), html.indexOf('let bizGearOpen'));
+  check('v1.7.1: el flotante de entrada, el inicio y el carrusel ya no llevan video (v1.7.7: solo imágenes)', !entrySrc171.includes('<video') && !homeSrc171.includes('<video') && !carSrc171.includes('<video') && entrySrc171.includes("ad.image || ad.banner_image") && homeSrc171.includes("filter(a=>a.format==='vertical' && a.image && a.business_id)") && carSrc171.includes("filter(a=>a.banner_image || a.image)"));
   // (d) El Paso 2 ya no dice "sin sonido" ni "5 MB" en el aviso del video.
   const dlg171 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.7.1: el Paso 2 dice 10 MB y "con sonido", sin rastro de 5 MB ni "sin sonido" en la pantalla de promoción', dlg171.includes('máx. 10 MB') && dlg171.includes('con sonido') && !dlg171.includes('menos de 5 MB') && !dlg171.includes('sin sonido'));
@@ -2150,7 +2165,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.7.6', JSON.stringify(h27));
+  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.7.7', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 5 pasos (v1.7.4: paso 2 solo categoría, paso 3 nombre/datos, paso 4 vista previa + horario + secciones, paso 5 elige el estilo), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && html.includes('onclick="nbNext(3)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('onclick="showBizStep(3)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('Elige el estilo de tu negocio') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function setBizType('));
@@ -2195,7 +2210,7 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.7.6', JSON.stringify(h28));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.7.7', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
   check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('id="biz-options-row"') && rbmBody.indexOf('id="biz-options-row"') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
@@ -2209,7 +2224,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.7.6', JSON.stringify(h29));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.7.7', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -2218,7 +2233,7 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.7.6', JSON.stringify(h30));
+  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.7.7', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
@@ -2229,15 +2244,15 @@ async function api(path, body) {
   check('slot inválido rechazado', !adBadSlot.ok, JSON.stringify(adBadSlot));
   const adsAll = await api('/api/ads');
   check('/api/ads trae ambos con sus dos imágenes', adsAll.ok && adsAll.ads.some(a => a.id === adF.ad.id && a.image && !a.banner_image) && adsAll.ads.some(a => a.id === adP.ad.id && a.banner_image && !a.image), JSON.stringify(adsAll.ads && adsAll.ads.filter(a => a.id === adF.ad.id || a.id === adP.ad.id)));
-  // El de panel (sin vertical) NUNCA rota como flotante: 20 sorteos por entrada.
+  // (v1.7.7) El de panel (solo banner) SÍ rota como flotante: el filtro
+  // de entrada acepta banner_image además de image (la horizontal
+  // también sale en toda la app). 30 sorteos en su entrada.
   let panelSeen = false;
-  for (let i = 0; i < 20; i++) {
-    for (const e of ['viajes', 'negocios', 'mandados']) {
-      const ev = await api('/api/entry-ad?entry=' + e + '&token=' + admLogin.token);
-      if (ev.ad && ev.ad.id === adP.ad.id) panelSeen = true;
-    }
+  for (let i = 0; i < 30; i++) {
+    const ev = await api('/api/entry-ad?entry=negocios&token=' + admLogin.token);
+    if (ev.ad && ev.ad.id === adP.ad.id) panelSeen = true;
   }
-  check('el anuncio solo-banner nunca rota como flotante (20 sorteos x 3 entradas)', !panelSeen);
+  check('el anuncio solo-banner SÍ rota como flotante (v1.7.7: 30 sorteos en negocios)', panelSeen && srv.includes(".filter(a => (a.image || a.banner_image) && adEntries(a).includes(entry)"));
   // Negocio con anuncio: subir el banner actualiza EL MISMO anuncio
   // (el negocio de la sección v1.4.0 ya tiene su anuncio flotante adA).
   const bizAdF = await api('/api/create-ad', { token: admLogin.token, label: 'Negocio flotante ' + RUN, image: ADIMG, kind: 'negocio', business_id: biz.business.id, entries: ['viajes'] });
@@ -2315,7 +2330,7 @@ async function api(path, body) {
   check('Ver anuncios: activos y ocultos separados, con rótulo Flotante/Panel/Ambos y las dos imágenes', adsSec.includes('Anuncios activos') && adsSec.includes('Anuncios ocultos') && adsSec.includes("'Ambos'") && adsSec.includes("'Panel'") && adsSec.includes("'Flotante'") && adsSec.includes('Vertical · flotante') && adsSec.includes('Horizontal · panel'));
   check('formulario: ubicación flotante (vertical) o panel (horizontal)', adsSec.includes('¿Dónde se muestra?') && adsSec.includes('Anuncio flotante') && adsSec.includes('Anuncio en el panel') && adsSec.includes('Imagen vertical del anuncio') && adsSec.includes('Imagen horizontal del anuncio'));
   const carSec = html.slice(html.indexOf('async function renderBizAdsCarousel(wrapId){'), html.indexOf('async function renderBizDetail(){'));
-  check('carrusel Negocios: solo anuncios con banner_image, y la foto es el banner', carSec.includes("filter(a=>a.banner_image || a.video)") && carSec.includes("<img src=\"'+a.banner_image+'\""));
+  check('carrusel Negocios: anuncios con banner_image o image (v1.7.7: horizontal y vertical, sin video), y la foto es el banner o la imagen', carSec.includes("filter(a=>a.banner_image || a.image)") && carSec.includes("<img src=\"'+(a.banner_image || a.image)+'\""));
   const paxSec = html.slice(html.indexOf('function renderPaxList(){'), html.indexOf('async function renderAdminPassengers(){'));
   check('pasajeros: buscador, seleccionar todos y barra Suspender/Bloquear/Eliminar/Reactivar', html.includes('Buscar por nombre') && paxSec.includes('Seleccionar todos') && paxSec.includes('Suspender') && paxSec.includes('Bloquear') && paxSec.includes('Eliminar') && paxSec.includes('Reactivar'));
   check('pasajeros: la fila propia y la de chofer no tienen casilla', paxSec.includes('Tu cuenta') && paxSec.includes('>Chofer</span>') && paxSec.includes('paxActionable(p)'));
@@ -3545,7 +3560,7 @@ async function api(path, body) {
   const rbm57 = html.slice(html.indexOf('async function renderBizMain(){'), html.indexOf('/* Carrusel de anuncios', html.indexOf('async function renderBizMain(){')));
   check('v1.4.57: buscador arriba (lupa + botón Buscar, filtra en el cliente al escribir)', rbm57.includes('id="biz-search-input"') && rbm57.includes('placeholder="Buscar negocios y productos') && rbm57.includes('>Buscar</button>') && rbm57.includes('oninput="bizSearch=this.value;renderBizFeed()"'));
   check('v1.4.57: atajos con icono con las 3 acciones (Crear/Administrar, Ver mi cita, Ver mi pedido)', rbm57.includes('class="biz-shortcut"') && rbm57.includes("mine.length?'Administrar':'Crear'") && rbm57.includes('>Ver mi cita</span>') && rbm57.includes('>Ver mi pedido</span>') && rbm57.includes("bizScreen=\\'my-appts\\';renderNegocios()") && rbm57.includes("bizScreen=\\'my-orders\\';renderNegocios()"));
-  check('v1.4.57: el carrusel de anuncios NO se tocó salvo el tap (misma función, banners 210px, auto-avance 5 s; el tap vinculado abre el menú desde v1.4.58)', html.includes('async function renderBizAdsCarousel(wrapId){') && html.includes("ads = (j.ads||[]).filter(a=>a.banner_image || a.video)") && html.includes('height:210px') && html.includes('}, 5000);') && html.includes("if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);"));
+  check('v1.4.57: el carrusel de anuncios NO se tocó salvo el tap (misma función, banners 210px, auto-avance 5 s; el tap vinculado abre el menú desde v1.4.58; v1.7.7: el filtro ahora es banner_image o image, sin video)', html.includes('async function renderBizAdsCarousel(wrapId){') && html.includes("ads = (j.ads||[]).filter(a=>a.banner_image || a.image)") && html.includes('height:210px') && html.includes('}, 5000);') && html.includes("if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);"));
   check('v1.4.57: el feed mezclado existe (bizFeedItems + renderBizFeed + tarjetas chicas en cuadrícula de 2 columnas)', html.includes('function bizFeedItems(list, cat, q){') && html.includes('function renderBizFeed(){') && html.includes('function bizMiniBizCard(b){') && html.includes('function bizMiniItemCard(b, it){') && html.includes('class="biz-feed-grid"') && html.includes('grid-template-columns:1fr 1fr'));
   const miniBizSec57 = html.slice(html.indexOf('function bizMiniBizCard(b){'), html.indexOf('function bizMiniItemCard(b, it){'));
   check('v1.4.57: la tarjeta chica de negocio trae foto, nombre, categoría y ABIERTO/CERRADO (sin descripción ni botón grande)', miniBizSec57.includes("'<span class=\"chip\">'+esc(b.category)+'</span>'") && miniBizSec57.includes('ABIERTO') && !miniBizSec57.includes('bizTypeAction') && !miniBizSec57.includes('Ver productos'));
@@ -3750,7 +3765,7 @@ async function api(path, body) {
   check('v1.4.58: los botones del inicio del chofer son más grandes y con icono (chip .ic con 💳 🛺 🕘 🧾)', dhSec.includes('<span class="ic">💳</span>') && dhSec.includes('<span class="ic">🛺</span>') && dhSec.includes('<span class="ic">🕘</span>') && dhSec.includes('<span class="ic">🧾</span>') && html.includes('.driver-entry .ic{') && html.includes('border:2px solid var(--green)') && html.includes('border-radius:18px'));
   check('v1.4.58: el carrusel de anuncios está en el inicio del chofer, DEBAJO del perfil (después de Editar mi perfil, antes de Mi plan y suscripción)', dhSec.indexOf('Editar mi perfil') > 0 && dhSec.indexOf('driver-ads-carousel') > dhSec.indexOf('Editar mi perfil') && dhSec.indexOf('driver-ads-carousel') < dhSec.indexOf("driverHomeExpand(\\'plan\\')") && dhSec.includes("renderBizAdsCarousel('driver-ads-carousel')"));
   const car58Sec = html.slice(html.indexOf('async function renderBizAdsCarousel'), html.indexOf('async function renderBizDetail'));
-  check('v1.4.58: el carrusel es el mismo de Negocios (solo anuncios activos con banner_image, nada si no hay, 5 s, puntos, pausa al tocar)', car58Sec.includes('function renderBizAdsCarousel(wrapId)') && car58Sec.includes('.filter(a=>a.banner_image || a.video)') && car58Sec.includes("if(!ads.length){ wrap.innerHTML = ''; return; }") && car58Sec.includes('5000') && car58Sec.includes('biz-carousel-dots'));
+  check('v1.4.58: el carrusel es el mismo de Negocios (anuncios activos con banner_image o image, v1.7.7: horizontal y vertical sin video; nada si no hay, 5 s, puntos, pausa al tocar)', car58Sec.includes('function renderBizAdsCarousel(wrapId)') && car58Sec.includes('.filter(a=>a.banner_image || a.image)') && car58Sec.includes("if(!ads.length){ wrap.innerHTML = ''; return; }") && car58Sec.includes('5000') && car58Sec.includes('biz-carousel-dots'));
   // (7) El anuncio vinculado abre el menú del negocio (estático + evaluado).
   check('v1.4.58: openBusiness(id, toMenu) y los menús con estilo tienen ancla #biz-menu (v1.7.5: 4 en fuente — cuadrícula del restaurante, filas de servicios, cuadrícula del bazar y el menú genérico — pero solo una se pinta a la vez)', html.includes('function openBusiness(id, toMenu)') && html.includes('bizDetailMenu = !!toMenu') && (html.match(/id="biz-menu"/g) || []).length === 4 && html.includes('bizStyleMenuGridHtml(b, isOwner)') && html.includes('bizStyleServiceRowsHtml(b, st, isOwner') && html.includes('bizBazarGridHtml(b, isOwner)') && html.includes('scrollBizMenu()'));
   check('v1.4.58: el tap del anuncio vinculado (carrusel y flotante) abre el menú; el libre no hace nada', html.includes('openBusiness(+slide.dataset.biz, true)') && html.includes('openBusiness(businessId, true)') && html.includes('if(businessId) openBusiness(businessId, true)') && html.includes('if(slide && slide.dataset.biz)'));
@@ -5550,7 +5565,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.7.6', JSON.stringify(h85));
+  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.7.7', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
@@ -6296,7 +6311,7 @@ async function api(path, body) {
   // ===== v1.7.5 (2026-12-10): estilos del perfil tal cual los modelos aprobados (cabecera, botones, pestañas, secciones) =====
   console.log('== v1.7.5: estilos del perfil tal cual los modelos ==');
   const h174 = await api('/api/health');
-  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.7.6', JSON.stringify(h174));
+  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.7.7', JSON.stringify(h174));
   // (a) API: el estilo se guarda al crear, se devuelve en /api/business y se cambia con update-business.
   const acc174 = await api('/api/register-account', { name: 'Estilo Negocio', username: 'est_' + RUN, phone: '961402' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.7.5: cuenta nueva para el negocio con estilo', acc174.ok && !!acc174.token, JSON.stringify(acc174));
@@ -6388,7 +6403,7 @@ async function api(path, body) {
   // ===== v1.7.6 (2026-12-10): "Administrar" con 1 negocio Premium (o admin) abre la lista con "+ Crear otro negocio" =====
   console.log('== v1.7.6: Administrar con 1 negocio Premium abre la lista ==');
   const h176 = await api('/api/health');
-  check('v1.7.6: versión 1.7.6 en /api/health', h176.ok && h176.version === '1.7.6', JSON.stringify(h176));
+  check('v1.7.6: versión 1.7.6 en /api/health', h176.ok && h176.version === '1.7.7', JSON.stringify(h176));
   // (a) API: el dueño Premium con 1 negocio SÍ puede pedir un segundo negocio (el servidor ya lo permitía; la UI lo bloqueaba).
   const acc176 = await api('/api/register-account', { name: 'Premium Uno', username: 'prem_' + RUN, phone: '961405' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.7.6: cuenta nueva para el dueño Premium', acc176.ok && !!acc176.token, JSON.stringify(acc176));
@@ -6427,6 +6442,119 @@ async function api(path, body) {
   await sb176.openMyBusiness176();
   check('v1.7.6 (vm): con 1 negocio gratis pero usuario admin, openMyBusiness abre la lista mine', sb176.bizScreen === 'mine' && sb176.opened === null, 'bizScreen=' + sb176.bizScreen + ' opened=' + sb176.opened);
 
+  // ===== v1.7.7 (2026-12-10): nuevas reglas de anuncios — Premium máx. 3 (uno por formato, con reemplazo), Free solo horizontal+vertical (sin video), video nunca en toda la app, inicio con vertical Premium =====
+  console.log('== v1.7.7: tope Premium/Free, video solo en su perfil, inicio con vertical ==');
+  const h177 = await api('/api/health');
+  check('v1.7.7: versión 1.7.7 en /api/health', h177.ok && h177.version === '1.7.7', JSON.stringify(h177));
+  // (a) Cliente: diálogo con las reglas nuevas, tarjeta de video
+  // bloqueada en Free, aviso de reemplazo para todos.
+  const dlg177 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
+  check('v1.7.7: el diálogo dice las reglas nuevas (Premium hasta 3, video solo en su negocio; Free solo horizontal y vertical)', dlg177.includes('Con Premium ($100 al mes) puedes tener hasta 3 anuncios') && dlg177.includes('el video solo sale en tu negocio') && dlg177.includes('Con la versión gratis, solo horizontal y vertical.'));
+  check('v1.7.7: la tarjeta de video sale bloqueada en Free con "Solo con Premium" (no se esconde)', dlg177.includes('Solo con Premium') && dlg177.includes('El video de inicio es solo con Premium') && dlg177.includes('🔒'));
+  check('v1.7.7: el aviso de reemplazo ya no es solo Free (aplica también en Premium)', dlg177.includes('Ya tienes un ') && dlg177.includes('se reemplaza el anterior.') && dlg177.includes("const fmtNote = f => (b.active_ad_formats||[]).includes(f)"));
+  check('v1.7.7: el bloqueo del video usa is_premium en la tarjeta', dlg177.includes("f==='video' && !b.is_premium"));
+  // (b) Cliente: el inicio filtra verticales Premium y pinta imagen;
+  // el carrusel y el flotante solo muestran imágenes.
+  const homeSrc177 = html.slice(html.indexOf('async function loadHomeAds(){'), html.indexOf('/* ===== Anuncio flotante de entrada'));
+  check('v1.7.7: el inicio filtra verticales Premium (no videos) y pinta imagen', homeSrc177.includes("filter(a=>a.format==='vertical' && a.image && a.business_id)") && homeSrc177.includes("'<img src=\"'+a.image+'\"") && !homeSrc177.includes('<video'));
+  const carSrc177 = html.slice(html.indexOf('async function renderBizAdsCarousel'), html.indexOf('let bizGearOpen'));
+  check('v1.7.7: el carrusel muestra horizontal + vertical (sin video)', carSrc177.includes("filter(a=>a.banner_image || a.image)") && !carSrc177.includes('<video'));
+  const entrySrc177 = html.slice(html.indexOf('function renderEntryAd(ad){'), html.indexOf('function entryAdTap'));
+  check('v1.7.7: el flotante de entrada muestra la imagen o el banner (sin video)', entrySrc177.includes("ad.image || ad.banner_image") && !entrySrc177.includes('<video'));
+  // (c) En vivo en el cliente (caja vm): el inicio muestra la vertical
+  // Premium y nunca el video; sin vertical no muestra nada.
+  const sb177 = {
+    box: { innerHTML: 'previo' },
+    document: { getElementById: (id) => (id === 'home-ads' ? sb177.box : null) },
+    esc: (s) => String(s == null ? '' : s),
+    openBusiness: () => {},
+    api: async () => ({ ads: [
+      { format: 'vertical', image: 'IMG177V', business_id: 991, business_name: 'Negocio V', text: 'Hola' },
+      { format: 'video', video: 'VID177V', business_id: 992, business_name: 'Negocio Vid', text: 'Video' },
+      { format: 'horizontal', banner_image: 'IMG177H', business_id: 993, business_name: 'Negocio H', text: 'Banner' },
+    ] }),
+  };
+  vm.createContext(sb177);
+  vm.runInContext(homeSrc177 + '\nthis.loadHomeAds177 = loadHomeAds;', sb177);
+  await sb177.loadHomeAds177();
+  check('v1.7.7 (vm): el inicio muestra la vertical Premium (imagen) y nunca el video', sb177.box.innerHTML.includes('IMG177V') && !sb177.box.innerHTML.includes('VID177V') && !sb177.box.innerHTML.includes('<video'), 'box=' + sb177.box.innerHTML.slice(0, 200));
+  sb177.api = async () => ({ ads: [{ format: 'video', video: 'VID177V', business_id: 992, business_name: 'Negocio Vid', text: 'Video' }] });
+  sb177.box.innerHTML = 'previo';
+  await sb177.loadHomeAds177();
+  check('v1.7.7 (vm): sin vertical Premium el inicio no muestra nada', sb177.box.innerHTML === '', 'box=' + sb177.box.innerHTML);
+  // (d) En vivo: negocio Free — vertical y horizontal sí, video no.
+  const lockOpen177 = await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: false });
+  check('v1.7.7: el admin abre el candado de Negocios para probar', lockOpen177.ok && lockOpen177.negocios_locked === false, JSON.stringify(lockOpen177));
+  const acc177f = await api('/api/register-account', { name: 'Free 177', username: 'free177_' + RUN, phone: '961407' + RUN.slice(0, 4), password: 'secreta123' });
+  check('v1.7.7: cuenta nueva Free', acc177f.ok && !!acc177f.token, JSON.stringify(acc177f));
+  const biz177f = await api('/api/request-business', { token: acc177f.token, name: 'Pan Free 177 ' + RUN, type: 'entrega', whatsapp: '9610000177', category: 'Panadería', colony: 'Centro', schedule: 'Lunes a sábado, 9 AM a 7 PM', delivery_fee: 20, description: 'Pan Free 177' });
+  check('v1.7.7: negocio Free creado', biz177f.ok && !!biz177f.business.id, JSON.stringify(biz177f));
+  await api('/api/approve-business', { token: ADM.token, business_id: biz177f.business.id });
+  const ADV177f = PHOTO + 'K'.repeat(120);
+  const ADH177f = PHOTO + 'L'.repeat(120);
+  const adV177f = await api('/api/upload-business-ad', { token: acc177f.token, business_id: biz177f.business.id, format: 'vertical', image: ADV177f, text: 'Vertical 177f ' + RUN });
+  const adH177f = await api('/api/upload-business-ad', { token: acc177f.token, business_id: biz177f.business.id, format: 'horizontal', image: ADH177f, text: 'Horizontal 177f ' + RUN });
+  const adVid177f = await api('/api/upload-business-ad', { token: acc177f.token, business_id: biz177f.business.id, format: 'video', video: VID164, text: 'Video 177f ' + RUN });
+  check('v1.7.7: Free sube vertical y horizontal, y el video se rechaza con error de Premium', adV177f.ok && adH177f.ok && !adVid177f.ok && String(adVid177f.error || '').includes('Premium'), JSON.stringify([adV177f, adH177f, adVid177f]));
+  const biz177fFmt = await api('/api/business?id=' + biz177f.business.id + '&token=' + li1.token);
+  check('v1.7.7: Free tiene solo 2 formatos activos (vertical y horizontal, sin video)', biz177fFmt.ok && ['vertical', 'horizontal'].every(f => biz177fFmt.business.active_ad_formats.includes(f)) && !biz177fFmt.business.active_ad_formats.includes('video'), JSON.stringify(biz177fFmt.business.active_ad_formats));
+  // (e) En vivo: negocio Premium — los 3 formatos, reemplazo en los 3,
+  // y en toda la app solo vertical y horizontal (nunca el video).
+  const acc177p = await api('/api/register-account', { name: 'Premium 177', username: 'prem177_' + RUN, phone: '961408' + RUN.slice(0, 4), password: 'secreta123' });
+  check('v1.7.7: cuenta nueva Premium', acc177p.ok && !!acc177p.token, JSON.stringify(acc177p));
+  const biz177p = await api('/api/request-business', { token: acc177p.token, name: 'Pan Premium 177 ' + RUN, type: 'entrega', whatsapp: '9610000177', category: 'Panadería', colony: 'Centro', schedule: 'Lunes a sábado, 9 AM a 7 PM', delivery_fee: 20, description: 'Pan Premium 177' });
+  check('v1.7.7: negocio Premium creado', biz177p.ok && !!biz177p.business.id, JSON.stringify(biz177p));
+  await api('/api/approve-business', { token: ADM.token, business_id: biz177p.business.id });
+  const sub177p = await api('/api/subscribe-business', { token: acc177p.token, business_id: biz177p.business.id });
+  check('v1.7.7: Premium activado en el negocio', sub177p.ok && sub177p.business.is_premium === 1, JSON.stringify(sub177p.business));
+  const ADV177p = PHOTO + 'M'.repeat(120);
+  const ADH177p = PHOTO + 'N'.repeat(120);
+  const VID177p = 'data:video/mp4;base64,' + 'P'.repeat(150);
+  const adV177p = await api('/api/upload-business-ad', { token: acc177p.token, business_id: biz177p.business.id, format: 'vertical', image: ADV177p, text: 'Vertical 177p ' + RUN });
+  const adH177p = await api('/api/upload-business-ad', { token: acc177p.token, business_id: biz177p.business.id, format: 'horizontal', image: ADH177p, text: 'Horizontal 177p ' + RUN });
+  const adVid177p = await api('/api/upload-business-ad', { token: acc177p.token, business_id: biz177p.business.id, format: 'video', video: VID177p, text: 'Video 177p ' + RUN });
+  check('v1.7.7: Premium sube los 3 formatos y quedan activos', adV177p.ok && adH177p.ok && adVid177p.ok, JSON.stringify([adV177p, adH177p, adVid177p]));
+  const pub177p = await api('/api/ads');
+  check('v1.7.7: en toda la app salen vertical y horizontal Premium, NUNCA el video', (pub177p.ads || []).some(a => a.business_id === biz177p.business.id && a.format === 'vertical' && a.image === ADV177p) && (pub177p.ads || []).some(a => a.business_id === biz177p.business.id && a.format === 'horizontal' && a.banner_image === ADH177p) && !(pub177p.ads || []).some(a => a.format === 'video'), JSON.stringify(pub177p.ads));
+  const entryVids177 = [];
+  for (let i = 0; i < 10; i++) { const e177 = await api('/api/entry-ad?entry=negocios'); if (e177.ok && e177.ad) entryVids177.push(e177.ad.format); }
+  check('v1.7.7: el flotante de entrada nunca trae video (10 sorteos)', entryVids177.length > 0 && !entryVids177.includes('video'), JSON.stringify(entryVids177));
+  // El reemplazo también aplica en Premium, en los 3 formatos.
+  const adV177p2 = await api('/api/upload-business-ad', { token: acc177p.token, business_id: biz177p.business.id, format: 'vertical', image: PHOTO + 'Q'.repeat(120), text: 'Vertical 177p2 ' + RUN });
+  const adH177p2 = await api('/api/upload-business-ad', { token: acc177p.token, business_id: biz177p.business.id, format: 'horizontal', image: PHOTO + 'R'.repeat(120), text: 'Horizontal 177p2 ' + RUN });
+  const adVid177p2 = await api('/api/upload-business-ad', { token: acc177p.token, business_id: biz177p.business.id, format: 'video', video: 'data:video/mp4;base64,' + 'S'.repeat(150), text: 'Video 177p2 ' + RUN });
+  check('v1.7.7: en Premium, subir otro anuncio del mismo formato reemplaza el anterior (los 3 formatos)', adV177p2.ok && adV177p2.replaced === 1 && adH177p2.ok && adH177p2.replaced === 1 && adVid177p2.ok && adVid177p2.replaced === 1, JSON.stringify([adV177p2, adH177p2, adVid177p2]));
+  const ads177p2 = await api('/api/admin-business-ads?token=' + ADM.token);
+  const oldV177p = (ads177p2.ads || []).find(a => a.text === 'Vertical 177p ' + RUN);
+  const oldVid177p = (ads177p2.ads || []).find(a => a.text === 'Video 177p ' + RUN);
+  check('v1.7.7: los anuncios Premium viejos quedaron desactivados', oldV177p && oldV177p.status === 'rechazado' && oldVid177p && oldVid177p.status === 'rechazado', JSON.stringify([oldV177p, oldVid177p]));
+  const pop177p = new Set();
+  for (let i = 0; i < 12; i++) { const r177 = await api('/api/business?id=' + biz177p.business.id + '&token=' + li1.token); if (r177.ok && r177.business.approved_ad_popup) pop177p.add(r177.business.approved_ad_popup.format + ':' + (r177.business.approved_ad_popup.image || r177.business.approved_ad_popup.video)); }
+  check('v1.7.7: la bienvenida Premium sortea solo entre el vertical nuevo y el video nuevo', pop177p.size === 2 && [...pop177p].every(s => s.endsWith('Q'.repeat(120)) || s.endsWith('S'.repeat(150))), JSON.stringify([...pop177p]));
+  // (f) Migración: Premium con dos verticales activas se queda con la
+  // más reciente; el video activo de un Free se desactiva.
+  const MIGV177a = PHOTO + 'T'.repeat(120);
+  const MIGV177b = PHOTO + 'U'.repeat(120);
+  const MIGVID177 = 'data:video/mp4;base64,' + 'V'.repeat(150);
+  {
+    const { DatabaseSync } = require('node:sqlite');
+    const dbPath = path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'sanfergo.db');
+    const tdb = new DatabaseSync(dbPath);
+    tdb.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status) VALUES (?,?,?,?,?,?, 'aprobado')`).run(biz177p.business.id, MIGV177a, null, 'Migración 177a ' + RUN, 'vertical', 'propio');
+    tdb.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status) VALUES (?,?,?,?,?,?, 'aprobado')`).run(biz177p.business.id, MIGV177b, null, 'Migración 177b ' + RUN, 'vertical', 'propio');
+    tdb.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status) VALUES (?,?,?,?,?,?, 'aprobado')`).run(biz177f.business.id, '', MIGVID177, 'Migración 177v ' + RUN, 'video', 'propio');
+    tdb.close();
+  }
+  const ads177m = await api('/api/admin-business-ads?token=' + ADM.token);
+  const m177a = (ads177m.ads || []).find(a => a.text === 'Migración 177a ' + RUN);
+  const m177b = (ads177m.ads || []).find(a => a.text === 'Migración 177b ' + RUN);
+  const m177v = (ads177m.ads || []).find(a => a.text === 'Migración 177v ' + RUN);
+  check('v1.7.7: la migración deja solo el vertical Premium más reciente y desactiva el video Free', m177a && m177a.status === 'rechazado' && m177b && m177b.status === 'aprobado' && m177v && m177v.status === 'rechazado', JSON.stringify([m177a, m177b, m177v]));
+  const pop177f = new Set();
+  for (let i = 0; i < 8; i++) { const r177 = await api('/api/business?id=' + biz177f.business.id + '&token=' + li1.token); if (r177.ok && r177.business.approved_ad_popup) pop177f.add(r177.business.approved_ad_popup.format); }
+  check('v1.7.7: tras la migración, la bienvenida Free solo muestra el vertical (el video ya no sale)', pop177f.size === 1 && pop177f.has('vertical'), JSON.stringify([...pop177f]));
+  const lockClose177 = await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: true });
+  check('v1.7.7: el candado de Negocios vuelve a cerrarse al final de la sección', lockClose177.ok && lockClose177.negocios_locked === true, JSON.stringify(lockClose177));
   console.log('== Listados ==');
   const all = await api('/api/requests');
   check('listar solicitudes con ofertas', all.ok && all.requests.length >= 4 && all.requests.every(r => Array.isArray(r.offers)));

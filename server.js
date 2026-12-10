@@ -1013,7 +1013,8 @@ async function api(req, res, pathname) {
   // v1.6.8 (migración de las publicidades que quedaron 'pendiente' antes
   // de esta versión): ya no hay revisión para el propio perfil, así que
   // se aprueban solas y, si el negocio es Premium ahora mismo, se
-  // publican en toda la app (igual que la vieja aprobación del admin).
+  // publican en toda la app (igual que la vieja aprobación del admin;
+  // v1.7.7: solo horizontal y vertical, el video no se publica).
   // Es idempotente y barata: cuando ya no quedan pendientes no hace nada.
   try {
     const pendMig = db.prepare(`SELECT * FROM business_ads WHERE status='pendiente'`).all();
@@ -1045,7 +1046,39 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, los duplicados siguen y la subida los reemplaza */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.6' });
+  // v1.7.7 (nuevas reglas de anuncios: Premium máx. 3, uno por formato
+  // con reemplazo; Free solo horizontal+vertical, sin video; el video
+  // nunca sale en toda la app): (a) los negocios Premium que acumularon
+  // varios anuncios activos del mismo formato se quedan solo con el más
+  // reciente (igual que v1.6.9 hizo con Free); (b) los videos aprobados
+  // de negocios Free se desactivan — su bienvenida solo muestra el
+  // vertical; (c) ningún video queda en toda la app: las filas de ads
+  // con formato video se apagan y se sueltan (el video Premium sigue
+  // aprobado en su propio perfil). Idempotente.
+  try {
+    const dupPrem = db.prepare(`SELECT business_id, format, MAX(id) AS keepId FROM business_ads WHERE status='aprobado' GROUP BY business_id, format`).all();
+    for (const g of dupPrem) {
+      const bb = db.prepare('SELECT * FROM businesses WHERE id=?').get(g.business_id);
+      if (!bb || !businessIsPremium(bb)) continue;
+      const keep = db.prepare(`SELECT ads_id FROM business_ads WHERE id=?`).get(g.keepId);
+      const olds = db.prepare(`SELECT id, ads_id FROM business_ads WHERE business_id=? AND format=? AND status='aprobado' AND id<>?`).all(g.business_id, g.format, g.keepId);
+      for (const o of olds) {
+        // La fila de ads es UNA por negocio y formato y la comparte el
+        // anuncio que sobrevive: solo se apaga si es otra distinta.
+        if (o.ads_id && o.ads_id !== (keep && keep.ads_id)) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(o.ads_id);
+        db.prepare(`UPDATE business_ads SET status='rechazado', ads_id=NULL WHERE id=?`).run(o.id);
+      }
+    }
+    const vids = db.prepare(`SELECT ba.id, ba.ads_id, ba.business_id FROM business_ads ba WHERE ba.status='aprobado' AND ba.format='video'`).all();
+    for (const v of vids) {
+      const bb = db.prepare('SELECT * FROM businesses WHERE id=?').get(v.business_id);
+      if (v.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(v.ads_id);
+      if (bb && !businessIsPremium(bb)) db.prepare(`UPDATE business_ads SET status='rechazado', ads_id=NULL WHERE id=?`).run(v.id);
+      else db.prepare(`UPDATE business_ads SET ads_id=NULL WHERE id=?`).run(v.id);
+    }
+  } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
+
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.7' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1582,6 +1615,10 @@ async function api(req, res, pathname) {
   // su perfil (popup/banner propio, gratis). Los anuncios del admin
   // (sin fila en business_ads) se muestran como antes.
   function adVisibleAppWide(a){
+    // (v1.7.7) El video NUNCA sale en toda la app: solo vive en el
+    // perfil del negocio (popup al abrirlo). Aunque quede una fila
+    // vieja con formato video en ads, aquí se esconde.
+    if (a.format === 'video') return false;
     const ba = db.prepare(`SELECT * FROM business_ads WHERE ads_id=? ORDER BY id DESC LIMIT 1`).get(a.id);
     if(!ba) return true;
     if(ba.status !== 'aprobado') return false;
@@ -1595,10 +1632,10 @@ async function api(req, res, pathname) {
     const entry = String(q.get('entry') || 'viajes');
     if (!AD_ENTRIES.includes(entry)) return send(res, 400, { ok: false, error: 'Entrada no válida: viajes, negocios o mandados.' });
     const all = db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id ASC').all()
-      // El flotante de entrada es el anuncio con su imagen vertical
-      // ('image') o su video ('video'); el banner del panel vive en
-      // 'banner_image' y nunca rota como flotante.
-      .filter(a => (a.image || a.video) && adEntries(a).includes(entry) && adVisibleAppWide(a)).map(adWithBusiness);
+      // (v1.7.7) El flotante muestra la imagen vertical ('image') o la
+      // horizontal ('banner_image') de un negocio Premium; el video
+      // nunca sale en toda la app (adVisibleAppWide también lo esconde).
+      .filter(a => (a.image || a.banner_image) && adEntries(a).includes(entry) && adVisibleAppWide(a)).map(adWithBusiness);
     if (!all.length) return send(res, 200, { ok: true, ad: null });
     // Sorteo AL AZAR entre TODOS los anuncios activos de esta entrada, sin
     // preferencia por historial: con historial la persona también debe ver
@@ -2012,22 +2049,22 @@ async function api(req, res, pathname) {
   // La dueña sube su publicidad desde el engranaje de su perfil: GRATIS
   // para todos los negocios (sin pago y sin Premium). Tres formatos:
   // 'vertical' (imagen 9:16, popup al abrir su perfil), 'horizontal'
-  // (imagen 16:9, banner dentro de su perfil) y 'video' (video de
-  // inicio, popup con video al abrir su perfil). SIN revisión y SIN
-  // alcance elegido: al subirla queda activa en su propio perfil desde
-  // ahorita; si el negocio es Premium ($100 al mes), TODOS sus anuncios
-  // salen también en toda la app (carrusel/flotante/inicio, en rotación
-  // al azar con los demás Premium) y, si el Premium vence, vuelven a ser
-  // solo de su perfil. (v1.6.9) Límite Free: un solo anuncio activo por
-  // formato — al subir uno nuevo se reemplaza el anterior del mismo
-  // formato (Premium no tiene límite). ads_id enlaza el anuncio de toda
-  // la app que se creó al subirla o al activar el Premium (un anuncio
-  // por negocio y formato). El admin solo puede quitar una publicidad
-  // (rechazarla).
+  // (v1.7.7) Reglas nuevas: Premium máx. 3 anuncios (uno por formato:
+  // vertical, horizontal y video), con reemplazo al subir uno nuevo
+  // del mismo formato; Free máx. 2 (horizontal + vertical, sin video).
+  // En toda la app solo salen horizontal y vertical de negocios
+  // Premium (carrusel/flotante/inicio, en rotación al azar); el video
+  // solo vive en su propio perfil (popup al abrir el negocio). Si el
+  // Premium vence, vuelven a ser solo de su perfil. ads_id enlaza el
+  // anuncio de toda la app que se creó al subirla o al activar el
+  // Premium (un anuncio por negocio y formato). El admin solo puede
+  // quitar una publicidad (rechazarla).
   // Publica la publicidad app-wide de un negocio en la tabla ads (un
   // anuncio por negocio y formato). Solo si el negocio es Premium
   // ahora mismo; si no, no se crea nada (queda pendiente de Premium).
+  // (v1.7.7) El video NUNCA se publica en toda la app.
   function publishBizAdAppWide(ba){
+    if ((ba.format || 'horizontal') === 'video') return null;
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ba.business_id);
     if(!b || !businessIsPremium(b)) return null;
     const fmt = ba.format || 'horizontal';
@@ -2044,11 +2081,12 @@ async function api(req, res, pathname) {
       .run(ba.text, null, media.image, media.banner_image, media.video, fmt, ba.business_id, ba.text, JSON.stringify(entries));
     return r.lastInsertRowid;
   }
-  // Al pagar/activar el Premium, TODA la publicidad aprobada del negocio
-  // (vertical, horizontal y video) se coloca SOLA en toda la app, sin
-  // que la dueña haga nada más; si el Premium vence, /api/ads y
-  // /api/entry-ad la esconden solas (filtro por Premium actual) y la
-  // publicidad vuelve a ser solo de su perfil.
+  // Al pagar/activar el Premium, la publicidad aprobada del negocio
+  // (horizontal y vertical) se coloca SOLA en toda la app, sin que la
+  // dueña haga nada más; el video se queda solo en su perfil (v1.7.7:
+  // publishBizAdAppWide ya no publica videos). Si el Premium vence,
+  // /api/ads y /api/entry-ad la esconden solas (filtro por Premium
+  // actual) y la publicidad vuelve a ser solo de su perfil.
   function syncBizAppWideAds(businessId){
     const rows = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' ORDER BY id ASC`).all(businessId);
     for(const ba of rows){
@@ -2065,6 +2103,9 @@ async function api(req, res, pathname) {
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden subir su publicidad.' });
     const format = body.format === undefined ? 'horizontal' : String(body.format);
     if (!['vertical', 'horizontal', 'video'].includes(format)) return send(res, 400, { ok: false, error: 'Formato no válido: vertical, horizontal o video.' });
+    // (v1.7.7) El video de inicio es solo Premium: un negocio Free no
+    // puede subir video (solo horizontal + vertical).
+    if (format === 'video' && !businessIsPremium(b)) return send(res, 400, { ok: false, error: 'El video de inicio es solo para negocios Premium ($100 al mes). Con la versión gratis puedes subir tu publicidad en horizontal y en vertical.' });
     // (v1.6.8) Ya no hay alcance elegido ni revisión: el anuncio queda
     // activo en su propio perfil desde ahorita; el Premium decide solo
     // si también sale en toda la app. El 'scope' que mande un cliente
@@ -2078,15 +2119,14 @@ async function api(req, res, pathname) {
       image = String(body.image);
     }
     const text = String(body.text || '').trim().slice(0, 120) || null;
-    // (v1.6.9) Límite Free: un solo anuncio activo por formato. Si el
-    // negocio NO es Premium y ya tiene un anuncio activo de este
-    // formato, el nuevo lo REEMPLAZA: el anterior se desactiva y nunca
-    // vuelve a salir (ni en su perfil ni en la bienvenida al azar).
-    // Premium no tiene límite: el más reciente es el que se ve y el
-    // anterior queda activo (el admin, al quitar el nuevo, vuelve al
-    // anterior, como en v1.6.8).
+    // (v1.7.7) Tope por formato para TODOS: un solo anuncio activo por
+    // formato (Premium: máx. 3, uno por formato; Free: máx. 2,
+    // horizontal + vertical, el video ya se rechazó arriba). Al subir
+    // uno nuevo se REEMPLAZA el anterior del mismo formato: el anterior
+    // se desactiva y nunca vuelve a salir (ni en su perfil ni en la
+    // bienvenida al azar).
     let replaced = 0;
-    if (!businessIsPremium(b)) {
+    {
       const prev = db.prepare(`SELECT id, ads_id FROM business_ads WHERE business_id=? AND format=? AND status='aprobado'`).all(b.id, format);
       for (const p of prev) {
         if (p.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(p.ads_id);
@@ -2123,8 +2163,10 @@ async function api(req, res, pathname) {
       if (!b || b.status !== 'activo') return send(res, 400, { ok: false, error: 'El negocio debe estar activo para publicar su publicidad.' });
       // (v1.6.8) Ya no hay revisión: aprobar solo vuelve a activar una
       // publicidad que el admin había quitado. Si el negocio es Premium
-      // ahora mismo, se publica en toda la app; si no, queda activa
-      // solo en su propio perfil (popup/banner desde /api/business).
+      // ahora mismo, se publica en toda la app (v1.7.7: solo horizontal
+      // y vertical; el video se queda en su perfil); si no, queda
+      // activa solo en su propio perfil (popup/banner desde
+      // /api/business).
       const adsId = publishBizAdAppWide(ba);
       if (adsId) db.prepare(`UPDATE business_ads SET status='aprobado', ads_id=? WHERE id=?`).run(adsId, ba.id);
       else db.prepare(`UPDATE business_ads SET status='aprobado' WHERE id=?`).run(ba.id);
