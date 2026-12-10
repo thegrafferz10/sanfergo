@@ -331,9 +331,9 @@ CREATE TABLE IF NOT EXISTS business_photos (
   created_at TEXT DEFAULT (datetime('now'))
 );
 -- Publicidad subida por el negocio (v1.6.3): la dueña sube imagen +
--- texto corto; queda 'pendiente' hasta que el admin la aprueba (entonces
--- sale en el carrusel de Negocios como banner del negocio) o la rechaza.
--- ads_id enlaza el anuncio del carrusel que se creó al aprobarla.
+-- texto corto; desde v1.6.8 queda 'aprobado' desde ahorita (sin
+-- revisión) y sale en su propio perfil; si el negocio es Premium,
+-- también en toda la app. ads_id enlaza el anuncio del carrusel.
 CREATE TABLE IF NOT EXISTS business_ads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   business_id INTEGER NOT NULL, image TEXT NOT NULL, text TEXT,
@@ -1005,7 +1005,23 @@ async function api(req, res, pathname) {
   const body = req.method === 'POST' ? await readBody(req) : {};
   const q = new URL(req.url, 'http://x').searchParams;
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.6.7' });
+  // v1.6.8 (migración de las publicidades que quedaron 'pendiente' antes
+  // de esta versión): ya no hay revisión para el propio perfil, así que
+  // se aprueban solas y, si el negocio es Premium ahora mismo, se
+  // publican en toda la app (igual que la vieja aprobación del admin).
+  // Es idempotente y barata: cuando ya no quedan pendientes no hace nada.
+  try {
+    const pendMig = db.prepare(`SELECT * FROM business_ads WHERE status='pendiente'`).all();
+    for (const ba of pendMig) {
+      const bb = db.prepare('SELECT * FROM businesses WHERE id=?').get(ba.business_id);
+      if (!bb || bb.status !== 'activo') continue; // suspendida: la revisa el admin
+      db.prepare(`UPDATE business_ads SET status='aprobado' WHERE id=?`).run(ba.id);
+      const adsId = publishBizAdAppWide(ba);
+      if (adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, ba.id);
+    }
+  } catch (e) { /* si falla, la publicidad sigue pendiente y el admin la ve */ }
+
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.6.8' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1535,15 +1551,16 @@ async function api(req, res, pathname) {
     if (a.business_id) { const b = db.prepare('SELECT name FROM businesses WHERE id=?').get(a.business_id); businessName = b ? b.name : null; }
     return { ...a, entries: adEntries(a), business_name: businessName };
   }
-  // v1.6.4: un anuncio de un negocio solo sale en toda la app (carrusel,
-  // flotante de entrada, inicio) si su publicidad es scope='app', está
-  // aprobada y el negocio es Premium AHORA MISMO. Sin Premium, la
-  // publicidad es solo de su perfil (popup/banner propio, gratis). Los
-  // anuncios del admin (sin fila en business_ads) se muestran como antes.
+  // v1.6.8: un anuncio de un negocio sale en toda la app (carrusel,
+  // flotante de entrada, inicio) si está aprobado y el negocio es
+  // Premium AHORA MISMO. Ya no hay alcance elegido: el Premium lo
+  // pone en toda la app solo; sin Premium, la publicidad es solo de
+  // su perfil (popup/banner propio, gratis). Los anuncios del admin
+  // (sin fila en business_ads) se muestran como antes.
   function adVisibleAppWide(a){
     const ba = db.prepare(`SELECT * FROM business_ads WHERE ads_id=? ORDER BY id DESC LIMIT 1`).get(a.id);
     if(!ba) return true;
-    if(ba.status !== 'aprobado' || ba.scope !== 'app') return false;
+    if(ba.status !== 'aprobado') return false;
     const b = db.prepare('SELECT premium_until FROM businesses WHERE id=?').get(a.business_id);
     return businessIsPremium(b);
   }
@@ -1703,7 +1720,9 @@ async function api(req, res, pathname) {
     // v1.6.4: la publicidad propia aprobada del negocio (gratis, con o sin
     // Premium): la vertical o el video salen como popup al abrir el
     // perfil; la horizontal sale como banner dentro del perfil.
-    out.approved_ad_popup = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY id DESC LIMIT 1`).get(b.id) || null;
+    // (v1.6.8) Bienvenida al azar: si el negocio tiene vertical Y video,
+    // cada vez que se abre el perfil se sortea UNO solo (nunca los dos).
+    out.approved_ad_popup = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY RANDOM() LIMIT 1`).get(b.id) || null;
     out.approved_ad_banner = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format='horizontal' ORDER BY id DESC LIMIT 1`).get(b.id) || null;
     return send(res, 200, { ok: true, business: out });
   }
@@ -1952,18 +1971,19 @@ async function api(req, res, pathname) {
     db.prepare('DELETE FROM business_photos WHERE id=?').run(ph.id);
     return send(res, 200, { ok: true });
   }
-  // ---- Publicidad del negocio (v1.6.3, formatos y alcance v1.6.4) ----
+  // ---- Publicidad del negocio (v1.6.3, formatos v1.6.4, reglas v1.6.8) ----
   // La dueña sube su publicidad desde el engranaje de su perfil: GRATIS
   // para todos los negocios (sin pago y sin Premium). Tres formatos:
   // 'vertical' (imagen 9:16, popup al abrir su perfil), 'horizontal'
   // (imagen 16:9, banner dentro de su perfil) y 'video' (video de
-  // inicio, popup con video al abrir su perfil). Alcance: 'propio' (solo
-  // su perfil, gratis) o 'app' (toda la aplicación, Premium). Queda
-  // 'pendiente' hasta que el admin la aprueba o la rechaza. La
-  // publicidad propia (popup/banner) no necesita Premium; la app-wide
-  // sale en el carrusel/flotante/inicio SOLO mientras el negocio es
-  // Premium. ads_id enlaza el anuncio de toda la app que se creó al
-  // aprobarla (un anuncio por negocio y formato).
+  // inicio, popup con video al abrir su perfil). SIN revisión y SIN
+  // alcance elegido: al subirla queda activa en su propio perfil desde
+  // ahorita; si el negocio es Premium ($100 al mes), TODOS sus anuncios
+  // salen también en toda la app (carrusel/flotante/inicio, en rotación
+  // al azar con los demás Premium) y, si el Premium vence, vuelven a ser
+  // solo de su perfil. ads_id enlaza el anuncio de toda la app que se
+  // creó al subirla o al activar el Premium (un anuncio por negocio y
+  // formato). El admin solo puede quitar una publicidad (rechazarla).
   // Publica la publicidad app-wide de un negocio en la tabla ads (un
   // anuncio por negocio y formato). Solo si el negocio es Premium
   // ahora mismo; si no, no se crea nada (queda pendiente de Premium).
@@ -1984,12 +2004,13 @@ async function api(req, res, pathname) {
       .run(ba.text, null, media.image, media.banner_image, media.video, fmt, ba.business_id, ba.text, JSON.stringify(entries));
     return r.lastInsertRowid;
   }
-  // Al pagar/activar el Premium, la publicidad app-wide aprobada se
-  // coloca SOLA en toda la app, sin que la dueña haga nada más; si el
-  // Premium vence, /api/ads y /api/entry-ad la esconden solas (filtro
-  // por Premium actual) y la publicidad vuelve a ser solo de su perfil.
+  // Al pagar/activar el Premium, TODA la publicidad aprobada del negocio
+  // (vertical, horizontal y video) se coloca SOLA en toda la app, sin
+  // que la dueña haga nada más; si el Premium vence, /api/ads y
+  // /api/entry-ad la esconden solas (filtro por Premium actual) y la
+  // publicidad vuelve a ser solo de su perfil.
   function syncBizAppWideAds(businessId){
-    const rows = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND scope='app' ORDER BY id ASC`).all(businessId);
+    const rows = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' ORDER BY id ASC`).all(businessId);
     for(const ba of rows){
       const adsId = publishBizAdAppWide(ba);
       if(adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, ba.id);
@@ -2004,18 +2025,27 @@ async function api(req, res, pathname) {
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden subir su publicidad.' });
     const format = body.format === undefined ? 'horizontal' : String(body.format);
     if (!['vertical', 'horizontal', 'video'].includes(format)) return send(res, 400, { ok: false, error: 'Formato no válido: vertical, horizontal o video.' });
-    const scope = body.scope === undefined ? 'app' : String(body.scope);
-    if (!['propio', 'app'].includes(scope)) return send(res, 400, { ok: false, error: 'Alcance no válido: solo en mi negocio o en toda la aplicación.' });
+    // (v1.6.8) Ya no hay alcance elegido ni revisión: el anuncio queda
+    // activo en su propio perfil desde ahorita; el Premium decide solo
+    // si también sale en toda la app. El 'scope' que mande un cliente
+    // viejo se ignora (queda guardado como 'propio').
     let image = '', video = null;
     if (format === 'video') {
-      if (!body.video || String(body.video).length < 100 || !String(body.video).startsWith('data:video/')) return send(res, 400, { ok: false, error: 'El video de inicio es solo video: sube un video para mandarlo a revisión.' });
+      if (!body.video || String(body.video).length < 100 || !String(body.video).startsWith('data:video/')) return send(res, 400, { ok: false, error: 'El video de inicio es solo video: sube un video.' });
       video = String(body.video);
     } else {
-      if (!body.image || String(body.image).length < 100) return send(res, 400, { ok: false, error: 'La publicidad es solo imagen: sube una imagen para mandarla a revisión.' });
+      if (!body.image || String(body.image).length < 100) return send(res, 400, { ok: false, error: 'La publicidad es solo imagen: sube una imagen.' });
       image = String(body.image);
     }
     const text = String(body.text || '').trim().slice(0, 120) || null;
-    const r = db.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status) VALUES (?,?,?,?,?,?,'pendiente')`).run(b.id, image, video, text, format, scope);
+    const r = db.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status) VALUES (?,?,?,?,?,'propio','aprobado')`).run(b.id, image, video, text, format);
+    const ad = db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid);
+    // (v1.6.8) Si el negocio ya es Premium, el anuncio sale en toda la
+    // app desde ahorita, sin esperar nada.
+    if (businessIsPremium(b)) {
+      const adsId = publishBizAdAppWide(ad);
+      if (adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, ad.id);
+    }
     return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid) });
   }
   if (pathname === '/api/admin-business-ads') {
@@ -2035,20 +2065,31 @@ async function api(req, res, pathname) {
     if (status === 'aprobado') {
       const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ba.business_id);
       if (!b || b.status !== 'activo') return send(res, 400, { ok: false, error: 'El negocio debe estar activo para publicar su publicidad.' });
-      // Solo 'propio' (su perfil, gratis): no toca la tabla ads; el
-      // popup/banner propio se sirve desde /api/business. Solo 'app':
-      // se publica en toda la app si el negocio es Premium ahora mismo;
-      // si no es Premium, queda aprobada pero sin salir en la app hasta
-      // que active el Premium (syncBizAppWideAds al suscribirse).
-      if (ba.scope === 'app') {
-        const adsId = publishBizAdAppWide(ba);
-        db.prepare(`UPDATE business_ads SET status='aprobado', ads_id=? WHERE id=?`).run(adsId, ba.id);
-      } else {
-        db.prepare(`UPDATE business_ads SET status='aprobado' WHERE id=?`).run(ba.id);
-      }
+      // (v1.6.8) Ya no hay revisión: aprobar solo vuelve a activar una
+      // publicidad que el admin había quitado. Si el negocio es Premium
+      // ahora mismo, se publica en toda la app; si no, queda activa
+      // solo en su propio perfil (popup/banner desde /api/business).
+      const adsId = publishBizAdAppWide(ba);
+      if (adsId) db.prepare(`UPDATE business_ads SET status='aprobado', ads_id=? WHERE id=?`).run(adsId, ba.id);
+      else db.prepare(`UPDATE business_ads SET status='aprobado' WHERE id=?`).run(ba.id);
     } else {
-      if (ba.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(ba.ads_id);
-      db.prepare(`UPDATE business_ads SET status='rechazado' WHERE id=?`).run(ba.id);
+      // (v1.6.8) Quitar ESTA publicidad: si hay otra aprobada del mismo
+      // negocio y formato, esa vuelve a ser la que se ve en toda la app
+      // (se republica con su imagen); si no queda ninguna, se apaga el
+      // anuncio. En su perfil siempre manda la aprobada más reciente.
+      const other = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND format=? AND status='aprobado' AND id<>? ORDER BY id DESC LIMIT 1`).get(ba.business_id, ba.format, ba.id);
+      if (other) {
+        const adsId = publishBizAdAppWide(other);
+        if (adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, other.id);
+        else if (ba.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(ba.ads_id);
+      } else if (ba.ads_id) {
+        db.prepare('UPDATE ads SET active=0 WHERE id=?').run(ba.ads_id);
+      }
+      // (v1.6.8) Al quitarla se suelta su enlace al anuncio de toda la
+      // app: si no, adVisibleAppWide seguiría viendo esta fila rechazada
+      // como la más reciente del anuncio y lo escondería aunque otra
+      // aprobada del mismo formato haya vuelto a publicarse.
+      db.prepare(`UPDATE business_ads SET status='rechazado', ads_id=NULL WHERE id=?`).run(ba.id);
     }
     return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(ba.id) });
   }
