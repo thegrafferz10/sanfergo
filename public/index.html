@@ -722,7 +722,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.6.8'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.6.9'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -8329,6 +8329,13 @@ function bizAdDialogHtml(b){
   // negocio desde ahorita, sin revisión; si el negocio es Premium,
   // también aparece en toda la aplicación, solo.
   const fmtBtn = (f, icon, label, hint)=>'<button type="button" class="pay-opt '+(fmt===f?'sel':'')+'" style="text-align:left;display:flex;gap:12px;align-items:center;padding:16px;border-radius:16px" onclick="bizAdFormat=\''+f+'\';bizAdPhoto=null;bizAdVideo=null;renderNegocios()"><span style="font-size:28px;flex:none">'+icon+'</span><span style="min-width:0"><span style="font-size:17px">'+label+'</span><div style="font-size:13px;font-weight:400;color:var(--muted);margin-top:2px">'+hint+'</div></span></button>';
+  // (v1.6.9) Límite Free: un solo anuncio activo por formato. En la
+  // versión gratis, debajo de cada tarjeta se avisa si ya hay un
+  // anuncio en ese formato: subir uno nuevo lo reemplaza. Premium no
+  // tiene límite y no ve el aviso.
+  const fmtName = f => f==='video' ? 'video de inicio' : 'anuncio en '+f;
+  const fmtNote = f => (!b.is_premium && (b.active_ad_formats||[]).includes(f)) ? '<div class="muted" style="font-size:12px;margin-top:4px">Ya tienes un '+fmtName(f)+' — al subir uno nuevo se reemplaza el anterior.</div>' : '';
+  const fmtCard = (f, icon, label, hint)=>'<div>'+fmtBtn(f,icon,label,hint)+fmtNote(f)+'</div>';
   let media = '';
   if(fmt === 'video'){
     media = '<div class="photobox"><b>Video de inicio *</b><div class="muted">Video corto (máx. 5 MB): sale al abrir tu negocio, sin sonido.</div><div id="biz-ad-prev">'+(bizAdVideo?'<video src="'+bizAdVideo+'" muted playsinline controls style="width:100%;max-height:220px;border-radius:12px;background:#000"></video>':'')+'</div><input type="file" accept="video/*" onchange="fileToVideo(this, d=>{bizAdVideo=d; document.getElementById(\'biz-ad-prev\').innerHTML=\'<video src=\'+JSON.stringify(d)+\' muted playsinline controls style=\\\'width:100%;max-height:220px;border-radius:12px;background:#000\\\'></video>\';})"></div>';
@@ -8338,9 +8345,9 @@ function bizAdDialogHtml(b){
   return '<div class="card white">'
     + '<p class="muted mt"><b>Sube tu publicidad gratis.</b> Tu anuncio sale en tu negocio desde ahorita, sin revisión. Si tu negocio es Premium ($100 al mes), tu anuncio también aparece en toda la aplicación.</p>'
     + '<label class="mt">Formato del anuncio</label><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">'
-    + fmtBtn('vertical','📱','Publicidad en vertical','Imagen 9:16 · popup al abrir tu negocio')
-    + fmtBtn('horizontal','🖼️','Publicidad en horizontal','Imagen 16:9 · banner dentro de tu perfil')
-    + fmtBtn('video','🎬','Video de inicio','Video corto · popup al abrir tu negocio')
+    + fmtCard('vertical','📱','Publicidad en vertical','Imagen 9:16 · popup al abrir tu negocio')
+    + fmtCard('horizontal','🖼️','Publicidad en horizontal','Imagen 16:9 · banner dentro de tu perfil')
+    + fmtCard('video','🎬','Video de inicio','Video corto · popup al abrir tu negocio')
     + '</div>'
     + media
     + '<label class="mt">Texto corto (opcional)</label><input id="biz-ad-text" maxlength="120" placeholder="Ej. Pan recién horneado todos los días">'
@@ -8356,9 +8363,13 @@ async function bizAdUpload(){
     // (v1.6.8) Sin revisión y sin alcance elegido: el anuncio queda
     // activo en su propio perfil desde ahorita; si el negocio es
     // Premium, también sale en toda la app solo.
-    await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt, image: fmt === 'video' ? null : bizAdPhoto, video: fmt === 'video' ? bizAdVideo : null, text });
+    const r = await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt, image: fmt === 'video' ? null : bizAdPhoto, video: fmt === 'video' ? bizAdVideo : null, text });
     bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null;
-    toast('Tu publicidad ya está activa en tu negocio.'); bizScreen='detail'; renderBizDetail();
+    // (v1.6.9) Si reemplazó el anuncio anterior del mismo formato
+    // (solo en Free), el aviso lo dice.
+    if(r.replaced) toast('Tu publicidad ya está activa en tu negocio. Reemplazó '+(fmt==='video'?'tu video de inicio anterior':'tu anuncio anterior en '+fmt)+'.');
+    else toast('Tu publicidad ya está activa en tu negocio.');
+    bizScreen='detail'; renderBizDetail();
   } catch(e){ toast(e.message); }
 }
 function bizCartAdd(pid){ bizCartSet(pid, 1); }
