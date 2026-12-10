@@ -411,6 +411,19 @@ input[type=file]{padding:8px}
 #entry-ad-overlay .adfoot .pub,#biz-ad-popup .adfoot .pub{font-size:11px;color:#b45309;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
 #entry-ad-overlay .adfoot h2,#biz-ad-popup .adfoot h2{font-size:22px;margin-top:2px}
 #entry-ad-overlay .adfoot .btn,#biz-ad-popup .adfoot .btn{background:#14532d;margin-top:10px}
+/* (v1.7.3) Bienvenida estilo NIVO, aprobado por el usuario: botones
+   BLANCOS, imagen vertical más chica y pie con icono de tienda. Solo el
+   popup propio (#biz-ad-popup): las reglas compartidas de arriba quedan
+   para el flotante de entrada, que no cambia. */
+#biz-ad-popup .adx{background:#fff;color:#111827}
+#biz-ad-popup .adfloat img{max-height:48vh;object-fit:cover}
+#biz-ad-popup .adinfo{padding:16px}
+#biz-ad-popup .adinfo-row{display:flex;gap:12px;align-items:center}
+#biz-ad-popup .adinfo-ic{flex:none;width:52px;height:52px;border-radius:50%;background:var(--green2);display:flex;align-items:center;justify-content:center}
+#biz-ad-popup .adinfo-row p{font-size:17px;line-height:1.35;margin:0}
+#biz-ad-popup .adinfo-div{border:0;border-top:1px solid var(--line);margin:16px 0 0}
+#biz-ad-popup .adinfo-cta{display:block;width:100%;text-align:center;padding:15px 18px;border-radius:999px;font-size:18px;font-weight:700;background:var(--green2);color:#fff;margin-top:16px;border:0;cursor:pointer}
+#biz-ad-popup .adinfo-foot{text-align:center;font-size:22px;font-weight:800;color:var(--dark);margin-top:16px}
 /* Detalle de la solicitud del chofer como flotante (v1.4.41, petición del
    usuario: al picarle a la notificación aparece como el anuncio, con la X
    arriba para cerrar): misma geometría que el anuncio de entrada — fondo
@@ -722,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.7.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.7.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7915,24 +7928,32 @@ function bizOwnAdBannerHtml(ad){
     + '<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#b45309;margin-top:4px">Publicidad</div></div>';
 }
 // Popup al abrir el perfil: la publicidad vertical o el video de inicio
-// aprobados del negocio. Tocar la imagen o fuera, o la X, lo cierra (ya
-// están en el negocio: no hay botón "Ver negocio"). El video va CON
-// sonido, autoplay y sin bucle; el botón de bocina lo silencia (y lo
-// vuelve a activar). El video ya no se cierra al tocarlo, para que sus
-// controles se puedan usar. (v1.7.1: antes iba en silencio.)
+// aprobados del negocio, estilo NIVO aprobado por el usuario (v1.7.3).
+// Arriba el medio: el video SIN controles (sin pausa, sin barra, sin
+// pantalla completa), CON sonido, autoplay y sin bucle; la imagen
+// vertical va más chica (max-height 48vh) para que quepa todo el popup.
+// Botones redondos BLANCOS arriba a la derecha: bocina + X en video,
+// solo X en imagen. Tocar el medio, o fuera, o la X, lo cierra. Abajo
+// sección blanca: icono de tienda + "Descubre uno de los mejores
+// negocios de SanFerGo.", divisor, botón verde "Ver negocio" (cierra el
+// popup y deja ver el negocio) y solo "SanFerGo" al pie. Sin píldora
+// "Negocio recomendado" ni estrella: el usuario las quitó para no copiar
+// a NIVO. La etiqueta vieja "Publicidad / nombre" ya no sale.
 function bizShowOwnAdPopup(ad, b){
   closeBizAdPopup();
   const ov = document.createElement('div');
   ov.id = 'biz-ad-popup';
-  const media = ad.format === 'video'
-    ? '<video id="biz-ad-popup-video" src="'+ad.video+'" autoplay playsinline controls></video>'
+  const isVideo = ad.format === 'video';
+  const media = isVideo
+    ? '<video id="biz-ad-popup-video" src="'+ad.video+'" autoplay playsinline onclick="closeBizAdPopup()"></video>'
     : '<img src="'+ad.image+'" alt="Publicidad" onclick="closeBizAdPopup()">';
   ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeBizAdPopup()">✕</button>'
-    + (ad.format === 'video' ? '<button id="biz-ad-popup-mute" class="adx" style="right:52px" aria-label="Silenciar video" onclick="bizAdPopupMuteToggle(event)">🔊</button>' : '')
+    + (isVideo ? '<button id="biz-ad-popup-mute" class="adx" style="right:68px" aria-label="Silenciar video" onclick="bizAdPopupMuteToggle(event)">🔊</button>' : '')
     + media
-    + '<div class="adfoot"><div class="pub">Publicidad</div><h2>'+esc(b.name)+'</h2>'
-    + (ad.text ? '<p class="muted mt">'+esc(ad.text)+'</p>' : '')
-    + '</div></div>';
+    + '<div class="adinfo"><div class="adinfo-row"><span class="adinfo-ic"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 21v-6h6v6"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/></svg></span><p>Descubre uno de los mejores negocios de <b style="color:var(--green2)">SanFerGo</b>.</p></div>'
+    + '<hr class="adinfo-div">'
+    + '<button type="button" class="adinfo-cta" onclick="closeBizAdPopup()">Ver negocio →</button>'
+    + '<div class="adinfo-foot">SanFer<span style="color:var(--orange)">Go</span></div></div></div>';
   ov.addEventListener('click', e=>{ if(e.target === ov) closeBizAdPopup(); });
   document.body.appendChild(ov);
 }
