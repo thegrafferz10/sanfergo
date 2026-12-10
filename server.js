@@ -876,7 +876,14 @@ function canManageBusiness(account, b) {
 // a 7 PM", "Lunes a sábado, 9 AM a 7 PM"). Días 0=Lunes..6=Domingo.
 // Si el texto no trae días ni horas válidas, null: el abierto/cerrado
 // queda en el interruptor manual de la dueña (no se inventa nada).
-const BIZ_DAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+// (v1.7.9) BUG v1.7.8: esta tabla tenía los días CON tilde ('miércoles',
+// 'sábado') pero bizNormDay quita las tildes del texto Y del nombre
+// buscado: indexOf('sabado') daba -1, el rango 'Lunes a sábado' se
+// caía al listado y ese listado tampoco encontraba 'sábado' en el texto
+// ya normalizado — el horario quedaba solo [0] (lunes) y el negocio
+// salía CERRADO de martes a domingo aunque el manual estuviera en 1.
+// La tabla ahora va SIN tildes, igual que el texto normalizado.
+const BIZ_DAY_NAMES = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
 function bizNormDay(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
 function bizParseSchedule(s) {
   const t = String(s || '');
@@ -1128,7 +1135,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.8' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.7.9' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1806,6 +1813,15 @@ async function api(req, res, pathname) {
     const list = db.prepare(`SELECT * FROM businesses WHERE status='activo' ORDER BY id ASC`).all()
       .map(publicBusiness)
       .sort((x, y) => (y.open - x.open) || (y.is_premium - x.is_premium) || (x.id - y.id));
+    return send(res, 200, { ok: true, businesses: list });
+  }
+  // (v1.7.9) Solo el abierto efectivo de cada negocio activo, sin fotos
+  // ni productos: es lo que el sondeo de apertura/cierre pide cada ~60 s
+  // para voltear el chip ABIERTO/CERRADO con la app ya abierta, sin
+  // bajar la lista completa (que pesa megabytes por las fotos base64).
+  if (pathname === '/api/business-open') {
+    const list = db.prepare(`SELECT id, open, schedule FROM businesses WHERE status='activo' ORDER BY id ASC`).all()
+      .map(b => ({ id: b.id, open: bizEffectiveOpen(b), open_manual: b.open ? 1 : 0 }));
     return send(res, 200, { ok: true, businesses: list });
   }
   if (pathname === '/api/business') {
