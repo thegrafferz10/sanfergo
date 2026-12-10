@@ -722,7 +722,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.7.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.7.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7689,7 +7689,7 @@ async function renderBizDetail(force){
     // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
     // Premium): la vertical o el video de inicio salen como popup, una
     // sola vez por cada vez que se abre el perfil (no en cada repintado).
-    if(cached.approved_ad_popup && bizAdPopupShownFor !== cached.id){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(cached.approved_ad_popup, cached); }
+    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } }
     paintBizDetail(cached);
     return;
   }
@@ -7701,7 +7701,7 @@ async function renderBizDetail(force){
     // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
     // Premium): la vertical o el video de inicio salen como popup, una
     // sola vez por cada vez que se abre el perfil (no en cada repintado).
-    if(b.approved_ad_popup && bizAdPopupShownFor !== b.id){ bizAdPopupShownFor = b.id; bizShowOwnAdPopup(b.approved_ad_popup, b); }
+    if(bizAdPopupShownFor !== b.id){ const pop = bizPickAdPopup(b); if(pop){ bizAdPopupShownFor = b.id; bizShowOwnAdPopup(pop, b); } }
     if(bizScreen !== 'detail') return;
     if(!document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"></div>';
     paintBizDetail(b);
@@ -7711,6 +7711,18 @@ async function renderBizDetail(force){
     else if(box){ box.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()") + '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
     else { page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()") + '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
   }
+}
+// (v1.7.2) Sorteo de la bienvenida en CADA apertura del perfil: el
+// servidor manda TODOS los anuncios de popup aprobados (vertical +
+// video) y el cliente sortea uno al mostrarlo, así al entrar y salir
+// del perfil alternan aunque la ficha venga del caché (antes el sorteo
+// quedaba congelado en la primera carga y el video nunca salía). Si
+// solo hay uno, sale ese; si no hay, no hay popup. Con cliente viejo
+// (sin el arreglo) se usa el sorteo único del servidor como respaldo.
+function bizPickAdPopup(b){
+  const arr = (b && Array.isArray(b.approved_ad_popups) && b.approved_ad_popups.length) ? b.approved_ad_popups : (b && b.approved_ad_popup ? [b.approved_ad_popup] : []);
+  if(!arr.length) return null;
+  return arr[Math.floor(Math.random() * arr.length)];
 }
 // (v1.7.0) Pinta la ficha del negocio con los datos ya cargados, sin
 // pedir nada ni borrar la página: la usan el primer render y todos los
