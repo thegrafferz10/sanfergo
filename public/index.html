@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.9.6'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.7'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7533,20 +7533,20 @@ let bizListCache = []; // negocios activos con sus productos/servicios, ya carga
 let bizMineList = null; // (v1.8.1) negocios propios de Administrar (lista ligera; las fotos se parchean con bizLoadPhotos)
 let bizListStale = false; // (v1.7.9) true cuando la última carga de /api/businesses falló y se muestra la lista vieja
 function bizTypeAction(t){ return t==='entrega' ? 'Ver productos y pedir' : t==='catalogo' ? 'Ver su catálogo' : 'Ver servicios y reservar cita'; }
-const BIZ_CATEGORIES = ['Panadería','Comida','Tienda / Abarrotes','Uñas','Pestañas','Peluquería / Barbería','Farmacia','Otro'];
-// (v1.5.1) Las categorías del paso 2 dependen del tipo elegido en el paso 1:
-// para citas solo tienen sentido los servicios por hora; para entrega a
-// domicilio solo los que venden productos; el catálogo muestra todas.
-const BIZ_CATS_BY_TYPE = {
-  entrega: ['Panadería','Comida','Tienda / Abarrotes','Farmacia','Otro'],
-  catalogo: BIZ_CATEGORIES,
-  citas: ['Uñas','Pestañas','Peluquería / Barbería','Otro']
-};
-function bizCatsForType(t){ return BIZ_CATS_BY_TYPE[t] || BIZ_CATEGORIES; }
-// (v1.4.54) La categoría se elige con botones bonitos como los del tipo, en
-// rejilla de 2 columnas, con palomita verde en la elegida. El valor vive en
+// (v1.9.7) Registro sin paso de tipo (usuario, 2026-12-11, mockup
+// aprobado): la creación empieza directo en Categoría con estas 21.
+// Las 8 de antes conservan su valor exacto (negocios y filtros viejos
+// siguen funcionando); el tipo y el estilo se asignan SOLOS según la
+// categoría, sin preguntar entrega/catálogo/citas.
+const BIZ_CATEGORIES = ['Panadería','Comida','Tienda / Abarrotes','Bazar / Ropa','Carnicería','Frutas y Verduras','Farmacia','Ferretería','Papelería','Uñas','Pestañas','Peluquería / Barbería','Belleza','Taller / Mecánico','Lavandería','Florería y Regalos','Mascotas','Celulares','Servicios y Oficios','Gimnasio','Otro'];
+const BIZ_CAT_TYPE = {'Panadería':'entrega','Comida':'entrega','Tienda / Abarrotes':'entrega','Carnicería':'entrega','Frutas y Verduras':'entrega','Farmacia':'entrega','Uñas':'citas','Pestañas':'citas','Peluquería / Barbería':'citas','Belleza':'citas','Taller / Mecánico':'citas','Gimnasio':'citas','Bazar / Ropa':'catalogo','Ferretería':'catalogo','Papelería':'catalogo','Lavandería':'catalogo','Florería y Regalos':'catalogo','Mascotas':'catalogo','Celulares':'catalogo','Servicios y Oficios':'catalogo','Otro':'catalogo'};
+const BIZ_CAT_STYLE = {'Uñas':'unas','Pestañas':'unas','Belleza':'unas','Peluquería / Barbería':'citas','Taller / Mecánico':'citas','Gimnasio':'citas'};
+function bizTypeForCat(c){ return BIZ_CAT_TYPE[c] || 'catalogo'; }
+function bizStyleForCat(c){ return BIZ_CAT_STYLE[c] || (bizTypeForCat(c)==='entrega' ? 'restaurante' : bizTypeForCat(c)==='citas' ? 'citas' : 'bazar'); }
+// (v1.4.54) La categoría se elige con botones bonitos, en rejilla de
+// 2 columnas, con palomita verde en la elegida. El valor vive en
 // #nb-cat (oculto) para que submitBusiness lo lea igual que antes.
-const BIZ_CAT_META = {'Panadería':['🍞','Pan y repostería'],'Comida':['🍽️','Restaurantes y antojitos'],'Tienda / Abarrotes':['🛒','Tienda y abarrotes'],'Uñas':['💅','Manicura y pedicura'],'Pestañas':['👁️','Pestañas y cejas'],'Peluquería / Barbería':['💈','Cortes y barbería'],'Farmacia':['💊','Medicinas y farmacia'],'Otro':['✨','Otro tipo de negocio']};
+const BIZ_CAT_META = {'Panadería':['🍞','Pan y repostería'],'Comida':['🍽️','Restaurantes y antojitos'],'Tienda / Abarrotes':['🛒','Tienda y abarrotes'],'Bazar / Ropa':['👕','Ropa y accesorios'],'Carnicería':['🥩','Carnes y embutidos'],'Frutas y Verduras':['🥬','Verduras y frutas frescas'],'Farmacia':['💊','Medicinas y farmacia'],'Ferretería':['🛠️','Herramientas y construcción'],'Papelería':['📓','Papelería y útiles'],'Uñas':['💅','Manicura y pedicura'],'Pestañas':['👁️','Pestañas y cejas'],'Peluquería / Barbería':['💈','Cortes y barbería'],'Belleza':['💄','Belleza y cosméticos'],'Taller / Mecánico':['⚙️','Reparación automotriz'],'Lavandería':['🧺','Lavado y limpieza'],'Florería y Regalos':['💐','Flores y regalos'],'Mascotas':['🐾','Productos y servicios para mascotas'],'Celulares':['📱','Celulares y accesorios'],'Servicios y Oficios':['🧰','Servicios diversos y oficios'],'Gimnasio':['🏋️','Gimnasio y fitness'],'Otro':['✨','Otro tipo de negocio']};
 const catCard = (c) => { const m = BIZ_CAT_META[c] || ['✨','']; return '<button type="button" id="nb-cat-'+esc(c)+'" class="radio-card'+(bizCategory===c?' sel':'')+'" style="margin-top:0;min-width:0" onclick="setBizCat(\''+esc(c)+'\')"><span class="cat-check">✓</span><span style="display:block;font-size:26px;line-height:1.2">'+m[0]+'</span><b style="display:block;margin-top:6px">'+esc(c)+'</b><span class="muted" style="display:block;margin-top:2px">'+m[1]+'</span></button>'; };
 // (v1.6.1) Las tarjetas de categoría van en rejilla de 2 columnas: el
 // contenido no debe empujar la columna fuera de la pantalla.
@@ -7631,6 +7631,7 @@ async function bizLoadPhotos(){
   finally { bizPhotosLoading = false; }
 }
 async function renderBizMain(){
+  bizOfertasNonce++; // (v1.9.7) cada entrada/regreso a Negocios rota Ofertas, Destacados y la cuadrícula (estable mientras se busca o se cambia de categoría: eso solo repinta el feed)
   const page = $('#negocios-page');
   bizCarouselStop();
   page.innerHTML = backPill('Regresar al inicio', "go('home')") + '<div id="biz-main"><p class="muted mt">Cargando…</p></div>';
@@ -7744,27 +7745,53 @@ function bizPickRanks(items, seed){
   });
   const ranks = new Map();
   for(const arr of groups.values()){
-    arr.slice().sort((a, b)=> (a.h - b.h) || (a.i - b.i)).forEach((e, r)=> ranks.set(e.x, r));
+    arr.slice().sort((a, b)=> (((b.x.it && b.x.it.image)?1:0) - ((a.x.it && a.x.it.image)?1:0)) || (a.h - b.h) || (a.i - b.i)).forEach((e, r)=> ranks.set(e.x, r));
   }
   return ranks;
 }
 function bizCapGridFeed(feed, seed){
   const ranks = bizPickRanks((feed || []).filter(x=>x.kind==='item'), seed);
-  return (feed || []).filter(x=> x.kind==='biz' || (ranks.get(x) || 0) < 2);
+  return (feed || []).filter(x=> x.kind==='biz' || (ranks.get(x) || 0) < 1);
 }
 function bizOfertasOrder(items, seed){
   const s = (seed == null ? bizOfertasSeed() : String(seed));
   const key = (x)=> bizItemKey(x);
   const byHash = (a, b)=> bizOfertasHash(s + '|' + key(a) + '|ofertas') - bizOfertasHash(s + '|' + key(b) + '|ofertas');
   const ranks = bizPickRanks(items || [], s);
-  const head = (items || []).filter(x=> (ranks.get(x) || 0) < 2);
-  const tail = (items || []).filter(x=> (ranks.get(x) || 0) >= 2);
-  const tier = (arr)=> arr.filter(x=>x.biz && x.biz.is_premium).sort(byHash)
-    .concat(arr.filter(x=>!(x.biz && x.biz.is_premium)).sort(byHash));
-  // Primero los 2 elegidos de cada negocio abierto (Premium, luego
-  // Free); hasta el final los demás artículos (Premium, luego Free).
-  // Nada se pierde y el cerrado nunca entra aquí.
-  return tier(head).concat(tier(tail));
+  // (v1.9.7) Exactamente UNA oferta por negocio (usuario: Uñas Glam
+  // Studio ocupaba los 2 primeros lugares; Premium arriba pero solo
+  // uno por negocio, intercalando 1º/2º entre Premium). La elegida
+  // prefiere foto (bizPickRanks). Premium primero, mezclado dentro de
+  // su nivel con la semilla (rota en cada entrada); luego normales,
+  // también mezclados: todos tienen oportunidad de aparecer arriba.
+  const one = (items || []).filter(x=> (ranks.get(x) || 0) < 1);
+  return one.filter(x=>x.biz && x.biz.is_premium).sort(byHash)
+    .concat(one.filter(x=>!(x.biz && x.biz.is_premium)).sort(byHash));
+}
+// (v1.9.7) Negocios destacados: puros negocios (sin productos),
+// Premium abiertos primero, luego normales abiertos y cerrados al
+// final; mezclados dentro de cada nivel con la misma semilla, así el
+// 1º y el 2º se intercalan en cada entrada y todos van rolando. Si no
+// hay Premium, los normales ocupan los primeros lugares.
+function bizDestacadosOrder(list, seed){
+  const s = (seed == null ? bizOfertasSeed() : String(seed));
+  const byHash = (a, b)=> bizOfertasHash(s + '|' + (a.id != null ? a.id : (a.name || '')) + '|destacados') - bizOfertasHash(s + '|' + (b.id != null ? b.id : (b.name || '')) + '|destacados');
+  const open = (list || []).filter(b=>b.open);
+  const closed = (list || []).filter(b=>!b.open);
+  return open.filter(b=>b.is_premium).sort(byHash)
+    .concat(open.filter(b=>!b.is_premium).sort(byHash), closed.sort(byHash));
+}
+// (v1.9.7) Cuadrícula mezclada de verdad (usuario: el producto NO va
+// necesariamente junto a su negocio; puede salir junto o más
+// abajito): tarjetas de negocio y su único producto al azar se
+// mezclan dentro de cada nivel (Premium abierto, normal abierto,
+// cerrado al final) con la semilla de rotación.
+function bizGridMixOrder(feed, seed){
+  const s = (seed == null ? bizOfertasSeed() : String(seed));
+  const tierOf = (x)=> !x.biz.open ? 2 : (x.biz.is_premium ? 0 : 1);
+  const keyOf = (x)=> x.kind==='biz' ? ('biz:' + (x.biz.id != null ? x.biz.id : (x.biz.name || ''))) : bizItemKey(x);
+  return (feed || []).slice().sort((a, b)=> (tierOf(a) - tierOf(b))
+    || (bizOfertasHash(s + '|' + keyOf(a) + '|gridmix') - bizOfertasHash(s + '|' + keyOf(b) + '|gridmix')));
 }
 /* (v1.8.2) Rotación de la CUADRÍCULA mezclada: la unidad es el BLOQUE
    de negocio (su tarjeta + sus productos van juntos, no se mezclan
@@ -7823,7 +7850,8 @@ function renderBizFeed(){
   const list = bizListCache || [];
   const cats = [...new Set(list.map(b=>b.category).filter(Boolean))];
   const feedAll = bizFeedItems(bizGridOrder(list), bizCatFilter, bizSearch);
-  const feed = bizCapGridFeed(feedAll); // (v1.9.0) cuadrícula: negocio + máx. 2 artículos
+  const feedCap = bizCapGridFeed(feedAll); // (v1.9.7) cuadrícula: negocio + 1 producto al azar
+  const feed = String(bizSearch||'').trim() ? feedCap : bizGridMixOrder(feedCap); // (v1.9.7) mezclados: el producto no va pegado a su negocio (con búsqueda se respeta el orden de resultados)
   // (v1.7.9) Ofertas del día: SOLO de negocios ABIERTOS (abierto
   // efectivo del servidor). Un negocio cerrado no presta sus productos
   // aquí. La cuadrícula mezclada de abajo NO cambia: el cerrado sigue
@@ -7849,6 +7877,20 @@ function renderBizFeed(){
       + items.map(x=>'<div class="biz-ofertas-card" onclick="openBusiness('+x.biz.id+')">'
         + (x.it.image?'<img src="'+x.it.image+'" alt="">':'<div style="height:96px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
         + '<div class="inf"><div class="nm">'+esc(x.it.name)+'</div><div class="pr">'+fmt$(x.it.price)+'</div>'+'<div class="bz">'+esc(x.biz.name)+'</div></div></div>').join('')
+      + '</div>';
+  }
+  // (v1.9.7) Negocios destacados: otra fila igual que Ofertas, justo
+  // debajo, pero de puros negocios. Respeta el filtro/búsqueda vigente
+  // (sale de las tarjetas de negocio del feed ya filtrado).
+  const destacados = bizDestacadosOrder(feedAll.filter(x=>x.kind==='biz').map(x=>x.biz));
+  if(destacados.length){
+    h += '<div class="biz-ofertas-title"><h3>Negocios destacados</h3></div>'
+      + '<div class="biz-ofertas-row">'
+      + destacados.map(b=>'<div class="biz-ofertas-card" onclick="openBusiness('+b.id+')">'
+        + ((b.photo||b.logo)?'<img src="'+(b.photo||b.logo)+'" alt="">':'<div style="height:96px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:24px">🏪</div>')
+        + '<div class="inf"><div class="nm">'+esc(b.name)+'</div>'
+        + (b.is_premium ? '<div class="bz">★ Premium · Verificado</div>' : '')
+        + '<div class="bz">'+esc(b.category||'')+(b.category?' · ':'')+(b.open?'ABIERTO':'CERRADO')+'</div></div></div>').join('')
       + '</div>';
   }
   // Pestañas de categoría (Todos + cada categoría con negocios).
@@ -7984,7 +8026,6 @@ const BIZ_STYLE_TABS = {
   unas: [ { id:'servicios', label:'Servicios', view:'services-trabajos' }, { id:'galeria', label:'Galería', view:'gallery' }, { id:'opiniones', label:'Opiniones', view:'reviews' } ]
 };
 let bizCreateStyle = 'restaurante'; // estilo elegido en el registro (preseleccionado)
-let bizCreateSections = []; // secciones del menú en borrador durante el registro: [{section, items:[{name, price}]}]
 let bizProfileTab = null; // pestaña activa del perfil con estilo (null = la primera)
 let bizStylePick = null; // estilo elegido en la pantalla "Cambiar estilo" (antes de guardar)
 // (v1.7.5) El estilo por defecto es 'restaurante': ningún negocio
@@ -8167,7 +8208,7 @@ function paintBizDetail(b){
   const box = $('#biz-detail'); if(!box) return;
     const isMine = !!(myAccount && b.owner_account_id === myAccount.id);
     const isOwner = !!b.is_owner;
-    const waMsg = 'Hola, vi ' + b.name + ' en SanFerGo y quiero información.';
+    const waMsg = bizContactWaMsg(b); // (v1.9.7) mensaje de contacto con enlace directo al negocio (antes era muy simple y sin enlace)
     const waLink = bizWaLink(b, waMsg);
     const mapsUrl = bizMapsUrl(b); // (v1.8.9) pin exacto si existe; si no, la colonia como antes
     let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, (bizPendingAppts.bizId===b.id)?bizPendingAppts.n:0);
@@ -8736,6 +8777,12 @@ function bizWaPhone(b){
 function bizWaLink(b, msg){
   return 'https://wa.me/' + bizWaPhone(b) + '?text=' + encodeURIComponent(msg);
 }
+// (v1.9.7) Contacto general del perfil (Contactar/Llamar/WhatsApp):
+// mensaje con el nombre y el enlace DIRECTO al negocio (/negocio/:id,
+// con su foto como og:image para la vista previa de WhatsApp).
+function bizContactWaMsg(b){
+  return 'Hola, vi tu negocio en SanFerGo 👀\n🏪 ' + b.name + '\nQuiero más información, ¿me ayudas?\n👉 https://sanfernandogo.com/negocio/' + b.id;
+}
 // (v1.9.6) Botón verde ancho "Comprar por WhatsApp" (usuario: no
 // preguntar, comprar directo; también en Barber Shop/citas, donde
 // el servicio se agenda). El mensaje lleva el enlace DIRECTO al
@@ -8811,7 +8858,7 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
   const configPill = (bg)=> '<span style="flex:1;min-width:0;position:relative;display:flex"><button type="button" onclick="bizGearToggle()" style="'+P(bg)+';width:100%"><span style="font-size:20px;line-height:22px">⚙️</span>'+LBL('Configuración')+'</button>'
     + ((isOwner && bizGearOpen) ? bizGearMenuHtml('bottom:calc(100% + 8px);right:0') : '') + '</span>';
   const toneBg = b.accent_color ? pink : gray, toneIc = b.accent_color ? icPink : icDark;
-  const waReserve = bizWaLink(b, 'Hola, quiero hacer una reservación en ' + b.name + '.');
+  const waReserve = bizWaLink(b, 'Hola, quiero hacer una reservación en ' + b.name + '.\n👉 https://sanfernandogo.com/negocio/' + b.id);
   if(st === 'restaurante'){
     return '<div style="display:flex;gap:8px;margin-top:10px">'
       + pillA(mapsUrl, bizIcPin(toneIc), 'Cómo llegar', toneBg, true)
@@ -9146,7 +9193,7 @@ function bizCoverStart(input, ctx){
       cat: bizCategory, type: bizCreateType,
       days: nbDays.slice(), openMin: nbOpenMin, closeMin: nbCloseMin,
       logo: bizLogo, photo: bizPhoto,
-      style: bizCreateStyle, sections: bizCreateSections // v1.7.4: el estilo y las secciones en borrador sobreviven a la guía de portada
+      style: bizCreateStyle // el estilo elegido sobrevive a la guía de portada
     };
   }
   if(bizCoverPick && bizCoverPick.url) URL.revokeObjectURL(bizCoverPick.url);
@@ -9171,12 +9218,12 @@ function bizCoverBackToCreate(){
   bizScreen = 'create';
   bizCreateType = d.type || 'entrega'; bizCategory = d.cat || 'Panadería';
   renderBizCreateForm();
-  bizCreateStyle = d.style || 'restaurante'; bizCreateSections = d.sections || []; // v1.7.4: se restaura lo elegido antes de la portada
+  bizCreateStyle = d.style || bizStyleForCat(bizCategory); // se restaura lo elegido antes de la portada
   bizPhoto = d.photo || null; bizLogo = d.logo || null;
   nbDays = (d.days || [0, 1, 2, 3, 4, 5]).slice(); nbOpenMin = d.openMin || 540; nbCloseMin = d.closeMin || 1140;
   const set = (id, v)=>{ const el = document.getElementById(id); if(el) el.value = v || ''; };
   set('nb-name', d.name); set('nb-desc', d.desc); set('nb-wa', d.wa); set('nb-cat', d.cat);
-  showBizStep(3);
+  showBizStep(2); // (v1.9.7) la vista previa es el paso 3 de 4
 }
 function bizCoverPickFile(input){
   const ctx = bizCoverPick ? bizCoverPick.ctx : 'profile';
@@ -10198,65 +10245,54 @@ function nbDayChipsHtml(days, fnName){
 let nbDays = [0,1,2,3,4,5], nbOpenMin = 540, nbCloseMin = 1140;
 function renderBizCreateForm(){
   const page = $('#negocios-page');
-  // (v1.6.0) Registro en 5 pasos: tipo → categoría → nombre/datos →
-  // vista previa + horario + foto + secciones → estilo. La colonia y el
-  // costo de envío ya no se preguntan aquí: se ponen después en
-  // «Mi negocio» (la ficha).
+  // (v1.9.7) Registro en 4 pasos (usuario, 2026-12-11, mockup
+  // aprobado): categoría → nombre/datos → vista previa + horario →
+  // estilo. La página de las 3 opciones de tipo se borró por completo:
+  // el tipo y el estilo se asignan solos según la categoría. Sin
+  // secciones al crear: se crean después desde el
+  // perfil de cada tipo de negocio, como ya se podía.
   bizPhoto = null; bizLogo = null; nbDays = [0,1,2,3,4,5]; nbOpenMin = 540; nbCloseMin = 1140;
-  bizCreateStyle = 'restaurante'; bizCreateSections = [];
-  const typeCard = (t, icon, title, desc) => '<button type="button" id="nb-type-'+t+'" class="radio-card'+(bizCreateType===t?' sel':'')+'" onclick="setBizType(\''+t+'\')">'
-    + '<span class="cat-check">✓</span><span style="display:block;font-size:26px;line-height:1.2">'+icon+'</span><b style="display:block;margin-top:6px">'+title+'</b><span class="muted" style="display:block;margin-top:2px">'+desc+'</span></button>';
+  if(!BIZ_CATEGORIES.includes(bizCategory)) bizCategory = 'Panadería';
+  bizCreateType = bizTypeForCat(bizCategory);
+  bizCreateStyle = bizStyleForCat(bizCategory);
   page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()")
     + '<h2>Crear un negocio</h2>'
     + '<div id="biz-create-gate"></div>'
     + '<div id="nb-steps-ind" style="margin-top:10px"></div>'
+    // (v1.9.7) Paso 1 de 4: directo a Categoría (21 categorías, sin
+    // botón Regresar de paso; el aviso de la versión gratis vive aquí
+    // abajo, como antes vivía en el paso 1).
     + '<div id="nb-step0">'
-    + '<p class="muted mt">Primero dinos de qué tipo es tu negocio: de eso depende cómo te ven los clientes y qué vas a administrar en la app.</p>'
-    + '<label class="mt">¿De qué tipo es tu negocio?</label>'
-    + typeCard('entrega','🚚','Vendo productos y quiero entrega a domicilio','Tus productos se venden dentro de la app, con foto y precio. El cliente pide aquí y un mototaxi de SanFerGo lo lleva a su casa.')
-    + typeCard('catalogo','📖','Solo quiero mostrar mi catálogo','Tus productos y servicios se ven dentro de la app, con foto y precio. El cliente te contacta con el botón de WhatsApp o de llamada.')
-    + typeCard('citas','📅','Trabajo con citas','Para uñas, pestañas, peluquería y servicios por hora: tus servicios se ven aquí con precio y duración, y el cliente reserva su cita en la app.')
+    + '<label class="mt">Categoría</label>'
+    + '<div id="nb-cat-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'+BIZ_CATEGORIES.map(c=>catCard(c)).join('')+'</div>'
+    + '<input type="hidden" id="nb-cat" value="'+esc(bizCategory)+'">'
     + '<button class="btn" onclick="nbNext(0)">Siguiente</button>'
-    // (v1.6.0) El aviso de la versión gratis vive ABAJO del paso 1, no
-    // arriba de todos los pasos.
     + '<div class="card warn" style="margin-top:14px"><b>Versión gratis: solo puedes crear un negocio en SanFerGo. Con el Paquete Premium ($100 al mes) puedes crear más negocios y hacerle publicidad a tu negocio y llegar a más clientes.</b></div>'
     + '</div>'
-    // (v1.6.0) Paso 2: solo la categoría (el nombre se movió al paso 3).
+    // Paso 2 de 4: nombre + qué vende + WhatsApp.
     + '<div id="nb-step1" class="hidden">'
-    + '<label class="mt">Categoría</label>'
-    + '<div id="nb-cat-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'+bizCatsForType(bizCreateType).map(c=>catCard(c)).join('')+'</div>'
-    + '<input type="hidden" id="nb-cat" value="'+esc(bizCategory)+'">'
-    + '<button class="btn" onclick="nbNext(1)">Siguiente</button>'
-    + '<button class="btn ghost" onclick="showBizStep(0)">Regresar</button>'
-    + '</div>'
-    // (v1.6.0) Paso 3: nombre + qué vende + WhatsApp.
-    + '<div id="nb-step2" class="hidden">'
     + '<label class="mt">Nombre del negocio</label><input id="nb-name" placeholder="Ej. Tacos El Buen Sabor">'
     + '<label class="mt">¿Qué vende o qué hace tu negocio?</label><input id="nb-desc" placeholder="Ej. Tacos de pastor y de bistec, quesadillas y aguas frescas.">'
     + '<label class="mt">WhatsApp del negocio</label><input id="nb-wa" placeholder="Ej. 961 000 0000" inputmode="tel">'
+    + '<button class="btn" onclick="nbNext(1)">Siguiente</button>'
+    + '<button class="btn ghost" onclick="showBizStep(0)">Regresar</button>'
+    + '</div>'
+    // Paso 3 de 4: vista previa como la ven los clientes + horario con
+    // días y horas + foto de portada/logo. Sin secciones aquí.
+    + '<div id="nb-step2" class="hidden">'
+    + '<div id="nb-preview"></div>'
+    + '<div id="nb-schedule-box"></div>'
     + '<button class="btn" onclick="nbNext(2)">Siguiente</button>'
     + '<button class="btn ghost" onclick="showBizStep(1)">Regresar</button>'
     + '</div>'
-    // (v1.6.0) Paso 4: vista previa como la ven los clientes + horario
-    // con días y horas + foto de portada + secciones del menú + enviar.
-    // (v1.7.4) Las secciones van arriba, junto a la vista previa: la
-    // dueña crea su primera sección (Ej. Menú del día) desde el inicio.
+    // Paso 4 de 4: elige el estilo del perfil (preseleccionado según
+    // la categoría). Aquí se envía la solicitud.
     + '<div id="nb-step3" class="hidden">'
-    + '<div id="nb-preview"></div>'
-    + '<div id="nb-sections-box"></div>'
-    + '<div id="nb-schedule-box"></div>'
-    + '<button class="btn" onclick="nbNext(3)">Siguiente</button>'
-    + '<button class="btn ghost" onclick="showBizStep(2)">Regresar</button>'
-    + '</div>'
-    // (v1.7.4) Paso 5: elige el estilo del perfil (4 tarjetas con su
-    // imagen HD; restaurante preseleccionado). Aquí se envía la
-    // solicitud: el estilo se guarda con el negocio.
-    + '<div id="nb-step4" class="hidden">'
     + '<h3 class="mt2">Elige el estilo de tu negocio</h3>'
     + '<p class="muted mt">Así se verá tu negocio para los clientes. Puedes cambiarlo después desde el engranaje de tu perfil.</p>'
     + '<div id="nb-style-picker"></div>'
     + '<button class="btn" onclick="submitBusiness()">Enviar la solicitud de mi negocio</button>'
-    + '<button class="btn ghost" onclick="showBizStep(3)">Regresar</button>'
+    + '<button class="btn ghost" onclick="showBizStep(2)">Regresar</button>'
     + '</div>';
   showBizStep(0);
   // Puerta de la versión gratis: con 1 negocio y sin premium/admin, el
@@ -10278,18 +10314,10 @@ function renderBizCreateForm(){
 }
 function showBizStep(n){
   bizStep = n;
-  for(let i=0;i<5;i++){ const el = document.getElementById('nb-step'+i); if(el) el.classList.toggle('hidden', i!==n); }
-  const ind = document.getElementById('nb-steps-ind'); if(ind) ind.innerHTML = wizSteps(n, 5);
-  // (v1.5.1) Al entrar al paso 2 se repinta la rejilla de categorías según
-  // el tipo elegido en el paso 1 (el usuario puede volver y cambiarlo).
-  if(n===1){
-    const cats = bizCatsForType(bizCreateType);
-    const grid = document.getElementById('nb-cat-grid');
-    if(grid) grid.innerHTML = cats.map(c=>catCard(c)).join('');
-    if(!cats.includes(bizCategory)){ bizCategory = cats[0]; const hid = document.getElementById('nb-cat'); if(hid) hid.value = bizCategory; }
-  }
-  if(n===3){ renderNbPreview(); renderNbSectionsBox(); }
-  if(n===4){ const box = document.getElementById('nb-style-picker'); if(box) box.innerHTML = bizStylePickerHtml(bizCreateStyle, 'bizSetCreateStyle'); }
+  for(let i=0;i<4;i++){ const el = document.getElementById('nb-step'+i); if(el) el.classList.toggle('hidden', i!==n); }
+  const ind = document.getElementById('nb-steps-ind'); if(ind) ind.innerHTML = wizSteps(n, 4);
+  if(n===2){ renderNbPreview(); }
+  if(n===3){ const box = document.getElementById('nb-style-picker'); if(box) box.innerHTML = bizStylePickerHtml(bizCreateStyle, 'bizSetCreateStyle'); }
 }
 function nbNext(step){
   if(!validateBizStep(step)) return;
@@ -10297,16 +10325,12 @@ function nbNext(step){
 }
 function validateBizStep(step){
   if(step===0){
-    // El tipo siempre tiene uno elegido (por defecto entrega).
-    return true;
-  }
-  if(step===1){
-    // (v1.6.0) El paso 2 es solo la categoría.
+    // (v1.9.7) El paso 1 es solo la categoría.
     const cat = ($('#nb-cat').value||'').trim();
     if(!cat) return toast('Elige la categoría de tu negocio.'), false;
   }
-  if(step===2){
-    // (v1.6.0) El paso 3 es nombre + qué vende + WhatsApp.
+  if(step===1){
+    // El paso 2 es nombre + qué vende + WhatsApp.
     const name = ($('#nb-name').value||'').trim();
     const sells = ($('#nb-desc').value||'').trim();
     const wa = ($('#nb-wa').value||'').replace(/\D/g,'');
@@ -10319,69 +10343,18 @@ function validateBizStep(step){
 function setBizCat(c){
   // (v1.4.54) La categoría se elige con botones bonitos: marca la tarjeta
   // elegida y guarda el valor en #nb-cat para que submitBusiness lo lea
-  // igual que antes (el envío al servidor no cambia).
+  // igual que antes. (v1.9.7) El tipo y el estilo se asignan solos
+  // según la categoría (ya no se pregunta el tipo).
   bizCategory = c;
+  bizCreateType = bizTypeForCat(c);
+  bizCreateStyle = bizStyleForCat(c);
   const hid = document.getElementById('nb-cat'); if(hid) hid.value = c;
   BIZ_CATEGORIES.forEach(x=>{
     const b = document.getElementById('nb-cat-'+x);
     if(b) b.classList.toggle('sel', x===c);
   });
 }
-function setBizType(t){
-  bizCreateType = t;
-  ['entrega','catalogo','citas'].forEach(x=>{
-    const b = document.getElementById('nb-type-'+x);
-    if(b) b.classList.toggle('sel', x===t);
-  });
-  // (v1.5.1) Si la categoría elegida no existe para el nuevo tipo, se
-  // restablece a la primera válida (showBizStep(1) repinta la rejilla).
-  const cats = bizCatsForType(t);
-  if(!cats.includes(bizCategory)){ bizCategory = cats[0]; const hid = document.getElementById('nb-cat'); if(hid) hid.value = bizCategory; }
-}
-// (v1.7.4) "Agregar sección" en el paso final del registro: la dueña
-// crea su primera sección con nombre (Ej. Menú del día) y le agrega
-// platillos/servicios en borrador; al enviar la solicitud se guardan
-// con el negocio nuevo (ver submitBusiness).
-function renderNbSectionsBox(){
-  const box = document.getElementById('nb-sections-box'); if(!box) return;
-  const isCitas = bizCreateType === 'citas';
-  let h = '<h3 class="mt2">Tus secciones (opcional)</h3>'
-    + '<p class="muted mt">Organiza tu '+(isCitas?'servicios':'menú')+' en secciones con nombre, como «Menú del día». '+(isCitas?'Puedes agregar más después, desde tu perfil.':'Los productos los agregas después desde tu perfil, con su foto.')+'</p>';
-  bizCreateSections.forEach((s, si)=>{
-    // (v1.9.6) En negocios de productos ya no se agregan platillos en
-    // el registro: la foto del producto es obligatoria y se sube
-    // desde el perfil. Aquí solo se crean las secciones (quedan
-    // guardadas vacías). En citas los servicios sí se agregan aquí
-    // (su foto es opcional).
-    h += '<div class="card white"><b>'+esc(s.section)+'</b>';
-    if(isCitas){
-      h += (s.items.length ? '<div class="mt" style="font-size:14px">'+s.items.map(it=>esc(it.name)+' · '+fmt$(it.price)).join('<br>')+'</div>' : '<p class="muted mt">Sin servicios todavía.</p>')
-        + '<div style="display:flex;gap:6px;margin-top:8px"><input id="nb-sec-item-name-'+si+'" placeholder="Ej. Corte de cabello" style="flex:2;min-width:0"><input id="nb-sec-item-price-'+si+'" type="number" min="1" placeholder="$" style="flex:1;min-width:0"><button type="button" class="btn small" style="width:auto;margin:0" onclick="bizCreateAddSectionItem('+si+')">Agregar</button></div>';
-    } else {
-      h += '<p class="muted mt">Los productos se agregan desde tu perfil, con su foto.</p>';
-    }
-    h += '</div>';
-  });
-  h += '<div class="card white"><label class="mt">Nombre de la sección</label><input id="nb-sec-name" placeholder="Ej. Menú del día">'
-    + '<button type="button" class="btn small" style="width:auto" onclick="bizCreateAddSection()">+ Agregar sección</button></div>';
-  box.innerHTML = h;
-}
-function bizCreateAddSection(){
-  const name = (($('#nb-sec-name')||{}).value||'').trim();
-  if(name.length < 2) return toast('Escribe el nombre de la sección.');
-  if(bizCreateSections.some(s=>s.section.toLowerCase()===name.toLowerCase())) return toast('Esa sección ya existe.');
-  bizCreateSections.push({ section: name, items: [] });
-  renderNbSectionsBox();
-}
-function bizCreateAddSectionItem(si){
-  const s = bizCreateSections[si]; if(!s) return;
-  const name = (($('#nb-sec-item-name-'+si)||{}).value||'').trim();
-  const price = parseFloat((($('#nb-sec-item-price-'+si)||{}).value||''));
-  if(!name || !price || price <= 0) return toast('Pon el nombre y el precio.');
-  s.items.push({ name, price });
-  renderNbSectionsBox();
-}
-// (v1.6.0) Vista previa del paso 4: así se verá el negocio para los
+// (v1.6.0; v1.9.7 paso 3 de 4) Vista previa: así se verá el negocio para los
 // clientes, con su portada, su nombre, sus etiquetas, su descripción, su
 // horario y su botón de WhatsApp.
 function renderNbPreview(){
@@ -10433,28 +10406,9 @@ async function submitBusiness(){
     // (v1.6.0) La colonia y el costo de envío ya no se preguntan en el
     // registro: colonia vacía y envío $20 por defecto; se ponen después
     // en «Mi negocio» (la ficha).
-    // (v1.7.4) El estilo elegido en el paso 5 se guarda con el negocio.
+    // (v1.9.7) Tipo automático por categoría; el estilo (preseleccionado por categoría, paso 4) se guarda con el negocio.
     const j = await api('/api/request-business', { token: store.token, name, type: bizCreateType, description: desc, whatsapp: wa, photo: bizPhoto, logo: bizLogo, category, colony: '', schedule, delivery_fee: 20, style: bizCreateStyle });
     const id = j.business && j.business.id;
-    // (v1.7.4) Secciones en borrador: se guardan con el negocio nuevo.
-    // Si una falla, no bloquea el registro.
-    // (v1.9.6) En negocios de productos las secciones se guardan
-    // vacías (add-collection): sus platillos ya no se intentan
-    // guardar sin foto aquí (el servidor los rechaza y se perdían en
-    // silencio); se agregan desde el perfil con su foto. En citas
-    // los servicios en borrador sí se guardan (foto opcional).
-    if(id && bizCreateSections.length){
-      for(const s of bizCreateSections){
-        if(bizCreateType === 'citas'){
-          for(const it of s.items){
-            try { await api('/api/add-service', { token: store.token, business_id: id, name: it.name, price: it.price, section: s.section }); } catch(e){}
-          }
-        } else {
-          try { await api('/api/add-collection', { token: store.token, business_id: id, name: s.section }); } catch(e){}
-        }
-      }
-      bizCreateSections = [];
-    }
     const page = $('#negocios-page');
     page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()")
       + '<h2>¡Solicitud enviada!</h2>'
@@ -11108,9 +11062,14 @@ document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && myDri
   // v1.4.67: el enlace de recomendación (/?ref=<usuario>) deja el código
   // listo para el registro, aunque la persona entre directo a crear cuenta.
   try { refCodeFromUrl = (new URLSearchParams(location.search).get('ref') || '').trim().toLowerCase(); } catch(e){}
+  // (v1.9.7) Enlace directo a un negocio (/?negocio=<id>, desde la
+  // página /negocio/:id): al entrar con sesión abre su perfil.
+  let bizDeepLinkId = 0;
+  try { bizDeepLinkId = parseInt(new URLSearchParams(location.search).get('negocio') || '0', 10) || 0; } catch(e){}
   await loadPlaces();
   await loadMe();
-  if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else renderHome(); }
+  if (myAccount && bizDeepLinkId && negociosCanEnter()) { preloadEntryAds(); openBusiness(bizDeepLinkId); }
+  else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else renderHome(); }
   else openLogin('login');
   startPolling();
   // Si el taxímetro quedó corriendo, el motor de reloj de pared ya tiene el estado en localStorage.
