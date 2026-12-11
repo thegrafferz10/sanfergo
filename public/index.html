@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.9.7'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.8'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7562,7 +7562,7 @@ function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail
   closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
-  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; bizAskCollection = false; bizPresetCollection = null; bizDetailStale = true; go('negocios'); }
+  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; bizAskCollection = false; bizPresetCollection = null; bizProfileShowAddPhoto = null; bizDetailStale = true; go('negocios'); }
 // (v1.6.2) "Administrar" va directo al perfil del negocio, sin la pantalla
 // intermedia: con 1 negocio abre su perfil; sin negocio abre el registro;
 // con varios muestra la lista para elegir.
@@ -7765,8 +7765,11 @@ function bizOfertasOrder(items, seed){
   // su nivel con la semilla (rota en cada entrada); luego normales,
   // también mezclados: todos tienen oportunidad de aparecer arriba.
   const one = (items || []).filter(x=> (ranks.get(x) || 0) < 1);
+  // (v1.9.8) Tope de 15 (usuario: "Ponle tope de 15"): se recorta
+  // DESPUÉS de rotar, así qué negocios entran cambia en cada entrada
+  // y todos tienen oportunidad; la cuadrícula de abajo no tiene tope.
   return one.filter(x=>x.biz && x.biz.is_premium).sort(byHash)
-    .concat(one.filter(x=>!(x.biz && x.biz.is_premium)).sort(byHash));
+    .concat(one.filter(x=>!(x.biz && x.biz.is_premium)).sort(byHash)).slice(0, 15);
 }
 // (v1.9.7) Negocios destacados: puros negocios (sin productos),
 // Premium abiertos primero, luego normales abiertos y cerrados al
@@ -7778,8 +7781,10 @@ function bizDestacadosOrder(list, seed){
   const byHash = (a, b)=> bizOfertasHash(s + '|' + (a.id != null ? a.id : (a.name || '')) + '|destacados') - bizOfertasHash(s + '|' + (b.id != null ? b.id : (b.name || '')) + '|destacados');
   const open = (list || []).filter(b=>b.open);
   const closed = (list || []).filter(b=>!b.open);
+  // (v1.9.8) Tope de 15, recortado después de rotar (igual que
+  // Ofertas): los que entran van rolando en cada entrada.
   return open.filter(b=>b.is_premium).sort(byHash)
-    .concat(open.filter(b=>!b.is_premium).sort(byHash), closed.sort(byHash));
+    .concat(open.filter(b=>!b.is_premium).sort(byHash), closed.sort(byHash)).slice(0, 15);
 }
 // (v1.9.7) Cuadrícula mezclada de verdad (usuario: el producto NO va
 // necesariamente junto a su negocio; puede salir junto o más
@@ -7991,6 +7996,7 @@ async function renderBizAdsCarousel(wrapId){
 // Facebook: la dueña edita desde ahí mismo, el cliente solo ve/pide).
 let bizDetailBiz = null, bizProfileEditSchedule = false, bizProfileShowAdd = null, bizProfileItemPhoto = null;
 let bizAskCollection = false; // (v1.9.3) formulario "Crear una colección" abierto en Colecciones
+let bizProfileShowAddPhoto = null; // (v1.9.8) apartado "Agregar trabajo"/"Agregar foto" abierto: null | 'trabajo' | 'foto' (Cámara/Galería solo dentro del apartado abierto, usuario 2026-12-11)
 let bizPresetCollection = null; // (v1.9.3) colección preseleccionada al agregar producto desde una colección vacía
 let bizDetailStale = false; // (v1.9.3) al abrir/volver al perfil se repinta el caché y se refresca en segundo plano: un producto borrado en otra pantalla/dispositivo ya no se queda fantasma
 let bizDetailFetchSeq = 0; // (v1.9.3) solo el refetch más reciente pinta la ficha
@@ -8077,7 +8083,7 @@ function bizSecStyle(b, extra){ return ' style="'+(extra||'')+((bizIsCitasStyle(
 // restaurante y bazar: mismo flujo de alta, tono del negocio.
 function bizAddTileHtml(b, kind, label, inGrid){
   const tone = bizToneOf(b);
-  return '<div onclick="bizPresetCollection=null;bizAskCollection=false;bizProfileShowAdd=\''+kind+'\';renderBizDetail()" style="'+(inGrid?'':'margin-top:10px;')+'border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+label+'</div></div>';
+  return '<div onclick="bizPresetCollection=null;bizAskCollection=false;bizProfileShowAddPhoto=null;bizProfileShowAdd=\''+kind+'\';renderBizDetail()" style="'+(inGrid?'':'margin-top:10px;')+'border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+label+'</div></div>';
 }
 // (v1.7.5) Saca la hora de cierre del horario en texto ("Martes y
 // Jueves, 9 AM a 7 PM" → "19:00"; "Cierra a las 20:00" → "20:00").
@@ -8398,28 +8404,35 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
   } else {
     h += '<div class="card white" style="padding:4px 12px">'
       + items.map((sv,i)=>{
-        let r = '<div style="display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:'+(i<items.length-1?'1px solid #f3f4f6':'none')+'">'
+        // (v1.9.8) Fila ordenada (usuario: "Uñas acrilicas" con precio,
+        // duración y descripción se veía desordenado): foto a la
+        // izquierda y texto con todo el ancho restante (nombre en una
+        // línea si cabe, precio · duración sin partirse, descripción
+        // legible debajo); Editar/Borrar (dueña) y Agendar/Reservar
+        // (cliente) bajan DEBAJO del texto, ya no aprietan la columna.
+        let r = '<div style="padding:12px 0;border-bottom:'+(i<items.length-1?'1px solid #f3f4f6':'none')+'">'
+          + '<div style="display:flex;align-items:flex-start;gap:10px">'
           + (sv.image?'<img src="'+sv.image+'" style="flex:none;width:56px;height:56px;object-fit:cover;border-radius:12px;display:block">':'<div style="flex:none;width:56px;height:56px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:11px">Sin foto</div>')
-          + '<div style="flex:1;min-width:0"><b style="display:block">'+esc(sv.name)+'</b>'
-          + '<span class="muted">'+fmt$(sv.price)+(sv.duration_minutes?' · '+sv.duration_minutes+' min':'')+'</span>'
-          + (sv.description?'<span class="muted" style="display:block;font-size:13px">'+esc(sv.description)+'</span>':'')
-          + (sv.available===0?'<span style="display:block;color:var(--red);font-weight:700;font-size:13px">No disponible</span>':'')
-          + '</div>';
+          + '<div style="flex:1;min-width:0"><b style="display:block;line-height:1.25;overflow-wrap:break-word">'+esc(sv.name)+'</b>'
+          + '<div class="muted" style="white-space:nowrap;margin-top:2px">'+fmt$(sv.price)+(sv.duration_minutes?' · '+sv.duration_minutes+' min':'')+'</div>'
+          + (sv.description?'<div class="muted" style="font-size:13px;line-height:1.35;margin-top:2px;overflow-wrap:break-word">'+esc(sv.description)+'</div>':'')
+          + (sv.available===0?'<div style="color:var(--red);font-weight:700;font-size:13px;margin-top:2px">No disponible</div>':'')
+          + '</div></div>';
         if(!isOwner){
           if(st==='unas' && b.type!=='citas'){
-            r += bizBuyWaBtnHtml(b, sv, false, 'flex:none;max-width:150px');
+            r += bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px');
           } else if(st==='unas'){
-            r += '<button type="button" onclick="bizWizOpen('+sv.id+')" style="flex:none;background:#fff;color:'+tone.dark+';border:1.5px solid '+tone.light+';border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Agendar</button>';
+            r += '<div style="margin-top:8px"><button type="button" onclick="bizWizOpen('+sv.id+')" style="background:#fff;color:'+tone.dark+';border:1.5px solid '+tone.light+';border-radius:999px;padding:8px 18px;font-weight:700;font-size:14px">Agendar</button></div>';
           } else if(b.type==='citas' && sv.available!==0){
-            r += '<button type="button" onclick="bizWizOpen('+sv.id+')" style="flex:none;background:'+tone.accent+';color:#fff;border:none;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Reservar</button>';
+            r += '<div style="margin-top:8px"><button type="button" onclick="bizWizOpen('+sv.id+')" style="background:'+tone.accent+';color:#fff;border:none;border-radius:999px;padding:8px 18px;font-weight:700;font-size:14px">Reservar</button></div>';
           }
         } else {
-          r += '<span style="flex:none;display:flex;gap:6px"><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\'service\','+sv.id+')">Editar</button><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\'service\','+sv.id+')">Borrar</button></span>';
+          r += '<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="btn ghost small" style="flex:1;min-width:0;width:auto;margin:0;padding:8px 4px;white-space:nowrap" onclick="bizEditItemStart(\'service\','+sv.id+')">Editar</button><button type="button" class="btn ghost small" style="flex:1;min-width:0;width:auto;margin:0;padding:8px 4px;white-space:nowrap" onclick="bizDelItemAsk(\'service\','+sv.id+')">Borrar</button></div>';
         }
         r += '</div>';
         // (v1.9.6) Barber Shop/citas: además de Reservar en la app,
         // botón verde para agendar directo por WhatsApp del negocio.
-        if(!isOwner && b.type==='citas' && sv.available!==0) r += bizBuyWaBtnHtml(b, sv, false, 'margin:0 0 12px');
+        if(!isOwner && b.type==='citas' && sv.available!==0) r += bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px');
         if(isOwner) r += '<div id="biz-del-confirm-service-'+sv.id+'"></div>';
         if(isOwner && bizEditItem && bizEditItem.kind==='service' && bizEditItem.id===sv.id) r += bizEditItemFormHtml();
         return r;
@@ -8429,7 +8442,7 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
     // (v1.8.8) En la pestaña Cortes de barbería la casilla dice
     // "+ Agregar corte"; en uñas sigue "+ Agregar servicio".
     const addLabel = title === 'Cortes' ? 'Agregar corte' : 'Agregar servicio';
-    h += '<div onclick="bizProfileShowAdd=\'service\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+addLabel+'</div></div>';
+    h += '<div onclick="bizProfileShowAddPhoto=null;bizProfileShowAdd=\'service\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+addLabel+'</div></div>';
     if(bizProfileShowAdd==='service') h += bizProfileAddFormHtml(b, 'service');
   }
   return h;
@@ -8451,7 +8464,7 @@ function bizBarberProductsHtml(b, isOwner){
       + items.map(it=>bizBazarGridCard(b, it, true, isOwner, tone.dark)).join('') + '</div>';
   }
   if(isOwner){
-    h += '<div onclick="bizProfileShowAdd=\'product\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar producto</div></div>';
+    h += '<div onclick="bizProfileShowAddPhoto=null;bizProfileShowAdd=\'product\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar producto</div></div>';
     if(bizProfileShowAdd==='product') h += bizProfileAddFormHtml(b, 'product');
   }
   return h;
@@ -8613,13 +8626,26 @@ function bizProfileInfoHtml(b, isOwner){
 // debajo de Servicios Populares. (v1.8.4) Ya no hay pestaña
 // Especialistas: los trabajos viven solo aquí. La dueña agrega fotos
 // con el cuadrito "+" al final de la misma fila.
+// (v1.9.8) Apartado abierto de "Agregar trabajo"/"Agregar foto"
+// (usuario: Cámara/Galería deben aparecer DESPUÉS de abrir el
+// apartado, como en Agregar servicio, no dentro del cuadrito).
+// Al elegir la foto se sube de inmediato (como siempre), con vista
+// previa mientras sube; al terminar el apartado se cierra solo.
+function bizProfileAddPhotoFormHtml(title){
+  return '<div class="card white" style="margin-top:10px"><h3>'+title+'</h3>'
+    + '<div class="photobox"><b>Foto</b><div id="bp-add-photo-prev"></div>'
+    + photoPickButtonsHtml('biz-add-photo-input', 'bizProfileAddPhoto(this)', '📷 Cámara', '🖼️ Galería')
+    + '</div>'
+    + '<div class="btnrow"><button class="btn ghost small" onclick="bizProfileShowAddPhoto=null;renderBizDetail()">Cancelar</button></div></div>';
+}
 function bizProfileTrabajosHtml(b, isOwner){
   const imgs = (b.photos||[]).map(ph=>ph.image);
   const tone = bizToneOf(b);
   let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:14px')+'>Nuestros trabajos</h3>';
-  const addTile = '<span style="flex:none;width:150px;height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:2px dashed '+tone.light+';border-radius:12px;color:'+tone.dark+';font-weight:700;padding:8px;box-sizing:border-box"><span style="font-size:22px;line-height:1">+</span><span style="font-size:12px">Agregar trabajo</span>'
-    + '<span style="position:relative;width:100%;display:block"><button type="button" class="btn small" style="width:100%;margin:0;padding:7px 2px;font-size:13px;white-space:nowrap">📷 Cámara</button><input type="file" accept="image/*" capture="environment" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span>'
-    + '<span style="position:relative;width:100%;display:block"><button type="button" class="btn amber small" style="width:100%;margin:0;padding:7px 2px;font-size:13px;white-space:nowrap">🖼️ Galería</button><input type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span></span>';
+  // (v1.9.8) Cuadrito limpio: solo "+" y "Agregar trabajo"; al
+  // tocarlo se abre el apartado con Cámara/Galería (antes los
+  // botones vivían dentro del cuadrito, usuario 2026-12-11).
+  const addTile = '<span onclick="bizProfileShowAdd=null;bizProfileShowAddPhoto=\'trabajo\';renderBizDetail()" style="flex:none;width:150px;height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:2px dashed '+tone.light+';border-radius:12px;color:'+tone.dark+';font-weight:700;padding:8px;box-sizing:border-box;cursor:pointer"><span style="font-size:26px;line-height:1">+</span><span style="font-size:13px">Agregar trabajo</span></span>';
   if(!imgs.length){
     if(isOwner) h += '<div style="display:flex;gap:8px;overflow-x:auto;margin-top:10px;padding-bottom:4px;scrollbar-width:none">'+addTile+'</div>';
     else h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos de trabajos.</p>';
@@ -8628,6 +8654,7 @@ function bizProfileTrabajosHtml(b, isOwner){
       + imgs.map(src=>'<img src="'+src+'" style="flex:none;width:150px;height:150px;object-fit:cover;border-radius:12px;display:block">').join('')
       + (isOwner ? addTile : '') + '</div>';
   }
+  if(isOwner && bizProfileShowAddPhoto==='trabajo') h += bizProfileAddPhotoFormHtml('Agregar trabajo');
   return h;
 }
 // (v1.6.0) Cabecera del perfil: portada, logo centrado, nombre, fila de
@@ -8991,10 +9018,10 @@ function bizProfileProductCard(b, p, isOwner){
   return h + '</div>';
 }
 function bizProfileServiceCard(b, sv, isOwner){
-  let h = '<div class="card white"><div class="flex">'
-    + (sv.image?'<img src="'+sv.image+'" style="width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
-    + '<div class="flex1"><b>'+esc(sv.name)+'</b><div class="muted">'+fmt$(sv.price)+(sv.duration_minutes?' · dura aprox. '+sv.duration_minutes+' min':'')+'</div>'
-    + (sv.description?'<div class="muted">'+esc(sv.description)+'</div>':'')
+  let h = '<div class="card white"><div class="flex" style="align-items:flex-start">'
+    + (sv.image?'<img src="'+sv.image+'" style="flex:none;width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="flex:none;width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
+    + '<div class="flex1" style="min-width:0"><b style="display:block;line-height:1.25;overflow-wrap:break-word">'+esc(sv.name)+'</b><div class="muted" style="white-space:nowrap;margin-top:2px">'+fmt$(sv.price)+(sv.duration_minutes?' · dura aprox. '+sv.duration_minutes+' min':'')+'</div>'
+    + (sv.description?'<div class="muted" style="line-height:1.35;margin-top:2px;overflow-wrap:break-word">'+esc(sv.description)+'</div>':'')
     + (sv.available===0 ? '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible ahorita</div>' : '')
     + '</div></div>';
   if(!isOwner){
@@ -9140,8 +9167,10 @@ function bizProfilePhotosHtml(b, isOwner){
     // casilla punteada de "+ Agregar servicio"/"+ Agregar trabajo",
     // con el tono del negocio. Misma subida de foto de siempre.
     const tone = bizToneOf(b);
-    h += '<div style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;color:'+tone.dark+';font-weight:700;text-align:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar foto</div>'
-      + photoPickButtonsHtml('biz-gallery-input', 'bizProfileAddPhoto(this)') + '</div>';
+    // (v1.9.8) Mismo arreglo que Agregar trabajo: cuadrito limpio y
+    // Cámara/Galería solo dentro del apartado abierto.
+    h += '<div onclick="bizProfileShowAdd=null;bizProfileShowAddPhoto=\'foto\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;color:'+tone.dark+';font-weight:700;text-align:center;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar foto</div></div>';
+    if(bizProfileShowAddPhoto==='foto') h += bizProfileAddPhotoFormHtml('Agregar foto');
   }
   if(!imgs.length) h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos.</p>';
   else h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">'+imgs.map(im=>'<div style="position:relative"><img src="'+im.src+'" style="width:100%;height:110px;object-fit:cover;border-radius:12px;display:block">'+(isOwner&&im.id?'<button type="button" style="position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:14px" onclick="bizProfileDelPhoto('+im.id+')">✕</button>':'')+'</div>').join('')+'</div>';
@@ -9150,7 +9179,9 @@ function bizProfilePhotosHtml(b, isOwner){
 async function bizProfileAddPhoto(input){
   const b = bizDetailBiz; if(!b) return;
   fileToPhoto(input, async d=>{
-    try { await api('/api/add-business-photo', { token: store.token, business_id: b.id, image: d }); toast('Foto agregada.'); renderBizDetail(true); }
+    const prev = document.getElementById('bp-add-photo-prev');
+    if(prev) prev.innerHTML = '<img src="'+d+'" style="max-width:100%;max-height:220px;object-fit:cover;border-radius:12px;display:block;margin:8px auto 0">';
+    try { await api('/api/add-business-photo', { token: store.token, business_id: b.id, image: d }); bizProfileShowAddPhoto = null; toast('Foto agregada.'); renderBizDetail(true); }
     catch(e){ toast(e.message); }
   }, true);
 }
