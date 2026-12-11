@@ -429,7 +429,7 @@ addCol('businesses', 'colony', 'TEXT');
 addCol('businesses', 'schedule', 'TEXT');
 addCol('businesses', 'logo', 'TEXT'); // v1.6.0: logo redondo del perfil (aparte de la portada photo)
 addCol('business_products', 'section', 'TEXT'); // v1.6.0: apartado del menú (Ej. Tacos, Bebidas)
-addCol('business_products', 'sizes', 'TEXT'); // v1.9.4: tallas del producto bazar (JSON, ej. ["S","M","L"])
+addCol('business_products', 'sizes', 'TEXT'); // v1.9.4 tallas; v1.9.5: columna sin uso (las tallas van en la descripción)
 addCol('business_services', 'section', 'TEXT'); // v1.6.0: apartado de servicios
 addCol('businesses', 'style', 'TEXT'); // v1.7.4: estilo del perfil ('restaurante' | 'bazar' | 'citas' | 'unas'; NULL = diseño genérico actual)
 addCol('businesses', 'accent_color', 'TEXT'); // v1.8.6: tono del perfil de citas/uñas (NULL = tono por defecto del estilo)
@@ -908,18 +908,9 @@ function resolvePaymentClaims(kind, id){
   const col = kind === 'driver' ? 'driver_id' : 'business_id';
   db.prepare(`UPDATE payment_claims SET status='activado', resolved_at=? WHERE kind=? AND ${col}=? AND status='pendiente'`).run(new Date().toISOString(), kind, id);
 }
-// (v1.9.4) Tallas de producto (solo bazar): lista fija de chips que la
-// dueña toca en el alta/edición. Se guardan como JSON en
-// business_products.sizes y viajan como arreglo en los payloads.
-const PRODUCT_SIZES = ['XS','S','M','L','XL','2XL','3XL','Unitalla','24','25','26','27','28','29','30'];
-function normalizeProductSizes(input){
-  let arr = input;
-  if(typeof arr === 'string'){ try { arr = JSON.parse(arr); } catch(e){ arr = arr.split(','); } }
-  if(!Array.isArray(arr)) return [];
-  const wanted = new Set(arr.map(x=>String(x == null ? '' : x).trim()));
-  return PRODUCT_SIZES.filter(x=>wanted.has(x));
-}
-function publicProduct(p){ return p ? { ...p, sizes: normalizeProductSizes(p.sizes) } : p; }
+// (v1.9.5) Sin tallas: el usuario las pone en la descripción. La
+// columna business_products.sizes queda sin uso y no viaja en payloads.
+function publicProduct(p){ if(!p) return p; const { sizes, ...rest } = p; return rest; }
 function businessProducts(bid) { return db.prepare('SELECT * FROM business_products WHERE business_id=? ORDER BY id ASC').all(bid).map(publicProduct); }
 // (v1.9.3) Colecciones persistentes del negocio (nombres, en orden de creación).
 function businessCollections(bid) { return db.prepare('SELECT name FROM business_collections WHERE business_id=? ORDER BY id ASC').all(bid).map(r => r.name); }
@@ -1357,7 +1348,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.4' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.5' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2289,30 +2280,32 @@ async function api(req, res, pathname) {
     const name = String(body.name || '').trim();
     const price = Number(body.price);
     if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del producto.' });
-    // (v1.9.4) La foto del producto es OBLIGATORIA (usuario): sin foto
+    // (v1.9.4/v1.9.5) La foto del PRODUCTO es OBLIGATORIA: sin foto
     // no se guarda. Los productos viejos sin foto quedan como están.
     if (!body.image || !String(body.image).trim()) return send(res, 400, { ok: false, error: 'Sube una foto del producto para guardarlo.' });
     const section = String(body.section || '').trim().slice(0, 60) || null; // v1.6.0: apartado del menú
-    const sizes = b.style === 'bazar' ? normalizeProductSizes(body.sizes) : []; // v1.9.4: tallas solo en bazar
-    const r = db.prepare('INSERT INTO business_products (business_id, name, price, image, available, description, section, sizes) VALUES (?,?,?,?,?,?,?,?)').run(b.id, name, price, body.image, body.available === 0 ? 0 : 1, String(body.description || '').trim() || null, section, sizes.length ? JSON.stringify(sizes) : null);
+    const r = db.prepare('INSERT INTO business_products (business_id, name, price, image, available, description, section) VALUES (?,?,?,?,?,?,?)').run(b.id, name, price, body.image, body.available === 0 ? 0 : 1, String(body.description || '').trim() || null, section);
     if (section) ensureBusinessCollection(b.id, section); // v1.9.3: nombre nuevo = colección creada
     return send(res, 200, { ok: true, product: publicProduct(db.prepare('SELECT * FROM business_products WHERE id=?').get(r.lastInsertRowid)), collections: businessCollections(b.id) });
   }
   // (v1.9.3) Crear una colección SOLO la colección (sin producto):
   // queda persistente aunque esté vacía. Duplicada = no-op amable.
+  // (v1.9.5) En restaurante las colecciones son los "apartados" del
+  // menú (usuario): misma tabla/mecanismo, mensajes de apartado.
   if (pathname === '/api/add-collection') {
     const a = accountFromToken(body.token);
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     if (!validId(body.business_id)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden crear colecciones.' });
+    const isRes = !b.style || b.style === 'restaurante';
+    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: isRes ? 'Solo la dueña del negocio o el administrador pueden crear apartados.' : 'Solo la dueña del negocio o el administrador pueden crear colecciones.' });
     const name = String(body.name || '').trim().slice(0, 60);
-    if (!name) return send(res, 400, { ok: false, error: 'Pon el nombre de la colección.' });
+    if (!name) return send(res, 400, { ok: false, error: isRes ? 'Pon el nombre del apartado.' : 'Pon el nombre de la colección.' });
     const existed = businessCollections(b.id).includes(name);
     ensureBusinessCollection(b.id, name);
     return send(res, 200, { ok: true, created: !existed, existed, name, collections: businessCollections(b.id),
-      message: existed ? 'Esa colección ya existe.' : 'Colección creada.' });
+      message: isRes ? (existed ? 'Ese apartado ya existe.' : 'Apartado creado.') : (existed ? 'Esa colección ya existe.' : 'Colección creada.') });
   }
   if (pathname === '/api/set-product-available') {
     const a = accountFromToken(body.token);
@@ -2362,23 +2355,17 @@ async function api(req, res, pathname) {
     const name = body.name != null ? String(body.name).trim() : pr.name;
     const price = body.price != null ? Number(body.price) : pr.price;
     if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del producto.' });
-    // (v1.9.4) Foto obligatoria también al editar: la que ya tenía
+    // (v1.9.4/v1.9.5) Foto de producto obligatoria al editar: la que ya tenía
     // cuenta; un producto sin foto no se guarda hasta subirle una.
     const nextImage = body.image != null ? (body.image || null) : pr.image;
     if (!nextImage || !String(nextImage).trim()) return send(res, 400, { ok: false, error: 'Sube una foto del producto para guardarlo.' });
-    // (v1.9.4) Tallas (solo bazar): si vienen en el cuerpo se guardan
-    // (arreglo vacío = sin tallas); si no vienen, quedan las que tenía.
-    const nextSizes = body.sizes != null
-      ? (b.style === 'bazar' ? normalizeProductSizes(body.sizes) : [])
-      : normalizeProductSizes(pr.sizes);
     // (v1.9.1) La disponibilidad del producto se edita dentro del
     // formulario Editar (ya no hay toggle en la tarjeta).
-    db.prepare(`UPDATE business_products SET name=?, price=?, image=?, description=?, section=?, available=?, sizes=? WHERE id=?`).run(
+    db.prepare(`UPDATE business_products SET name=?, price=?, image=?, description=?, section=?, available=? WHERE id=?`).run(
       name, price, nextImage,
       body.description != null ? (String(body.description).trim() || null) : pr.description,
       body.section != null ? (String(body.section).trim().slice(0, 60) || null) : pr.section,
       body.available != null ? (body.available ? 1 : 0) : pr.available,
-      nextSizes.length ? JSON.stringify(nextSizes) : null,
       body.product_id);
     if (body.section != null) ensureBusinessCollection(pr.business_id, body.section); // v1.9.3
     return send(res, 200, { ok: true, product: publicProduct(db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id)), collections: businessCollections(pr.business_id) });
@@ -2395,9 +2382,8 @@ async function api(req, res, pathname) {
     const name = String(body.name || '').trim();
     const price = Number(body.price);
     if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del servicio.' });
-    // (v1.9.4) La foto del servicio también es OBLIGATORIA (usuario:
-    // en todos lados donde se suben fotos). Los viejos sin foto quedan.
-    if (!body.image || !String(body.image).trim()) return send(res, 400, { ok: false, error: 'Sube una foto del servicio para guardarlo.' });
+    // (v1.9.5) La foto obligatoria es solo para PRODUCTOS; en
+    // servicios es opcional otra vez.
     const section = String(body.section || '').trim().slice(0, 60) || null; // v1.6.0: apartado de servicios
     const r = db.prepare('INSERT INTO business_services (business_id, name, price, duration_minutes, image, available, description, section) VALUES (?,?,?,?,?,?,?,?)')
       .run(b.id, name, price, body.duration_minutes != null ? parseInt(body.duration_minutes, 10) : null, body.image || null, body.available === 0 ? 0 : 1, String(body.description || '').trim() || null, section);
@@ -2427,8 +2413,7 @@ async function api(req, res, pathname) {
     const name = body.name != null ? String(body.name).trim() : sv.name;
     const price = body.price != null ? Number(body.price) : sv.price;
     if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del servicio.' });
-    const nextSvcImage = body.image != null ? (body.image || null) : sv.image;
-    if (!nextSvcImage || !String(nextSvcImage).trim()) return send(res, 400, { ok: false, error: 'Sube una foto del servicio para guardarlo.' });
+    const nextSvcImage = body.image != null ? (body.image || null) : sv.image; // v1.9.5: foto de servicio opcional
     db.prepare(`UPDATE business_services SET name=?, price=?, image=?, description=?, section=?, duration_minutes=?, available=? WHERE id=?`).run(
       name, price, nextSvcImage,
       body.description != null ? (String(body.description).trim() || null) : sv.description,

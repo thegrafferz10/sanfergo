@@ -396,7 +396,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.9.4', JSON.stringify(h));
+  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.9.5', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -501,7 +501,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.7.4', h134.ok && h134.version === '1.9.4', JSON.stringify(h134));
+  check('versión 1.7.4', h134.ok && h134.version === '1.9.5', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -663,7 +663,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.9.4';") && h.version === '1.9.4', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.9.5';") && h.version === '1.9.5', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -1094,7 +1094,7 @@ async function api(path, body) {
   check('v1.6.0: la confirmación ofrece "Terminar de configurar tu negocio" que abre el perfil', html.includes('Terminar de configurar tu negocio') && html.includes("onclick=\"openBusiness('+id+')\""));
   check('v1.6.0: el perfil tiene portada/logo/horario editables para el dueño y Seguir/Me gusta/Compartir para el cliente', html.includes('Cambiar portada') && html.includes('Cambiar logo') && html.includes('Editar horario') && html.includes('+ Seguir') && html.includes('Me gusta') && html.includes('Compartir') && html.includes('Cómo llegar') && html.includes('Fotos del negocio'));
   check('v1.6.0: "Pedir a domicilio" solo para entrega, con su línea de referencia', html.includes("b.type === 'entrega'") && html.includes('Tu pedido se hace desde la app y lo lleva un mototaxi de SanFerGo.') && html.includes('Pedir a domicilio'));
-  check('v1.6.0: el menú se agrupa por apartados y el dueño puede mover platillos entre apartados', html.includes('function bizGroupItems') && html.includes('function bizSectionsOf') && html.includes('bizSetItemSection') && html.includes('+ Agregar ') && html.includes('>Colección</label>'));
+  check('v1.6.0: el menú se agrupa por apartados y el dueño puede mover platillos entre apartados', html.includes('function bizGroupItems') && html.includes('function bizSectionsOf') && html.includes('bizSetItemSection') && html.includes('+ Agregar ') && html.includes("label:'Apartado'") && html.includes("label:'Colección'"));
   check('v1.6.0: el servidor guarda logo, apartado y tiene tablas de seguir/me gusta/fotos', srv.includes("addCol('businesses', 'logo', 'TEXT')") && srv.includes("addCol('business_products', 'section', 'TEXT')") && srv.includes('CREATE TABLE IF NOT EXISTS business_follows') && srv.includes('CREATE TABLE IF NOT EXISTS business_likes') && srv.includes('CREATE TABLE IF NOT EXISTS business_photos'));
   // (v1.6.1) La rejilla de categorías cabe en la pantalla: tarjetas con
   // nombre y descripción en líneas separadas y min-width:0; el texto del
@@ -1323,7 +1323,7 @@ async function api(path, body) {
   // los servicios =====
   console.log('== v1.8.5: letras bajo la portada, logo cuadrado, sin Apartado en servicios ==');
   const h185 = await api('/api/health');
-  check('v1.8.5: versión 1.8.5 en /api/health', h185.ok && h185.version === '1.9.4', JSON.stringify(h185));
+  check('v1.8.5: versión 1.8.5 en /api/health', h185.ok && h185.version === '1.9.5', JSON.stringify(h185));
   // (a) Cabecera en vm: las letras quedan debajo de la portada (el
   // texto lleva padding-top que salva el solape de -52px) y el logo es
   // cuadrado con curvas, sin aro verde/naranja.
@@ -1347,18 +1347,18 @@ async function api(path, body) {
   const addSvc185 = sbAdd185.bizProfileAddFormHtml185({ products: [], services: [] }, 'service');
   const addProd185 = sbAdd185.bizProfileAddFormHtml185({ products: [], services: [] }, 'product');
   check('v1.8.5 (vm): agregar servicio ya no trae Apartado (sí trae Duración)', !addSvc185.includes('Apartado') && !addSvc185.includes('bp-section') && addSvc185.includes('Duración'), addSvc185.slice(0, 300));
-  check('v1.8.5 (vm): agregar producto SÍ trae Apartado', addProd185.includes('>Colección</label>') && addProd185.includes('bp-section'), addProd185.slice(0, 300));
+  check('v1.8.5 (vm): agregar producto SÍ trae Apartado', addProd185.includes('>Apartado</label>') && addProd185.includes('bp-section'), addProd185.slice(0, 300));
   const editSrc185 = html.slice(html.indexOf('function bizSectionPickerHtml'), html.indexOf('function bizProfileAddFormHtml')) + '\n' + html.slice(html.indexOf('function bizEditItemFormHtml'), html.indexOf('async function bizEditItemSave')); // v1.9.2: selector de colecciones
   const sbEdit185 = { esc: (s) => String(s == null ? '' : s), bizEditItem: null, bizEditItemPhoto: null };
   vm.createContext(sbEdit185);
   vm.runInContext(editSrc185 + '\nthis.bizEditItemFormHtml185 = bizEditItemFormHtml;', sbEdit185);
   sbEdit185.bizEditItem = { kind: 'service', id: 301, name: 'Manicura', price: 100, description: '', section: 'Manos', duration: 45, image: null, available: 1 };
   const editSvc185 = sbEdit185.bizEditItemFormHtml185();
-  check('v1.8.5/v1.9.1 (vm): editar servicio trae Apartado dentro de Editar (v1.9.1: fuera de la tarjeta) + Duración y Disponible', editSvc185.includes('>Colección</label>') && editSvc185.includes('be2-section') && editSvc185.includes('Duración') && editSvc185.includes('be2-avail'), editSvc185.slice(0, 300));
+  check('v1.8.5/v1.9.1 (vm): editar servicio trae Apartado dentro de Editar (v1.9.1: fuera de la tarjeta) + Duración y Disponible', editSvc185.includes('>Apartado</label>') && editSvc185.includes('be2-section') && editSvc185.includes('Duración') && editSvc185.includes('be2-avail'), editSvc185.slice(0, 300));
   sbEdit185.bizEditItem = { kind: 'product', id: 302, name: 'Tacos', price: 25, description: '', section: 'Platos', duration: '', image: null, available: 1 };
   const editProd185 = sbEdit185.bizEditItemFormHtml185();
-  check('v1.8.5 (vm): editar producto SÍ trae Apartado', editProd185.includes('>Colección</label>') && editProd185.includes('be2-section'), editProd185.slice(0, 300));
-  check('v1.9.2: el formulario de Administrar también condiciona la Colección (apartado) a productos, con selector de colecciones', html.includes("(isProd ? '<label class=\"mt\">Colección</label>' + bizSectionPickerHtml('bi-section'"), 'manage-picker');
+  check('v1.8.5 (vm): editar producto SÍ trae Apartado', editProd185.includes('>Apartado</label>') && editProd185.includes('be2-section'), editProd185.slice(0, 300));
+  check('v1.9.2: el formulario de Administrar también condiciona la Colección (apartado) a productos, con selector de colecciones', html.includes("bizSectionWordingOf(b.style).label") && html.includes("bizSectionPickerHtml('bi-section'"), 'manage-picker');
   // (c) API: el servicio se crea y se edita sin apartado, y en el
   // perfil sale plano aunque tenga un apartado viejo guardado.
   const svc185 = await api('/api/add-service', { token: li1.token, business_id: biz.business.id, name: 'Pedicura 185', price: 180, duration_minutes: 45, description: 'Incluye limado y esmaltado.', image: ADIMG });
@@ -1522,7 +1522,7 @@ async function api(path, body) {
   // (c) Colores modernos: botones con verde/naranja; las etiquetas del
   // perfil ya no existen (v1.6.5 rev) pero las clases .chip siguen para
   // las tarjetas del feed.
-  check('v1.7.5: el perfil ya no muestra etiquetas (sin ABIERTO/categoría/tipo); Llamar es píldora clara con icono, agregar es casilla punteada (v1.9.1, ya no naranja), títulos con barra verde', html.includes('.chip.green{background:var(--green);color:#fff}') && html.includes('.chip.orange{background:var(--orange);color:#fff}') && !html.includes("'<span class=\"chip '+(b.open?'green':'red')+'\">'") && !hdr163.includes('bizTypeLabel(b.type)') && html.includes("pillA(tel, bizIcPhone(toneIc), 'Llamar'") && !html.includes('btn orange small') && html.includes('bizAddTileHtml') && html.includes('.biz-sec{border-left:4px solid var(--green2);padding-left:10px}'));
+  check('v1.7.5: el perfil ya no muestra etiquetas (sin ABIERTO/categoría/tipo); Llamar es píldora clara con icono, agregar es casilla punteada (v1.9.1, ya no naranja), títulos con barra verde', html.includes('.chip.green{background:var(--green);color:#fff}') && html.includes('.chip.orange{background:var(--orange);color:#fff}') && !html.includes("'<span class=\"chip '+(b.open?'green':'red')+'\">'") && !hdr163.includes('bizTypeLabel(b.type)') && html.includes("pillA(waLink, bizWaIconSvg('#16a34a'), 'Llamar'") && !html.includes('btn orange small') && html.includes('bizAddTileHtml') && html.includes('.biz-sec{border-left:4px solid var(--green2);padding-left:10px}'));
   // (d) Editar descripción y contacto/ubicación (dueña).
   check('v1.6.3: la dueña edita la descripción y el contacto/ubicación desde el perfil', html.includes('bizProfileOpenDescEditor()') && html.includes('function bizProfileSaveDesc') && html.includes('Editar contacto y ubicación') && html.includes('function bizProfileSaveContact') && html.includes('id="bec-wa"') && html.includes('id="bec-colony"'));
   // (e) Barra flotante de pedido (entrega): el botón ya no va en medio.
@@ -1765,7 +1765,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: sin "se mandó a revisión", sin selector
   // de alcance, botón "Publicar anuncio", aviso "ya está activa".
   const h168 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.9.4', JSON.stringify(h168));
+  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.9.5', JSON.stringify(h168));
   const dlg168 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.8: el diálogo ya no tiene selector de alcance (ni "Solo en mi negocio" ni "En toda la aplicación", ni bizAdScope)', !dlg168.includes('Solo en mi negocio') && !dlg168.includes('En toda la aplicación') && !dlg168.includes('¿Dónde se ve tu anuncio?') && !html.includes('bizAdScope'));
   check('v1.6.8: el diálogo explica las reglas nuevas y el botón dice "Publicar anuncio" (v1.7.7: Premium hasta 3, horizontal+vertical en toda la app, video solo en su negocio; Free solo horizontal y vertical)', dlg168.includes('Tu anuncio sale en tu negocio desde ahorita, sin revisión.') && dlg168.includes('Con Premium ($100 al mes) puedes tener hasta 3 anuncios') && dlg168.includes('el video solo sale en tu negocio') && dlg168.includes('Con la versión gratis, solo horizontal y vertical.') && dlg168.includes('Publicar anuncio'));
@@ -1839,7 +1839,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: aviso de reemplazo debajo de cada
   // tarjeta del diálogo y en el aviso tras subir.
   const h169 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.9.4', JSON.stringify(h169));
+  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.9.5', JSON.stringify(h169));
   const dlg169 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.9: el diálogo avisa debajo de cada tarjeta que subir uno nuevo reemplaza el anterior', dlg169.includes('Ya tienes un ') && dlg169.includes('se reemplaza el anterior.'));
   check('v1.6.9: el aviso tras subir menciona el reemplazo (anuncio anterior en vertical/horizontal, video de inicio anterior)', html.includes('Reemplazó ') && html.includes('tu anuncio anterior en ') && html.includes('tu video de inicio anterior') && html.includes('if(r.replaced)'));
@@ -1921,7 +1921,7 @@ async function api(path, body) {
   console.log('== v1.7.0: sin parpadeo en blanco al picar el engranaje, Seguir o Me gusta; menú ordenado; promoción por pasos ==');
   // (a) Versión y textos nuevos.
   const h170 = await api('/api/health');
-  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.9.4', JSON.stringify(h170));
+  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.9.5', JSON.stringify(h170));
   check('v1.7.0: el menú del engranaje ya no tiene la opción de editar la ficha y se llama "Promoción del negocio"', !html.includes('Editar ficha del negocio') && html.includes("bizGearItem('📣','Promoción del negocio'"));
   check('v1.7.0: filas del menú uniformes (icono en columna fija, color oscuro del estilo de la app)', html.includes('color:var(--dark);border-radius:10px') && html.includes('width:26px;text-align:center'));
   // (b) renderBizDetail pinta desde el caché: la primera carga muestra
@@ -2325,7 +2325,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.9.4', JSON.stringify(h27));
+  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.9.5', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 5 pasos (v1.7.4: paso 2 solo categoría, paso 3 nombre/datos, paso 4 vista previa + horario + secciones, paso 5 elige el estilo), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && html.includes('onclick="nbNext(3)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('onclick="showBizStep(3)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('Elige el estilo de tu negocio') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function setBizType('));
@@ -2370,7 +2370,7 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.9.4', JSON.stringify(h28));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.9.5', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
   check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('id="biz-options-row"') && rbmBody.indexOf('id="biz-options-row"') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
@@ -2384,7 +2384,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.9.4', JSON.stringify(h29));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.9.5', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -2393,7 +2393,7 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.9.4', JSON.stringify(h30));
+  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.9.5', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
@@ -3745,7 +3745,7 @@ async function api(path, body) {
   const dpfOn57 = html.split('\n').find(l=>l.includes("const on = 'fileToPhoto(this,"));
   check('v1.4.57: las selfies y fotos de vehículo siguen a 480px (v1.4.95: el pasajero tiene 2 líneas, rp-cam + rp-gal, sin true; las 4 de chofer van por la plantilla driverPhotoField, sin true)', profLines57.length === 2 && profLines57.every(l=>!l.includes(', true)')) && !!dpfOn57 && !dpfOn57.includes(', true)'));
   // Evaluando el feed real con datos de mentira.
-  const feedFns57 = html.slice(html.indexOf('const BIZ_PRODUCT_SIZES'), html.indexOf('function bizSectionPickerHtml')) + '\n' + html.slice(html.indexOf('function bizFeedItems(list, cat, q){'), html.indexOf('function renderBizFeed(){'));
+  const feedFns57 = '' + '\n' + html.slice(html.indexOf('function bizFeedItems(list, cat, q){'), html.indexOf('function renderBizFeed(){'));
   const renderFeedSrc57 = html.slice(html.indexOf('function renderBizFeed(){'), html.indexOf('/* Carrusel de anuncios', html.indexOf('function renderBizFeed(){')));
   function biz57(id, name, category, open, products, services){
     return { id, name, category, open: open?1:0, is_premium: 0, photo: null, description: 'Desc ' + name, products: products||[], services: services||[] };
@@ -5729,7 +5729,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.9.4', JSON.stringify(h85));
+  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.9.5', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
@@ -6475,7 +6475,7 @@ async function api(path, body) {
   // ===== v1.7.5 (2026-12-10): estilos del perfil tal cual los modelos aprobados (cabecera, botones, pestañas, secciones) =====
   console.log('== v1.7.5: estilos del perfil tal cual los modelos ==');
   const h174 = await api('/api/health');
-  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.9.4', JSON.stringify(h174));
+  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.9.5', JSON.stringify(h174));
   // (a) API: el estilo se guarda al crear, se devuelve en /api/business y se cambia con update-business.
   const acc174 = await api('/api/register-account', { name: 'Estilo Negocio', username: 'est_' + RUN, phone: '961402' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.7.5: cuenta nueva para el negocio con estilo', acc174.ok && !!acc174.token, JSON.stringify(acc174));
@@ -6527,7 +6527,7 @@ async function api(path, body) {
   const rowNull174 = sbRow174.bizStyleContactRowHtml174({ ...fakeBiz174, style: null }, 'https://wa.me/9610000174', 'https://maps.example/x');
   check('v1.7.5 (vm): sin estilo, la fila es la de restaurante (por defecto, ya no hay fila genérica)', rowNull174.includes('Cómo llegar') && rowNull174.includes('Llamar') && rowNull174.includes('>Reservar</span>') && rowNull174.includes('aria-label="WhatsApp"'), rowNull174.slice(0, 300));
   // (g) Render real en vm del cuerpo con estilo: pestañas y contenido de cada modelo.
-  const stySrc174 = html.slice(html.indexOf('const BIZ_PRODUCT_SIZES'), html.indexOf('function bizSectionPickerHtml')) + '\n' + html.slice(html.indexOf('const BIZ_STYLES = ['), html.indexOf('function bizGroupItems'))
+  const stySrc174 = '' + '\n' + html.slice(html.indexOf('const BIZ_STYLES = ['), html.indexOf('function bizGroupItems'))
     + '\n' + html.slice(html.indexOf('// (v1.7.4) Cuerpo del perfil con estilo'), html.indexOf('// (v1.6.0) Cabecera del perfil'));
   const sbSty174 = { esc: (s) => String(s == null ? '' : s), fmt$: (n) => '$' + n, bizCart: {}, bizProfileShowAdd: null, bizEditItem: null,
     bizProfileMenuHtml: (b, kind, owner, anchor, title) => 'MENU:' + kind + ':' + (title || ''),
@@ -6567,7 +6567,7 @@ async function api(path, body) {
   // ===== v1.7.6 (2026-12-10): "Administrar" con 1 negocio Premium (o admin) abre la lista con "+ Crear otro negocio" =====
   console.log('== v1.7.6: Administrar con 1 negocio Premium abre la lista ==');
   const h176 = await api('/api/health');
-  check('v1.7.6: versión 1.7.6 en /api/health', h176.ok && h176.version === '1.9.4', JSON.stringify(h176));
+  check('v1.7.6: versión 1.7.6 en /api/health', h176.ok && h176.version === '1.9.5', JSON.stringify(h176));
   // (a) API: el dueño Premium con 1 negocio SÍ puede pedir un segundo negocio (el servidor ya lo permitía; la UI lo bloqueaba).
   const acc176 = await api('/api/register-account', { name: 'Premium Uno', username: 'prem_' + RUN, phone: '961405' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.7.6: cuenta nueva para el dueño Premium', acc176.ok && !!acc176.token, JSON.stringify(acc176));
@@ -6609,7 +6609,7 @@ async function api(path, body) {
   // ===== v1.7.7 (2026-12-10): nuevas reglas de anuncios — Premium máx. 3 (uno por formato, con reemplazo), Free solo horizontal+vertical (sin video), video nunca en toda la app, inicio con vertical Premium =====
   console.log('== v1.7.7: tope Premium/Free, video solo en su perfil, inicio con vertical ==');
   const h177 = await api('/api/health');
-  check('v1.7.7: versión 1.7.7 en /api/health', h177.ok && h177.version === '1.9.4', JSON.stringify(h177));
+  check('v1.7.7: versión 1.7.7 en /api/health', h177.ok && h177.version === '1.9.5', JSON.stringify(h177));
   // (a) Cliente: diálogo con las reglas nuevas, tarjeta de video
   // bloqueada en Free, aviso de reemplazo para todos.
   const dlg177 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
@@ -6722,7 +6722,7 @@ async function api(path, body) {
   // ===== v1.7.8 (2026-12-10): borrar con diálogo en la app, entradas de archivo que sí abren el selector, editar producto/servicio con foto, abierto/cerrado por horario, orden Premium-abierto / normal-abierto / cerrados =====
   console.log('== v1.7.8: borrar, archivos, editar con foto, horario, orden ==');
   const h178 = await api('/api/health');
-  check('v1.7.8: versión 1.7.8 en /api/health', h178.ok && h178.version === '1.9.4', JSON.stringify(h178));
+  check('v1.7.8: versión 1.7.8 en /api/health', h178.ok && h178.version === '1.9.5', JSON.stringify(h178));
   // (a) Cliente: borrar ya no usa confirm() nativo (en la nube se cierra
   // solo y parecía que no borraba); diálogo en la app con Sí/No. Las
   // entradas de archivo usan la técnica visible-oculta.
@@ -6732,9 +6732,9 @@ async function api(path, body) {
   // (cubre todo el botón, opacity:0) y el toque cae directo sobre ella.
   // La foto de portada al crear ya no tiene id propio: son 2 entradas
   // sin id (Subir/Cambiar foto de portada), cada una sobre su botón.
-  const fileInputs178 = ['biz-cover-input', 'biz-cover-input-gal', 'biz-logo-input', 'biz-logo-input-gal', 'biz-ad-file'];
+  const fileInputs178 = ['biz-cover-input', 'biz-logo-input', 'biz-ad-file'];
   const overlay179 = 'style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer';
-  check('v1.7.8/v1.9.4: las entradas de archivo del negocio van ENCIMA de su botón (cámara+galería, el toque cae directo sobre la entrada)', fileInputs178.every(id => { const i = html.indexOf('id="' + id + '"'); return i >= 0 && html.slice(i, i + 260).includes(overlay179); }) && html.includes("photoPickButtonsHtml('biz-gallery-input'") && html.includes("photoPickButtonsHtml('biz-ad-file'") && html.includes("photoPickButtonsHtml('nb-logo-input'") && !html.includes("getElementById('biz-logo-input').click()") && !html.includes("getElementById('biz-cover-input').click()") && !html.includes('function bizCoverPickAgain(') && (html.match(/bizCoverStart\(this, ?'create'\)/g) || []).length === 2);
+  check('v1.7.8/v1.9.5: las entradas de archivo del negocio van ENCIMA de su botón (portada/logo una sola entrada; cámara+galería en formularios)', fileInputs178.every(id => { const i = html.indexOf('id="' + id + '"'); return i >= 0 && html.slice(i, i + 260).includes(overlay179); }) && html.includes("photoPickButtonsHtml('biz-gallery-input'") && html.includes("photoPickButtonsHtml('biz-ad-file'") && html.includes("photoPickButtonsHtml('nb-logo-input'") && !html.includes("getElementById('biz-logo-input').click()") && !html.includes("getElementById('biz-cover-input').click()") && !html.includes('function bizCoverPickAgain(') && (html.match(/bizCoverStart\(this, ?'create'\)/g) || []).length === 2);
   check('v1.7.8: existen /api/update-product y /api/update-service (dueña o admin) y el botón de abierto mueve solo el manual', srv.includes("'/api/update-product'") && srv.includes("'/api/update-service'") && srv.includes('Solo la dueña del negocio o el administrador pueden editar productos.') && html.includes('function bizOpenManual(b)') && html.includes('bizOpenManual(b)?0:1'));
   check('v1.7.8: el abierto efectivo se calcula en el servidor y se devuelve open_manual resuelto', srv.includes('function bizEffectiveOpen(b, nowMs)') && srv.includes('function bizParseSchedule(s)') && srv.includes('function bizNowChiapas(nowMs)') && srv.includes('open_manual'));
   check('v1.7.8: /api/businesses ordena abierto-Premium, abierto-gratis, cerrado-Premium, cerrado-gratis', srv.includes('(y.open - x.open) || (y.is_premium - x.is_premium) || (x.id - y.id)'));
@@ -6843,7 +6843,7 @@ async function api(path, body) {
   // ===== v1.7.9 (2026-12-10): el flotante de entrada ya no se pinta encima del perfil (carrera al abrir el negocio), el carrusel solo horizontal, entradas de archivo encima del botón, editar parchea el caché, la lista no se vacía si falla la carga =====
   console.log('== v1.7.9: flotante, carrusel, archivos, editar, lista ==');
   const h179 = await api('/api/health');
-  check('v1.7.9: versión 1.7.9 en /api/health', h179.ok && h179.version === '1.9.4', JSON.stringify(h179));
+  check('v1.7.9: versión 1.7.9 en /api/health', h179.ok && h179.version === '1.9.5', JSON.stringify(h179));
   // (a) Cliente: el flotante de entrada se revisa tras el fetch y al
   // pintar; al abrir un negocio se cierra si quedó abierto. (v1.8.1: la
   // regla vive ahora en bizEntryAdAllowed — solo Viajes, Mandados y la
@@ -6971,7 +6971,7 @@ async function api(path, body) {
   // (d) REGLA 1 en caja vm: Ofertas del día solo con productos de
   // negocios ABIERTOS; la cuadrícula mezclada sigue mostrando al cerrado
   // con sus productos y su chip CERRADO.
-  const feedFns179b = html.slice(html.indexOf('const BIZ_PRODUCT_SIZES'), html.indexOf('function bizSectionPickerHtml')) + '\n' + html.slice(html.indexOf('function bizFeedItems(list, cat, q){'), html.indexOf('function renderBizFeed(){'));
+  const feedFns179b = '' + '\n' + html.slice(html.indexOf('function bizFeedItems(list, cat, q){'), html.indexOf('function renderBizFeed(){'));
   const renderFeedSrc179b = html.slice(html.indexOf('function renderBizFeed(){'), html.indexOf('/* Carrusel de anuncios', html.indexOf('function renderBizFeed(){')));
   function runFeed179b(list, cat, q){
     const box179b = { innerHTML: '' };
@@ -7021,8 +7021,8 @@ async function api(path, body) {
   // ===== v1.8.0 (2026-12-10): Ofertas del día ROTA — cada día, al abrir la app y al volver al inicio; Premium primero (mezclado en su nivel), normales desde el 4º lugar (mezclados en el suyo); todos con oportunidad de salir arriba; la cuadrícula NO cambia =====
   console.log('== v1.8.0: rotación de Ofertas del día ==');
   const h180 = await api('/api/health');
-  check('v1.8.0: versión 1.8.0 en /api/health', h180.ok && h180.version === '1.9.4', JSON.stringify(h180));
-  check('v1.8.0: el cliente tiene la rotación (orden por semilla en la fila, contador guardado al abrir la app, +1 al volver al inicio, fecha de Chiapas)', html.includes("const APP_VERSION = '1.9.4';") && html.includes('function bizOfertasOrder(items, seed){') && html.includes('function bizOfertasSeed(){') && html.includes('function bizOfertasDateChiapas(){') && html.includes("localStorage.getItem('sfg_ofertas_nonce')") && html.includes("localStorage.setItem('sfg_ofertas_nonce'") && html.includes("if(view==='home'){ bizOfertasNonce++;") && html.includes('const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));'));
+  check('v1.8.0: versión 1.8.0 en /api/health', h180.ok && h180.version === '1.9.5', JSON.stringify(h180));
+  check('v1.8.0: el cliente tiene la rotación (orden por semilla en la fila, contador guardado al abrir la app, +1 al volver al inicio, fecha de Chiapas)', html.includes("const APP_VERSION = '1.9.5';") && html.includes('function bizOfertasOrder(items, seed){') && html.includes('function bizOfertasSeed(){') && html.includes('function bizOfertasDateChiapas(){') && html.includes("localStorage.getItem('sfg_ofertas_nonce')") && html.includes("localStorage.setItem('sfg_ofertas_nonce'") && html.includes("if(view==='home'){ bizOfertasNonce++;") && html.includes('const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));'));
   // (a) En caja vm: el orden por semilla es determinista, cambia con
   // la semilla (día y nonce), Premium siempre antes que normales, no se
   // pierde ningún artículo y el primero de cada nivel va rotando.
@@ -7053,7 +7053,7 @@ async function api(path, body) {
   // (b) En caja vm, render completo: la fila rota con el nonce, la
   // cuadrícula mantiene el orden canónico y el cerrado sigue fuera de la
   // fila pero dentro de la cuadrícula.
-  const feedFns180 = html.slice(html.indexOf('const BIZ_PRODUCT_SIZES'), html.indexOf('function bizSectionPickerHtml')) + '\n' + html.slice(html.indexOf('function bizFeedItems(list, cat, q){'), html.indexOf('function renderBizFeed(){'));
+  const feedFns180 = '' + '\n' + html.slice(html.indexOf('function bizFeedItems(list, cat, q){'), html.indexOf('function renderBizFeed(){'));
   const renderFeedSrc180 = html.slice(html.indexOf('function renderBizFeed(){'), html.indexOf('/* Carrusel de anuncios', html.indexOf('function renderBizFeed(){')));
   function runFeed180(list, cat, q, nonce){
     const box180 = { innerHTML: '' };
@@ -7094,8 +7094,8 @@ async function api(path, body) {
   // permitía en Administrar/Crear/cita/pedido) =====
   console.log('== v1.8.1: sesión, lista ligera, flotante ==');
   const h181 = await api('/api/health');
-  check('v1.8.1: versión 1.8.1 en /api/health', h181.ok && h181.version === '1.9.4', JSON.stringify(h181));
-  check('v1.8.1: el cliente lleva APP_VERSION 1.8.1', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.8.1: versión 1.8.1 en /api/health', h181.ok && h181.version === '1.9.5', JSON.stringify(h181));
+  check('v1.8.1: el cliente lleva APP_VERSION 1.8.1', html.includes("const APP_VERSION = '1.9.5';"), '');
   // (a) api() lleva el status HTTP en el error, y loadMe() solo borra
   // el token con 401 o 403 suspendida/bloqueada.
   check('v1.8.1: api() adjunta el status HTTP al error y loadMe() solo cierra sesión con 401 o 403 suspendida/bloqueada', html.includes('e.status = r.status') && html.includes("if(st === 401 || blocked)") && html.includes("const blocked = st === 403 && /suspendida|bloqueada/.test(e.message||'')"), '');
@@ -7214,8 +7214,8 @@ async function api(path, body) {
   // Ofertas (Premium primero, cerrados abajo) =====
   console.log('== v1.8.2: flotante solo vertical, Buscar visible, cuadrícula rota ==');
   const h182 = await api('/api/health');
-  check('v1.8.2: versión 1.8.2 en /api/health', h182.ok && h182.version === '1.9.4', JSON.stringify(h182));
-  check('v1.8.2: el cliente lleva APP_VERSION 1.8.2', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.8.2: versión 1.8.2 en /api/health', h182.ok && h182.version === '1.9.5', JSON.stringify(h182));
+  check('v1.8.2: el cliente lleva APP_VERSION 1.8.2', html.includes("const APP_VERSION = '1.9.5';"), '');
   // (a) Servidor: /api/entry-ad solo admite anuncios con vertical.
   const BAN182 = PHOTO + 'N'.repeat(120);
   const VER182 = PHOTO + 'V'.repeat(120);
@@ -7288,8 +7288,8 @@ async function api(path, body) {
   // en la fila (dueña), y panel de TONOS persistente por negocio =====
   console.log('== v1.8.6: citas/barbería + tono del perfil ==');
   const h186 = await api('/api/health');
-  check('v1.8.6: versión 1.8.6 en /api/health', h186.ok && h186.version === '1.9.4', JSON.stringify(h186));
-  check('v1.8.6: el cliente lleva APP_VERSION 1.8.6', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.8.6: versión 1.8.6 en /api/health', h186.ok && h186.version === '1.9.5', JSON.stringify(h186));
+  check('v1.8.6: el cliente lleva APP_VERSION 1.8.6', html.includes("const APP_VERSION = '1.9.5';"), '');
   const acc186 = await api('/api/register-account', { name: 'Uñas 186', username: 'unas186_' + RUN, phone: '961186' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.8.6: cuenta dueña para el tono', acc186.ok && !!acc186.token, JSON.stringify(acc186));
   const biz186 = await api('/api/request-business', { token: acc186.token, name: 'Uñas Tono 186 ' + RUN, type: 'citas', whatsapp: '9610000186', category: 'Uñas', schedule: 'Lunes a sábado, 9 AM a 7 PM', description: 'Manicura y gelish.', style: 'unas' });
@@ -7330,8 +7330,8 @@ async function api(path, body) {
   // apertura/cierre; las filas viejas sin sello siguen el horario. =====
   console.log('== v1.8.7: override manual vence en el límite del horario ==');
   const h187 = await api('/api/health');
-  check('v1.8.7: versión 1.8.7 en /api/health', h187.ok && h187.version === '1.9.4', JSON.stringify(h187));
-  check('v1.8.7: el cliente lleva APP_VERSION 1.8.7', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.8.7: versión 1.8.7 en /api/health', h187.ok && h187.version === '1.9.5', JSON.stringify(h187));
+  check('v1.8.7: el cliente lleva APP_VERSION 1.8.7', html.includes("const APP_VERSION = '1.9.5';"), '');
   check('v1.8.7: el servidor guarda open_manual_at y calcula el último límite del horario',
     srv.includes("addCol('businesses', 'open_manual_at', 'TEXT')")
     && srv.includes('function bizLastScheduleBoundary(p, nowMs)')
@@ -7440,8 +7440,8 @@ async function api(path, body) {
   // reseñas" vive solo en la pestaña Reseñas. =====
   console.log('== v1.8.8: pestañas de barbería Cortes/Productos/Galería/Reseñas ==');
   const h188 = await api('/api/health');
-  check('v1.8.8: versión 1.8.8 en /api/health', h188.ok && h188.version === '1.9.4', JSON.stringify(h188));
-  check('v1.8.8: el cliente lleva APP_VERSION 1.8.8', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.8.8: versión 1.8.8 en /api/health', h188.ok && h188.version === '1.9.5', JSON.stringify(h188));
+  check('v1.8.8: el cliente lleva APP_VERSION 1.8.8', html.includes("const APP_VERSION = '1.9.5';"), '');
   const tabs188 = html.slice(html.indexOf("citas: [ { id:'cortes'"), html.indexOf('unas: ['));
   check('v1.8.8: pestañas de barbería en orden Cortes/Productos/Galería/Reseñas, sin Servicios',
     tabs188.indexOf("label:'Cortes'") > -1
@@ -7519,8 +7519,8 @@ async function api(path, body) {
   // con "Guardar contacto" y "Ubicación/Cómo llegar" al punto exacto.
   console.log('== v1.8.9: pin exacto del negocio en el mapa ==');
   const h189 = await api('/api/health');
-  check('v1.8.9: versión 1.8.9 en /api/health', h189.ok && h189.version === '1.9.4', JSON.stringify(h189));
-  check('v1.8.9: el cliente lleva APP_VERSION 1.8.9', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.8.9: versión 1.8.9 en /api/health', h189.ok && h189.version === '1.9.5', JSON.stringify(h189));
+  check('v1.8.9: el cliente lleva APP_VERSION 1.8.9', html.includes("const APP_VERSION = '1.9.5';"), '');
   check('v1.8.9: el servidor crea las columnas lat/lng del negocio',
     srv.includes("addCol('businesses', 'lat', 'REAL')") && srv.includes("addCol('businesses', 'lng', 'REAL')"), '');
   // (a) Cliente: URL de llegada con pin exacto y respaldo por colonia.
@@ -7621,13 +7621,13 @@ async function api(path, body) {
   // página). La cuadrícula muestra negocio + máximo 2 (el mismo par).
   console.log('== v1.9.0: máximo 2 por negocio en Ofertas y cuadrícula ==');
   const h190 = await api('/api/health');
-  check('v1.9.0: versión 1.9.0 en /api/health', h190.ok && h190.version === '1.9.4', JSON.stringify(h190));
-  check('v1.9.0: el cliente lleva APP_VERSION 1.9.0', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.9.0: versión 1.9.0 en /api/health', h190.ok && h190.version === '1.9.5', JSON.stringify(h190));
+  check('v1.9.0: el cliente lleva APP_VERSION 1.9.0', html.includes("const APP_VERSION = '1.9.5';"), '');
   check('v1.9.0: la cuadrícula se capa a 2 por negocio y Ofertas usa todos los artículos (extras al final)',
     html.includes('function bizCapGridFeed(feed, seed){') && html.includes('const feed = bizCapGridFeed(feedAll);')
     && html.includes("const allItems = feedAll.filter(x=>x.kind==='item');")
     && html.includes('const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));'), '');
-  const feedFns190 = html.slice(html.indexOf('const BIZ_PRODUCT_SIZES'), html.indexOf('function bizSectionPickerHtml')) + '\n' + html.slice(html.indexOf('function bizFeedItems(list, cat, q){'), html.indexOf('function renderBizFeed(){'));
+  const feedFns190 = '' + '\n' + html.slice(html.indexOf('function bizFeedItems(list, cat, q){'), html.indexOf('function renderBizFeed(){'));
   const renderFeedSrc190 = html.slice(html.indexOf('function renderBizFeed(){'), html.indexOf('/* Carrusel de anuncios', html.indexOf('function renderBizFeed(){')));
   function prod190(id, name){ return { id, name, price: 100 + id, available: 1, image: null, description: '' }; }
   const list190 = [
@@ -7744,8 +7744,8 @@ async function api(path, body) {
   // de horario sí pasa si al agendar está abierto. =====
   console.log('== v1.9.1: guardas de cerrado usan el abierto efectivo ==');
   const h191 = await api('/api/health');
-  check('v1.9.1: versión 1.9.1 en /api/health', h191.ok && h191.version === '1.9.4', JSON.stringify(h191));
-  check('v1.9.1: el cliente lleva APP_VERSION 1.9.1', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.9.1: versión 1.9.1 en /api/health', h191.ok && h191.version === '1.9.5', JSON.stringify(h191));
+  check('v1.9.1: el cliente lleva APP_VERSION 1.9.1', html.includes("const APP_VERSION = '1.9.5';"), '');
   check('v1.9.1: create-order y create-appointment usan bizEffectiveOpen (ya no el open crudo)',
     (srv.split('if (!bizEffectiveOpen(b)) return send(res, 400').length - 1) === 2
     && !srv.includes('if (!b.open) return send'), '');
@@ -7894,7 +7894,7 @@ async function api(path, body) {
     && gal191.includes('>Agregar foto</div>') && gal191.includes('📷 Tomar foto') && gal191.includes('🖼️ Subir de galería') && gal191.includes('border:2px dashed') && !gal191.includes('btn orange'),
     (menuOld191 + gal191).slice(0, 500));
   // (h) Editar form: apartado + disponibilidad para producto y servicio.
-  const editSrc191 = html.slice(html.indexOf('const BIZ_PRODUCT_SIZES'), html.indexOf('function bizProfileAddFormHtml')) + '\n' + html.slice(html.indexOf('let bizEditItem = null;'), html.indexOf('async function bizEditItemSave()')); // v1.9.2: selector de colecciones
+  const editSrc191 = html.slice(html.indexOf('function bizSectionPickerHtml'), html.indexOf('function bizProfileAddFormHtml')) + '\n' + html.slice(html.indexOf('let bizEditItem = null;'), html.indexOf('async function bizEditItemSave()')); // v1.9.2: selector de colecciones
   const sbEdit191 = { esc: (s) => String(s == null ? '' : s), bizEditItemPhoto: null, bizToneOf: () => ({ accent: '#111827', dark: '#111827', light: '#d1d5db' }) };
   vm.createContext(sbEdit191);
   vm.runInContext(editSrc191 + '\nthis.editForm191 = bizEditItemFormHtml; this.setEdit191 = (e) => { bizEditItem = e; };', sbEdit191);
@@ -7930,8 +7930,8 @@ async function api(path, body) {
   // con Sobre nosotros dentro de Reseñas.
   console.log('== v1.9.2: bazar acomodado ==');
   const h192 = await api('/api/health');
-  check('v1.9.2: versión 1.9.2 en /api/health', h192.ok && h192.version === '1.9.4', JSON.stringify(h192));
-  check('v1.9.2: el cliente lleva APP_VERSION 1.9.2', html.includes("const APP_VERSION = '1.9.4';"), '');
+  check('v1.9.2: versión 1.9.2 en /api/health', h192.ok && h192.version === '1.9.5', JSON.stringify(h192));
+  check('v1.9.2: el cliente lleva APP_VERSION 1.9.2', html.includes("const APP_VERSION = '1.9.5';"), '');
   // (a) Pestañas: bazar 2 (Catálogo/Reseñas); Reseñas trae reseñas +
   // seguidores + Sobre este negocio; un tab viejo cae a Catálogo.
   vm.runInContext("bizProfileTab = 'resenas'", sbSty174);
@@ -8043,7 +8043,7 @@ async function api(path, body) {
 
   // (e) Selector de colecciones (v1.9.2): el formulario ofrece las
   // colecciones existentes como chips + nueva colección + Sin apartado.
-  const addSrc192 = html.slice(html.indexOf('const BIZ_PRODUCT_SIZES'), html.indexOf('async function bizProfileAddItem'));
+  const addSrc192 = html.slice(html.indexOf('function bizSectionPickerHtml'), html.indexOf('async function bizProfileAddItem'));
   const sbAdd192 = { esc: (x) => String(x == null ? '' : x), bizPresetCollection: null, bizProfileItemPhoto: null, bizToneOf: () => ({ accent: '#111827', dark: '#111827', light: '#d1d5db' }),
     bizSectionsOf: (b, kind) => { const out = []; if (kind === 'product') for (const c of (b.collections || [])) { const sec = String(c || '').trim(); if (sec && !out.includes(sec)) out.push(sec); } for (const it of ((kind === 'product' ? b.products : b.services) || [])) { const sec = (it.section || '').trim(); if (sec && !out.includes(sec)) out.push(sec); } return out; } };
   vm.createContext(sbAdd192);
@@ -8057,7 +8057,7 @@ async function api(path, body) {
     && addBaz192.includes('id="bp-section"') && addBaz192.includes('id="bp-section-sel"')
     && addRes192.includes('<option value="Gorras">') && addRes192.includes('id="bp-section"'),
     addBaz192.slice(0, 500));
-  sbEdit191.setEdit191({ kind: 'product', id: 601, name: 'Gorra A', price: 80, description: '', section: 'Gorras', sections: ['Gorras', 'Playeras'], available: 1 });
+  sbEdit191.setEdit191({ kind: 'product', id: 601, name: 'Gorra A', price: 80, description: '', section: 'Gorras', sections: ['Gorras', 'Playeras'], available: 1, style: 'bazar' });
   const editCol192 = sbEdit191.editForm191();
   check('v1.9.3 (vm): editar producto ofrece dropdown de colecciones existentes y marca la actual',
     editCol192.includes('<option value="Gorras" selected>') && editCol192.includes('<option value="Playeras">') && editCol192.includes('>Sin colección</option>')
@@ -8080,7 +8080,7 @@ async function api(path, body) {
   // pulido del formulario agregar/editar producto =====
   console.log('== v1.9.3: borrar sin fantasma, colecciones persistentes, formulario ==');
   const h193 = await api('/api/health');
-  check('v1.9.3: versión 1.9.3 en /api/health y en el cliente', h193.ok && h193.version === '1.9.4' && html.includes("const APP_VERSION = '1.9.4';"), JSON.stringify(h193));
+  check('v1.9.3: versión 1.9.3 en /api/health y en el cliente', h193.ok && h193.version === '1.9.5' && html.includes("const APP_VERSION = '1.9.5';"), JSON.stringify(h193));
   check('v1.9.3: panel admin sin tarjeta Solicitudes de negocio; Tiendas ahora es Administrar negocios con el conteo de solicitudes',
     !html.includes("card('sol-negocios'") && html.includes("card('tiendas','🏪','Administrar negocios','Negocios de SanFerGo: solicitudes, Premium y catálogo.','cnt-sol-negocios'")
     && html.includes("adminBack('Administrar negocios')")
@@ -8201,88 +8201,82 @@ async function api(path, body) {
     JSON.stringify([del193Again, biz193C.business.collections]));
 
 
-  // ===== v1.9.4 (2026-12-11): tallas en bazar (chips XS..30),
-  // foto OBLIGATORIA en producto/servicio y selector cámara/galería
-  // con estilo en todos lados donde se suben fotos. Panadería Santa
-  // Fe es bazar: todo esto aplica ahí igual. =====
-  console.log('== v1.9.4: tallas bazar, foto obligatoria, selector de foto ==');
-  const h194 = await api('/api/health');
-  check('v1.9.4: versión 1.9.4 en /api/health y en el cliente', h194.ok && h194.version === '1.9.4' && html.includes("const APP_VERSION = '1.9.4';"), JSON.stringify(h194));
-  // (a) API foto obligatoria: sin foto no se guarda producto ni servicio.
-  const noPhotoProd194 = await api('/api/add-product', { token: acc193.token, business_id: biz193.business.id, name: 'Sin Foto 194', price: 50, __noPhoto: true });
-  const noPhotoSvc194 = await api('/api/add-service', { token: acc193.token, business_id: biz193.business.id, name: 'Servicio Sin Foto 194', price: 50, __noPhoto: true });
-  check('v1.9.4: add-product/add-service sin foto se rechazan con mensaje claro',
-    !noPhotoProd194.ok && noPhotoProd194.error === 'Sube una foto del producto para guardarlo.'
-    && !noPhotoSvc194.ok && noPhotoSvc194.error === 'Sube una foto del servicio para guardarlo.',
-    JSON.stringify([noPhotoProd194, noPhotoSvc194]));
-  // (b) API tallas: se guardan normalizadas (orden de la lista fija,
-  // sin duplicadas ni inventadas) y viajan en ficha y lista ligera.
-  const sized194 = await api('/api/add-product', { token: acc193.token, business_id: biz193.business.id, name: 'Playera Tallas 194', price: 120, section: 'Playeras 193', sizes: ['M', 'S', 'L', 'XXL', 'M'] });
-  const biz194 = await api('/api/business?id=' + biz193.business.id + '&token=' + acc193.token);
+  // ===== v1.9.5 (2026-12-11): correcciones del usuario — foto
+  // obligatoria SOLO en productos (servicio opcional otra vez),
+  // portada/logo como antes (una pastilla / un icono), SIN tallas
+  // (van en la descripción) y logo de WhatsApp en Contactar/Reservar.
+  console.log('== v1.9.5: foto solo producto, portada/logo, sin tallas, WhatsApp ==');
+  const h195 = await api('/api/health');
+  check('v1.9.5: versión 1.9.5 en /api/health y en el cliente', h195.ok && h195.version === '1.9.5' && html.includes("const APP_VERSION = '1.9.5';"), JSON.stringify(h195));
+  // (a) API: producto sin foto se rechaza; servicio sin foto SÍ se guarda.
+  const noPhotoProd195 = await api('/api/add-product', { token: acc193.token, business_id: biz193.business.id, name: 'Sin Foto 195', price: 50, __noPhoto: true });
+  const noPhotoSvc195 = await api('/api/add-service', { token: acc193.token, business_id: biz193.business.id, name: 'Servicio Sin Foto 195', price: 50, __noPhoto: true });
+  check('v1.9.5: add-product sin foto se rechaza; add-service sin foto se guarda (opcional)',
+    !noPhotoProd195.ok && noPhotoProd195.error === 'Sube una foto del producto para guardarlo.'
+    && noPhotoSvc195.ok && !noPhotoSvc195.service.image,
+    JSON.stringify([noPhotoProd195, noPhotoSvc195]));
+  // (b) Sin tallas: aunque el cliente viejo mande sizes, no se guardan
+  // ni viajan en la respuesta, la ficha ni la lista ligera.
+  const sized195 = await api('/api/add-product', { token: acc193.token, business_id: biz193.business.id, name: 'Playera Sin Tallas 195', price: 120, section: 'Playeras 193', sizes: ['M', 'S', 'L'] });
+  const biz195 = await api('/api/business?id=' + biz193.business.id + '&token=' + acc193.token);
   await api('/api/approve-business', { token: ADM.token, business_id: biz193.business.id });
-  const light194 = await api('/api/businesses?token=' + encodeURIComponent(ADM.token));
-  const lightBiz194 = (light194.businesses || []).find(b => b.id === biz193.business.id);
-  const lightProd194 = lightBiz194 && (lightBiz194.products || []).find(p => p.id === (sized194.product || {}).id);
-  check('v1.9.4: tallas se guardan (S·M·L, sin duplicadas/inventadas) y viajan en ficha y lista ligera',
-    sized194.ok && JSON.stringify(sized194.product.sizes) === JSON.stringify(['S', 'M', 'L'])
-    && JSON.stringify(((biz194.business.products || []).find(p => p.id === sized194.product.id) || {}).sizes) === JSON.stringify(['S', 'M', 'L'])
-    && !!lightBiz194 && (lightBiz194.products || []).length > 0 && (lightBiz194.products || []).every(p => Array.isArray(p.sizes)),
-    JSON.stringify([sized194.product, lightProd194]));
-  const updSizes194 = await api('/api/update-product', { token: acc193.token, product_id: sized194.product.id, sizes: ['28', '27'] });
-  const keepSizes194 = await api('/api/update-product', { token: acc193.token, product_id: sized194.product.id, name: 'Playera Tallas 194b' });
-  const clearSizes194 = await api('/api/update-product', { token: acc193.token, product_id: sized194.product.id, sizes: [] });
-  check('v1.9.4: editar tallas actualiza (27·28), sin mandar tallas se quedan y [] las limpia',
-    updSizes194.ok && JSON.stringify(updSizes194.product.sizes) === JSON.stringify(['27', '28'])
-    && keepSizes194.ok && JSON.stringify(keepSizes194.product.sizes) === JSON.stringify(['27', '28'])
-    && clearSizes194.ok && JSON.stringify(clearSizes194.product.sizes) === JSON.stringify([]),
-    JSON.stringify([updSizes194.product, keepSizes194.product, clearSizes194.product]));
-  const restSizes194 = await api('/api/add-product', { token: bOrder191.acc.token, business_id: bOrder191.biz.id, name: 'Pizza Tallas 194', price: 130, sizes: ['S', 'M'] });
-  check('v1.9.4: restaurante no guarda tallas (solo bazar)',
-    restSizes194.ok && JSON.stringify(restSizes194.product.sizes) === JSON.stringify([]), JSON.stringify(restSizes194.product));
-  const clearPhoto194 = await api('/api/update-product', { token: acc193.token, product_id: sized194.product.id, image: '' });
-  const svc194 = await api('/api/add-service', { token: acc193.token, business_id: biz193.business.id, name: 'Servicio Foto 194', price: 60 });
-  const clearSvcPhoto194 = await api('/api/update-service', { token: acc193.token, service_id: svc194.service.id, image: '' });
-  check('v1.9.4: editar quitando la foto se rechaza (producto y servicio); con foto sí se guarda',
-    !clearPhoto194.ok && clearPhoto194.error === 'Sube una foto del producto para guardarlo.'
-    && svc194.ok && !!svc194.service.image
-    && !clearSvcPhoto194.ok && clearSvcPhoto194.error === 'Sube una foto del servicio para guardarlo.',
-    JSON.stringify([clearPhoto194, svc194.service, clearSvcPhoto194]));
-  // (c) VM: chips de tallas en bazar (no en restaurante), Foto sin
-  // "(opcional)" y Panadería Santa Fe (bazar) con todo igual.
-  const allSizes194 = ['XS','S','M','L','XL','2XL','3XL','Unitalla','24','25','26','27','28','29','30'];
-  check('v1.9.4 (vm): alta bazar trae chips de todas las tallas y Foto obligatoria; restaurante sin tallas',
-    addBaz192.includes('>Tallas</label>') && addBaz192.includes('id="bp-sizes"')
-    && allSizes194.every(sz => addBaz192.includes('data-size="' + sz + '"'))
+  const light195 = await api('/api/businesses?token=' + encodeURIComponent(ADM.token));
+  const lightBiz195 = (light195.businesses || []).find(b => b.id === biz193.business.id);
+  check('v1.9.5: sizes ya no se guarda ni viaja (respuesta, ficha y lista ligera sin sizes)',
+    sized195.ok && !('sizes' in sized195.product)
+    && ((biz195.business.products || []).every(p => !('sizes' in p)))
+    && !!lightBiz195 && (lightBiz195.products || []).every(p => !('sizes' in p)),
+    JSON.stringify([sized195.product, lightBiz195 && lightBiz195.products]));
+  const clearPhoto195 = await api('/api/update-product', { token: acc193.token, product_id: sized195.product.id, image: '' });
+  const updSvc195 = await api('/api/update-service', { token: acc193.token, service_id: noPhotoSvc195.service.id, name: 'Servicio Sin Foto 195b', image: '' });
+  check('v1.9.5: editar producto quitando la foto se rechaza; servicio sin foto se edita y guarda',
+    !clearPhoto195.ok && clearPhoto195.error === 'Sube una foto del producto para guardarlo.'
+    && updSvc195.ok && updSvc195.service.name === 'Servicio Sin Foto 195b' && !updSvc195.service.image,
+    JSON.stringify([clearPhoto195, updSvc195.service]));
+  // (c) VM formularios: sin chips de tallas; producto Foto, servicio
+  // Foto (opcional); Panadería (bazar) igual y sin línea de tallas.
+  const addSvc195 = sbAdd192.addForm192(bizCol192, 'service');
+  check('v1.9.5 (vm): alta bazar sin tallas y Foto obligatoria; alta servicio Foto (opcional)',
+    !addBaz192.includes('>Tallas</label>') && !addBaz192.includes('bp-sizes') && !addBaz192.includes('data-size=')
     && addBaz192.includes('<b>Foto</b>') && !addBaz192.includes('Foto (opcional)')
-    && !addRes192.includes('id="bp-sizes"') && !addRes192.includes('>Tallas</label>'),
-    addBaz192.slice(0, 600));
-  const panAdd194 = sbAdd192.addForm192({ id: 4, style: 'bazar', type: 'catalogo', name: 'Panadería Santa Fe', collections: ['Pan dulce'], products: [], services: [] }, 'product');
-  const panBiz194 = { style: 'bazar', type: 'catalogo', name: 'Panadería Santa Fe', whatsapp: '9614868605', collections: ['Pan dulce'],
-    products: [{ id: 701, name: 'Pan de yema 194', price: 5, available: 1, section: 'Pan dulce', sizes: ['S', 'M', 'L'] }], services: [], photos: [] };
-  const panCol194 = sbGrid191.collections191(panBiz194, true);
-  const panGrid194 = sbGrid191.bazarGrid191(panBiz194, true);
-  check('v1.9.4 (vm): Panadería Santa Fe (bazar) — alta con colección+tallas+Foto, Colecciones y Catálogo muestran Tallas: S · M · L',
-    panAdd194.includes('<option value="Pan dulce">') && panAdd194.includes('id="bp-sizes"')
-    && allSizes194.every(sz => panAdd194.includes('data-size="' + sz + '"'))
-    && panAdd194.includes('<b>Foto</b>') && !panAdd194.includes('Foto (opcional)')
-    && panCol194.includes('>Pan dulce</h4>') && panCol194.includes('Tallas: S · M · L')
-    && panGrid194.includes('Tallas: S · M · L'),
-    (panAdd194 + panCol194).slice(0, 600));
-  sbEdit191.setEdit191({ kind: 'product', id: 701, bizId: 4, style: 'bazar', sizes: ['S', 'M'], name: 'Pan 194', price: 5, description: '', section: 'Pan dulce', sections: ['Pan dulce'], available: 1 });
-  const panEdit194 = sbEdit191.editForm191();
-  check('v1.9.4 (vm): editar en bazar preselecciona las tallas guardadas (S y M sí, L no)',
-    panEdit194.includes('class="size-chip sel" data-size="S"') && panEdit194.includes('class="size-chip sel" data-size="M"')
-    && panEdit194.includes('class="size-chip" data-size="L"') && panEdit194.includes('<b>Foto</b>'),
-    panEdit194.slice(0, 600));
-  check('v1.9.4: cliente bloquea guardar sin foto (producto/servicio) y servidor también; sin "Foto (opcional)" en ningún formulario',
-    !html.includes('Foto (opcional)')
-    && html.includes("toast(kind==='product' ? 'Sube una foto del producto para guardarlo.' : 'Sube una foto del servicio para guardarlo.')")
-    && html.includes("toast(e.kind==='product' ? 'Sube una foto del producto para guardarlo.' : 'Sube una foto del servicio para guardarlo.')")
+    && addSvc195.includes('<b>Foto (opcional)</b>'),
+    (addBaz192 + addSvc195).slice(0, 600));
+  const panAdd195 = sbAdd192.addForm192({ id: 4, style: 'bazar', type: 'catalogo', name: 'Panadería Santa Fe', collections: ['Pan dulce'], products: [], services: [] }, 'product');
+  const panBiz195 = { style: 'bazar', type: 'catalogo', name: 'Panadería Santa Fe', whatsapp: '9614868605', collections: ['Pan dulce'],
+    products: [{ id: 701, name: 'Pan de yema 195', price: 5, available: 1, section: 'Pan dulce', sizes: ['S', 'M', 'L'] }], services: [], photos: [] };
+  const panCol195 = sbGrid191.collections191(panBiz195, true);
+  const panGrid195 = sbGrid191.bazarGrid191(panBiz195, true);
+  check('v1.9.5 (vm): Panadería Santa Fe (bazar) — alta con colección+Foto sin tallas; Colecciones/Catálogo sin línea de tallas',
+    panAdd195.includes('<option value="Pan dulce">') && !panAdd195.includes('bp-sizes') && !panAdd195.includes('>Tallas</label>')
+    && panAdd195.includes('<b>Foto</b>') && !panAdd195.includes('Foto (opcional)')
+    && panCol195.includes('>Pan dulce</h4>') && !panCol195.includes('Tallas:')
+    && panGrid195.includes('Pan de yema 195') && !panGrid195.includes('Tallas:'),
+    (panAdd195 + panCol195).slice(0, 600));
+  sbEdit191.setEdit191({ kind: 'product', id: 701, bizId: 4, style: 'bazar', name: 'Pan 195', price: 5, description: '', section: 'Pan dulce', sections: ['Pan dulce'], available: 1 });
+  const panEdit195 = sbEdit191.editForm191();
+  sbEdit191.setEdit191({ kind: 'service', id: 702, bizId: 4, style: 'bazar', name: 'Servicio 195', price: 50, description: '', section: '', sections: [], duration: 30, available: 1 });
+  const svcEdit195 = sbEdit191.editForm191();
+  check('v1.9.5 (vm): editar producto sin tallas y Foto; editar servicio Foto (opcional)',
+    !panEdit195.includes('be2-sizes') && !panEdit195.includes('size-chip') && panEdit195.includes('<b>Foto</b>') && !panEdit195.includes('Foto (opcional)')
+    && svcEdit195.includes('<b>Foto (opcional)</b>'),
+    (panEdit195 + svcEdit195).slice(0, 600));
+  check('v1.9.5: cliente/servidor bloquean solo producto sin foto; sin código de tallas en el cliente',
+    html.includes("if(kind==='product' && !bizProfileItemPhoto) return toast('Sube una foto del producto para guardarlo.');")
+    && html.includes("if(kind==='product' && !bizItemPhoto) return toast('Sube una foto del producto para guardarlo.');")
+    && html.includes("if(e.kind==='product' && !bizEditItemPhoto) return toast('Sube una foto del producto para guardarlo.');")
+    && !html.includes('Sube una foto del servicio') && !srv.includes('Sube una foto del servicio')
     && srv.includes("error: 'Sube una foto del producto para guardarlo.'")
-    && srv.includes("error: 'Sube una foto del servicio para guardarlo.'"), '');
-  check('v1.9.4: selector cámara verde + galería naranja en todos lados (portada, logo, galería, trabajos, anuncios admin/negocio, creación, ficha, registro, ticket, chat)',
+    && !html.includes('BIZ_PRODUCT_SIZES') && !html.includes('bizSizeChipsHtml') && !html.includes('bizSizesLineHtml')
+    && !html.includes('size-chip') && !html.includes('>Tallas</label>') && !html.includes('Tallas:'), '');
+  // (d) Portada/logo como antes + selector con estilo donde se quedó.
+  check('v1.9.5: portada una pastilla Cambiar portada y logo un icono; sin botones Portada/Galería encima',
+    html.includes('📷 Cambiar portada') && (html.match(/id="biz-cover-input"/g) || []).length === 1
+    && (html.match(/id="biz-logo-input"/g) || []).length === 1
+    && html.includes('title="Cambiar logo"')
+    && !html.includes('id="biz-cover-input-gal"') && !html.includes('id="biz-logo-input-gal"')
+    && !html.includes('>📷 Portada</button>') && !html.includes('title="Subir logo de galería"'), '');
+  check('v1.9.5: selector cámara verde + galería naranja se queda en formularios/galería/trabajos/anuncios/creación/ficha/registro/ticket/chat',
     html.includes("photoPickButtonsHtml('ad-file', 'adPickFile(this)')")
-    && html.includes('id="biz-cover-input-gal"') && html.includes('id="biz-logo-input-gal"')
     && html.includes("photoPickButtonsHtml('biz-gallery-input', 'bizProfileAddPhoto(this)')")
     && html.includes("photoPickButtonsHtml('biz-cover-pick-input', 'bizCoverPickFile(this)'")
     && html.includes("photoPickButtonsHtml('biz-ad-file', onch,")
@@ -8291,7 +8285,85 @@ async function api(path, body) {
     && html.includes('Agregar trabajo') && html.includes('📷 Cámara') && html.includes('🖼️ Galería')
     && html.includes('id="rp-cam"') && html.includes('id="ticket-cam"') && html.includes('id="chat-cam"')
     && html.includes('function driverPhotoField(slot)'), '');
+  // (e) Logo de WhatsApp (glifo real) en Contactar, Llamar (restaurante)
+  // y Reservar, y en las casillas WhatsApp de todos los estilos (dueña
+  // y cliente). Contactar/Llamar abren WhatsApp (wa.me), ya no tel:;
+  // en citas/uñas Llamar sigue marcando (icono de teléfono).
+  const waGlyph195 = 'M17.472 14.382';
+  const rowBazOwn195 = sbHdr191.row191(mkHdr191('bazar', 'catalogo'), 'https://wa.me/9610000195', 'https://maps.example/x', true, 0);
+  const rowBazCli195 = sbHdr191.row191(mkHdr191('bazar', 'catalogo'), 'https://wa.me/9610000195', 'https://maps.example/x', false, 0);
+  const rowResOwn195 = sbHdr191.row191(mkHdr191('restaurante', 'entrega'), 'https://wa.me/9610000195', 'https://maps.example/x', true, 0);
+  const rowCitCli195 = sbHdr191.row191(mkHdr191('citas', 'citas'), 'https://wa.me/9610000195', 'https://maps.example/x', false, 0);
+  const rowUnaCli195 = sbHdr191.row191(mkHdr191('unas', 'citas'), 'https://wa.me/9610000195', 'https://maps.example/x', false, 0);
+  const rowResCli195 = sbHdr191.row191(mkHdr191('restaurante', 'entrega'), 'https://wa.me/9610000195', 'https://maps.example/x', false, 0);
+  check('v1.9.5 (vm): Contactar (bazar), Llamar (restaurante) y Reservar con logo de WhatsApp y abren wa.me (sin tel:); WhatsApp en citas/uñas/cliente igual y su Llamar sigue marcando',
+    rowBazOwn195.includes(waGlyph195) && rowBazOwn195.indexOf(waGlyph195) < rowBazOwn195.indexOf('>Contactar</span>')
+    && rowBazOwn195.includes('href="https://wa.me/9610000195"') && !rowBazOwn195.includes('tel:')
+    && rowBazCli195.includes(waGlyph195) && rowBazCli195.includes('aria-label="WhatsApp"') && !rowBazCli195.includes('tel:')
+    && rowResOwn195.includes(waGlyph195) && rowResOwn195.indexOf(waGlyph195) < rowResOwn195.indexOf('>Llamar</span>')
+    && rowResOwn195.includes('href="https://wa.me/9610000195"') && !rowResOwn195.includes('tel:')
+    && rowResCli195.includes(waGlyph195) && rowResCli195.indexOf(waGlyph195) < rowResCli195.indexOf('>Llamar</span>') && !rowResCli195.includes('tel:')
+    && rowResOwn195.indexOf(waGlyph195) < rowResOwn195.indexOf('>Reservar</span>')
+    && rowCitCli195.includes(waGlyph195) && rowCitCli195.includes('tel:9610000191')
+    && rowUnaCli195.includes(waGlyph195) && rowUnaCli195.includes('tel:9610000191')
+    && html.includes("pillA(waLink, bizWaIconSvg('#16a34a'), 'Contactar'")
+    && html.includes("pillA(waLink, bizWaIconSvg('#16a34a'), 'Llamar'")
+    && html.includes("pillA(waReserve, bizWaIconSvg('#16a34a'), 'Reservar'"),
+    (rowBazOwn195 + rowResOwn195).slice(0, 500));
 
+  // (f) Apartados del restaurante (v1.9.5, usuario: "un apartado de
+  // Hamburguesas"): casilla "+ Agregar apartado" en el Menú, apartado
+  // vacío persistente con encabezado (dueña y cliente), productos
+  // agrupados bajo su apartado y dropdown "Apartado" en el alta.
+  const menuAp195 = { style: 'restaurante', type: 'entrega', name: 'Taquería 195', whatsapp: '9610000195',
+    collections: ['Hamburguesas', 'Bebidas'],
+    products: [{ id: 701, name: 'Taco 195', price: 25, available: 1 },
+      { id: 702, name: 'Hamburguesa 195', price: 70, available: 1, section: 'Hamburguesas' }],
+    services: [], photos: [] };
+  const menuOwn195 = sbGrid191.menuGrid191(menuAp195, true);
+  const menuCli195 = sbGrid191.menuGrid191(menuAp195, false);
+  check('v1.9.5 (vm): Menú agrupa por apartado (Platos Populares + Hamburguesas), apartado vacío Bebidas con encabezado y casilla Agregar apartado (dueña)',
+    menuOwn195.includes('>Platos Populares</h4>') && menuOwn195.includes('>Hamburguesas</h4>') && menuOwn195.includes('>Bebidas</h4>')
+    && menuOwn195.indexOf('Taco 195') > menuOwn195.indexOf('>Platos Populares</h4>')
+    && menuOwn195.indexOf('Hamburguesa 195') > menuOwn195.indexOf('>Hamburguesas</h4>')
+    && menuOwn195.includes('>Agregar apartado</div>') && menuOwn195.includes('bizAddToCollection')
+    && menuOwn195.includes('>Agregar producto</div>'), menuOwn195.slice(0, 600));
+  check('v1.9.5 (vm): cliente ve el apartado vacío con su encabezado, sin casillas de dueña',
+    menuCli195.includes('>Bebidas</h4>') && menuCli195.includes('Aún no hay productos en este apartado.')
+    && !menuCli195.includes('Agregar apartado') && !menuCli195.includes('bizAddToCollection'), menuCli195.slice(0, 400));
+  check('v1.9.5 (vm): alta de producto restaurante dice Apartado / Sin apartado / Crear nuevo apartado… (bazar sigue Colección)',
+    addRes192.includes('>Apartado</label>') && addRes192.includes('>Sin apartado</option>')
+    && addRes192.includes('Crear nuevo apartado…') && addRes192.includes('Elige un apartado que ya tengas o crea uno nuevo.')
+    && addBaz192.includes('>Colección</label>') && addBaz192.includes('>Sin colección</option>'), addRes192.slice(0, 500));
+  sbEdit191.setEdit191({ kind: 'product', id: 702, name: 'Hamburguesa 195', price: 70, description: '', section: 'Hamburguesas', sections: ['Hamburguesas', 'Bebidas'], available: 1, style: 'restaurante' });
+  const editAp195 = sbEdit191.editForm191();
+  check('v1.9.5 (vm): editar producto restaurante ofrece dropdown de apartados y marca el actual',
+    editAp195.includes('>Apartado</label>') && editAp195.includes('<option value="Hamburguesas" selected>')
+    && editAp195.includes('<option value="Bebidas">') && editAp195.includes('>Sin apartado</option>')
+    && editAp195.includes('Crear nuevo apartado…'), editAp195.slice(0, 500));
+  const accAp195 = await api('/api/register-account', { name: 'Taquería 195', username: 'taq195_' + RUN, phone: '961195' + RUN.slice(0, 4), password: 'secreta123' });
+  const bizAp195 = await api('/api/request-business', { token: accAp195.token, name: 'Taquería 195 ' + RUN, type: 'entrega', whatsapp: '9610000195', category: 'Comida', schedule: 'Lunes a domingo, 12 AM a 11 PM', description: 'Tacos 195', style: 'restaurante' });
+  await api('/api/approve-business', { token: ADM.token, business_id: bizAp195.business.id });
+  const ap195 = await api('/api/add-collection', { token: accAp195.token, business_id: bizAp195.business.id, name: 'Hamburguesas 195' });
+  const apDup195 = await api('/api/add-collection', { token: accAp195.token, business_id: bizAp195.business.id, name: 'Hamburguesas 195' });
+  const apNoName195 = await api('/api/add-collection', { token: accAp195.token, business_id: bizAp195.business.id, name: '  ' });
+  const bizAp195A = await api('/api/business?id=' + bizAp195.business.id + '&token=' + accAp195.token);
+  check('v1.9.5: crear apartado vacío en restaurante persiste (collections) con mensajes de apartado',
+    ap195.ok && ap195.created === true && ap195.message === 'Apartado creado.'
+    && apDup195.ok && apDup195.existed === true && apDup195.message === 'Ese apartado ya existe.'
+    && !apNoName195.ok && /apartado/.test(apNoName195.error || '')
+    && (bizAp195A.business.collections || []).includes('Hamburguesas 195')
+    && !(bizAp195A.business.products || []).length,
+    JSON.stringify([ap195, apDup195, apNoName195, bizAp195A.business.collections]));
+  const prodAp195 = await api('/api/add-product', { token: accAp195.token, business_id: bizAp195.business.id, name: 'Hamburguesa 195', price: 70, section: 'Hamburguesas 195', image: PHOTO });
+  const bizAp195B = await api('/api/business?id=' + bizAp195.business.id + '&token=' + accAp195.token);
+  const menuApi195 = sbGrid191.menuGrid191({ ...bizAp195B.business, style: 'restaurante', type: 'entrega' }, false);
+  check('v1.9.5: producto agregado al apartado queda agrupado bajo su encabezado en el Menú',
+    prodAp195.ok && prodAp195.product.section === 'Hamburguesas 195'
+    && (bizAp195B.business.collections || []).includes('Hamburguesas 195')
+    && menuApi195.includes('>Hamburguesas 195</h4>')
+    && menuApi195.indexOf('Hamburguesa 195') > menuApi195.indexOf('>Hamburguesas 195</h4>'),
+    JSON.stringify(prodAp195) + menuApi195.slice(0, 300));
 
   console.log('== Listados ==');
   const all = await api('/api/requests');
