@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.9'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -900,6 +900,8 @@ let myPassenger = null, myDriver = null, myAccount = null;
 let negociosLocked = true; // v1.4.64: candado de Negocios — por defecto BLOQUEADO hasta que /api/me diga lo contrario; solo el perfil del dueño (@thegrafferz10) y el admin entran, y el admin lo abre/cierra desde el panel.
 let mandadosLocked = true; // v1.4.79: candado de Mandados — espejo exacto del de Negocios (v1.4.64): por defecto BLOQUEADO mientras se afina el flujo; solo el perfil del dueño (@thegrafferz10) y el admin entran a pedir mandados nuevos, y el admin lo abre/cierra desde el panel.
 let referralEnabled = true; // v1.4.67: la promo de viajes gratis por recomendación — prendida por defecto; el admin la apaga desde el panel y /api/me dice cómo está
+let sectionLocksLoadedFor = null; // (v1.9.0) token para el que /api/me ya trajo los candados; si cambia la sesión, el inicio los vuelve a pedir
+let sectionLocksRefreshAt = 0; // (v1.9.0) último reintento de candados desde el inicio (sin bucle si falla la red)
 let refCodeFromUrl = ''; // v1.4.67: ?ref=<usuario> del enlace de recomendación, para prellenar el campo del registro
 function negociosCanEnter(){ return !negociosLocked || (myAccount && (myAccount.role==='admin' || myAccount.username==='thegrafferz10')); }
 function mandadosCanEnter(){ return !mandadosLocked || (myAccount && (myAccount.role==='admin' || myAccount.username==='thegrafferz10')); }
@@ -931,6 +933,7 @@ async function loadMe(){
         negociosLocked = !!j.negocios_locked; // v1.4.64: el candado viene del servidor (por defecto bloqueado)
         mandadosLocked = !!j.mandados_locked; // v1.4.79: el candado de Mandados viene del servidor (por defecto bloqueado, espejo de Negocios)
         referralEnabled = j.referral_enabled !== false; // v1.4.67: la promo de viajes gratis viene del servidor (por defecto prendida)
+        sectionLocksLoadedFor = store.token; // (v1.9.0) candados frescos para esta sesión
         myPassenger = j.passenger || null;
         myDriver = j.driver || null;
         hasSession = true;
@@ -947,7 +950,7 @@ async function loadMe(){
         const blocked = st === 403 && /suspendida|bloqueada/.test(e.message||'');
         if(st === 401 || blocked){
           if(blocked) toast(e.message);
-          store.token = null; myAccount = null;
+          store.token = null; myAccount = null; sectionLocksLoadedFor = null;
         }
       }
     }
@@ -1380,6 +1383,13 @@ function fileToVideo(input, cb){
 
 /* ===== INICIO ===== */
 function renderHome(){
+  // (v1.9.0) Si la sesión cambió y los candados aún no vienen de
+  // /api/me para este token, se piden y el inicio se repinta: un
+  // perfil nuevo ya no ve Mandados/Negocios bloqueados hasta reiniciar.
+  if(store.token && sectionLocksLoadedFor !== store.token && Date.now() - sectionLocksRefreshAt > 15000){
+    sectionLocksRefreshAt = Date.now();
+    loadMe().then(()=>{ if(currentView==='home') renderHome(); });
+  }
   // Inicio (app real): barra superior fija, "¿Qué necesitas hoy?", 3
   // tarjetas blancas apiladas, tarjeta verde oscuro del chofer al pie y
   // enlace pequeño "Mi cuenta". Sin tarjeta de "¿Primera vez?" ni marca
@@ -1959,7 +1969,7 @@ async function onGoogleSignIn(resp){
   try {
     const j = await api('/api/auth/google', { id_token: cred, referral_code: refCodeFromUrl || undefined });
     if(!j.account) throw new Error('No se pudo iniciar sesión con Google.');
-    applySession(j);
+    await applySession(j);
     toast('¡Hola, ' + j.account.name + '!');
     goAfterLogin();
   } catch(e){ showErr('#li-err', e.message); }
@@ -2010,7 +2020,7 @@ async function doVerifyEmailCode(){
     const v = await api('/api/verify-email-code', { email: pendingReg.email, code });
     const j = await api('/api/register-account', { name: pendingReg.name, username: pendingReg.username, phone: pendingReg.phone, email: pendingReg.email, password: pendingReg.password, email_code_token: v.verification_token, referral_code: pendingReg.referral_code || undefined });
     pendingReg = null;
-    applySession(j);
+    await applySession(j);
     toast('¡Cuenta creada! Ya puedes pedir viajes.');
     goAfterLogin();
   } catch(e){
@@ -2025,7 +2035,7 @@ async function doLogin(){
   try {
     const j = await api('/api/login', { identifier: id, password: pw });
     if(!j.account) throw new Error('No se pudo iniciar sesión. Inténtalo de nuevo.');
-    applySession(j);
+    await applySession(j);
     toast('¡Hola de nuevo, ' + j.account.name + '!');
     goAfterLogin();
   } catch(e){
@@ -2048,7 +2058,7 @@ async function doClaim(phone){
   if(pw !== pw2) return toast('Las contraseñas no coinciden.');
   try {
     const j = await api('/api/claim-account', { phone, password: pw, username: user });
-    applySession(j);
+    await applySession(j);
     toast('¡Cuenta recuperada! Ya eres ' + j.account.name + '.');
     goAfterLogin();
   } catch(e){ toast(e.message); }
@@ -2082,7 +2092,7 @@ async function doRegister(){
   }
   try {
     const j = await api('/api/register-account', { name, username: user, phone: phone||null, email: email||null, password: pw, referral_code: refCode || undefined });
-    applySession(j);
+    await applySession(j);
     toast('¡Cuenta creada! Ya puedes pedir viajes.');
     goAfterLogin();
   } catch(e){
@@ -2103,11 +2113,20 @@ function recoverFromDup(identifier){
   const f = $('#li-id'); if(f) f.value = identifier;
   const p = $('#li-pass'); if(p) p.focus();
 }
-function applySession(j){
+async function applySession(j){
   myAccount = j.account;
   store.token = j.token;
   if(j.passenger){ myPassenger = j.passenger; store.pid = j.passenger.id; }
   if(j.driver){ myDriver = j.driver; store.did = j.driver.id; }
+  // (v1.9.0) Candados de la sesión ANTERIOR no se heredan: se parte de
+  // bloqueado (o de lo que traiga la respuesta) y /api/me dice la
+  // verdad antes de pintar el inicio. Antes, un perfil nuevo veía
+  // Mandados y Negocios con 🔒 hasta cerrar y reabrir la app.
+  negociosLocked = j.negocios_locked == null ? true : !!j.negocios_locked;
+  mandadosLocked = j.mandados_locked == null ? true : !!j.mandados_locked;
+  if(j.referral_enabled != null) referralEnabled = j.referral_enabled !== false;
+  sectionLocksLoadedFor = null;
+  await loadMe();
   preloadEntryAds(); // v1.3.5: precarga el anuncio de entrada y su imagen
 }
 // v1.3.5: la cuenta admin abre DIRECTO en el Panel de administrador al
@@ -2120,6 +2139,7 @@ async function doLogout(){
   try { await api('/api/logout', { token: store.token }); } catch(e){}
   stopDriverGpsWatch(); // v1.4.65: sin sesión ya no hay servicio activo que reportar
   store.token = null; myAccount = null; myPassenger = null; myDriver = null;
+  negociosLocked = true; mandadosLocked = true; sectionLocksLoadedFor = null; // (v1.9.0) la próxima sesión parte de bloqueado hasta que /api/me diga lo contrario
   store.pid = null; store.did = null; // v1.4.20: no dejar el id del chofer/pasajero en el teléfono para la próxima cuenta
   await loadMe();
   openLogin('login');
@@ -7643,7 +7663,7 @@ function bizFeedItems(list, cat, q){
   const out = [];
   for(const b of (list||[])){
     if(cat!=='Todas' && b.category!==cat) continue;
-    const items = [...(b.products||[]), ...(b.services||[])].filter(it=>it.available!==0).map(it=>({kind:'item', biz:b, it}));
+    const items = [...(b.products||[]).map(it=>({it, src:'p'})), ...(b.services||[]).map(it=>({it, src:'s'}))].filter(x=>x.it.available!==0).map(x=>({kind:'item', biz:b, it:x.it, src:x.src}));
     const bizMatch = match(b.name) || match(b.description) || match(b.category);
     const itemsMatch = items.filter(x=> match(x.it.name) || match(x.it.description));
     if(query && !bizMatch && !itemsMatch.length) continue;
@@ -7662,8 +7682,11 @@ function bizFeedItems(list, cat, q){
    y los normales desde el 4º lugar en adelante (mezclados dentro del
    suyo); así todos van rotando y nadie queda fijo abajo de su nivel.
    Solo negocios ABIERTOS (Regla 1 v1.7.9: la lista ya llega filtrada).
-   La cuadrícula mezclada de abajo NO se toca: sigue el orden estable
-   del servidor (abierto, Premium). El orden es determinista por
+   (v1.9.0) Cada negocio aporta primero MÁXIMO 2 artículos elegidos al
+   azar con la misma semilla; sus demás artículos NO se esconden: van
+   hasta el final de la fila (Premium antes que Free también ahí), sin
+   llegar tan abajo como un negocio cerrado (el cerrado ni siquiera
+   entra a Ofertas). El orden es determinista por
    semilla (hash de la clave de cada producto): misma semilla = mismo
    orden; semilla distinta = otro orden. La semilla es fecha de Chiapas
    + contador: el contador sube en cada apertura de la app (guardado
@@ -7679,13 +7702,47 @@ function bizOfertasDateChiapas(){
 }
 let bizOfertasNonce = 0; // (v1.8.0) sube al abrir la app y al volver al inicio
 function bizOfertasSeed(){ return bizOfertasDateChiapas() + ':' + bizOfertasNonce; }
+/* (v1.9.0) Elección al azar de 2 artículos por negocio, con la MISMA
+   semilla que la rotación (fecha de Chiapas + nonce: cambia al abrir
+   la app y al volver al inicio, estable mientras navega). El mismo
+   par elegido sale en Ofertas del día y en el bloque del negocio de
+   la cuadrícula durante la misma visita al inicio. El rango se calcula
+   sobre los artículos que pasan el filtro vigente (categoría/búsqueda),
+   para que buscar un artículo concreto nunca lo esconda. */
+function bizItemKey(x){
+  return (x.biz && x.biz.id != null ? x.biz.id : (x.biz && x.biz.name || '')) + ':' + (x.src || '') + ':' + (x.it && x.it.id != null ? x.it.id : (x.it && x.it.name || ''));
+}
+function bizPickRanks(items, seed){
+  const s = (seed == null ? bizOfertasSeed() : String(seed));
+  const groups = new Map();
+  (items || []).forEach((x, i)=>{
+    const g = String(x.biz && x.biz.id != null ? x.biz.id : (x.biz && x.biz.name || ''));
+    if(!groups.has(g)) groups.set(g, []);
+    groups.get(g).push({ x, i, h: bizOfertasHash(s + '|' + bizItemKey(x) + '|pick') });
+  });
+  const ranks = new Map();
+  for(const arr of groups.values()){
+    arr.slice().sort((a, b)=> (a.h - b.h) || (a.i - b.i)).forEach((e, r)=> ranks.set(e.x, r));
+  }
+  return ranks;
+}
+function bizCapGridFeed(feed, seed){
+  const ranks = bizPickRanks((feed || []).filter(x=>x.kind==='item'), seed);
+  return (feed || []).filter(x=> x.kind==='biz' || (ranks.get(x) || 0) < 2);
+}
 function bizOfertasOrder(items, seed){
   const s = (seed == null ? bizOfertasSeed() : String(seed));
-  const key = (x)=> (x.biz && x.biz.id != null ? x.biz.id : (x.biz && x.biz.name || '')) + ':' + (x.it && x.it.id != null ? x.it.id : (x.it && x.it.name || ''));
+  const key = (x)=> bizItemKey(x);
   const byHash = (a, b)=> bizOfertasHash(s + '|' + key(a) + '|ofertas') - bizOfertasHash(s + '|' + key(b) + '|ofertas');
-  const prem = (items || []).filter(x=>x.biz && x.biz.is_premium).sort(byHash);
-  const free = (items || []).filter(x=>!(x.biz && x.biz.is_premium)).sort(byHash);
-  return prem.concat(free);
+  const ranks = bizPickRanks(items || [], s);
+  const head = (items || []).filter(x=> (ranks.get(x) || 0) < 2);
+  const tail = (items || []).filter(x=> (ranks.get(x) || 0) >= 2);
+  const tier = (arr)=> arr.filter(x=>x.biz && x.biz.is_premium).sort(byHash)
+    .concat(arr.filter(x=>!(x.biz && x.biz.is_premium)).sort(byHash));
+  // Primero los 2 elegidos de cada negocio abierto (Premium, luego
+  // Free); hasta el final los demás artículos (Premium, luego Free).
+  // Nada se pierde y el cerrado nunca entra aquí.
+  return tier(head).concat(tier(tail));
 }
 /* (v1.8.2) Rotación de la CUADRÍCULA mezclada: la unidad es el BLOQUE
    de negocio (su tarjeta + sus productos van juntos, no se mezclan
@@ -7698,8 +7755,10 @@ function bizOfertasOrder(items, seed){
    Premium, igual que en Ofertas. Los CERRADOS no rotan: se quedan abajo
    en el orden del servidor, con su chip CERRADO (regla v1.7.8). La
    búsqueda y el filtro de categoría aplican SOBRE la lista ya rotada
-   (renderBizFeed la recibe ordenada). La fila de Ofertas no cambia:
-   sigue con su propia rotación de items (bizOfertasOrder). */
+   (renderBizFeed la recibe ordenada). (v1.9.0) Cada bloque muestra el
+   negocio + máximo 2 artículos (el mismo par al azar de Ofertas); los
+   extras no ganan bloque propio: viven al final de la fila de Ofertas.
+   Los cerrados siguen al final de la página con su bloque (máx. 2). */
 function bizGridOrder(list, seed){
   const s = (seed == null ? bizOfertasSeed() : String(seed));
   const key = (b)=> (b.id != null ? b.id : (b.name || ''));
@@ -7741,16 +7800,17 @@ function renderBizFeed(){
   const wrap = document.getElementById('biz-feed'); if(!wrap) return;
   const list = bizListCache || [];
   const cats = [...new Set(list.map(b=>b.category).filter(Boolean))];
-  const feed = bizFeedItems(bizGridOrder(list), bizCatFilter, bizSearch);
+  const feedAll = bizFeedItems(bizGridOrder(list), bizCatFilter, bizSearch);
+  const feed = bizCapGridFeed(feedAll); // (v1.9.0) cuadrícula: negocio + máx. 2 artículos
   // (v1.7.9) Ofertas del día: SOLO de negocios ABIERTOS (abierto
   // efectivo del servidor). Un negocio cerrado no presta sus productos
   // aquí. La cuadrícula mezclada de abajo NO cambia: el cerrado sigue
   // ahí con su chip CERRADO y sus productos, ordenado hasta abajo.
-  const allItems = feed.filter(x=>x.kind==='item');
-  // (v1.8.0) La fila de Ofertas rota: Premium primero y normales
-  // desde el 4º lugar, mezclados dentro de cada nivel según la semilla
-  // (día + aperturas + vueltas al inicio). Es una COPIA ordenada: el
-  // feed canónico de la cuadrícula de abajo no se toca.
+  const allItems = feedAll.filter(x=>x.kind==='item'); // (v1.9.0) Ofertas usa TODOS: los extras van al final, no se esconden
+  // (v1.8.0) La fila de Ofertas rota según la semilla (día + aperturas
+  // + vueltas al inicio). (v1.9.0) Primero máximo 2 por negocio abierto
+  // (Premium, luego Free) y hasta el final los demás artículos
+  // (Premium, luego Free): nada se pierde y el cerrado no entra.
   const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));
   let h = '';
   // (v1.7.9) Lista vieja por fallo de carga: avisar arriba, con
