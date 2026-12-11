@@ -612,6 +612,9 @@ input[type=file]{padding:8px}
 .biz-mini .sub{font-size:11px;color:#6b7280;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .biz-mini .chiprow{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
 .map-ctl{position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:65;display:flex;flex-direction:column;gap:10px}
+/* (v1.8.9) Selector del pin exacto del negocio: mapa a pantalla
+   completa encima del perfil, sin borrar el formulario de contacto. */
+#biz-pin-picker{z-index:300}
 .map-ctl button{width:46px;height:46px;border-radius:50%;background:#fff;color:#111827;border:1px solid var(--line);font-size:24px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.25);line-height:1}
 .map-ctl button.comp{font-size:22px}
 .map-ctl button.comp .needle{display:inline-block;transition:transform .2s}
@@ -735,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.8'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.9'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7511,11 +7514,13 @@ function bizZoneOptions(sel){
 function openNegocios(){ if(!negociosCanEnter()){ toast('Negocios está bloqueado por ahora.'); return; } bizScreen = 'main'; bizCurrent = null; bizFromAdmin = false; go('negocios'); }
 function openMandados(){ if(!mandadosCanEnter()){ toast('Mandados está bloqueado por ahora.'); return; } go('mandados'); } // v1.4.79: espejo de openNegocios (v1.4.64)
 let bizDetailMenu = false; // (v1.4.58) al abrir desde un anuncio, la ficha baja directo al menú (sus productos/servicios)
+let bizPinPending = null; // (v1.8.9) pin marcado en el mapa, aún sin guardar: {business_id, lat, lng}
+let bizPinMap = null, bizPinMarker = null, bizPinGpsMarkers = [], bizPinPos = null, bizPinBusinessId = null, bizPinSession = 0;
 function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizWiz = null; bizOrderDone = null; bizProfileTab = null;
   closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
-  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; go('negocios'); }
+  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; go('negocios'); }
 // (v1.6.2) "Administrar" va directo al perfil del negocio, sin la pantalla
 // intermedia: con 1 negocio abre su perfil; sin negocio abre el registro;
 // con varios muestra la lista para elegir.
@@ -7896,6 +7901,21 @@ let bizStylePick = null; // estilo elegido en la pantalla "Cambiar estilo" (ante
 // vuelve a verse con el diseño genérico viejo (ni los negocios viejos
 // con style NULL, ni los nuevos sin estilo elegido).
 function bizStyleOf(b){ return (b && b.style) ? b.style : 'restaurante'; }
+// (v1.8.9) Pin exacto del negocio: con pin, la llegada apunta a
+// esas coordenadas; sin pin, a la colonia como antes.
+function bizPinOf(b){
+  if(!b) return null;
+  const lat = Number(b.lat != null ? b.lat : b.latitude);
+  const lng = Number(b.lng != null ? b.lng : b.longitude);
+  if(!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng };
+}
+function bizMapsUrl(b){
+  const pin = bizPinOf(b);
+  const dest = pin ? (pin.lat + ',' + pin.lng)
+    : (((b && b.colony) || '') ? b.colony + ', ' : '') + 'San Fernando, Chiapas, México';
+  return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(dest);
+}
 // (v1.8.6) Tono del perfil de citas/uñas: la dueña lo elige en
 // "Cambiar estilo del perfil" (panel de tonos) y se guarda en el
 // negocio (accent_color), así el cliente ve el mismo tono. Sin tono
@@ -8032,7 +8052,7 @@ function paintBizDetail(b){
     const isOwner = !!b.is_owner;
     const waMsg = 'Hola, vi ' + b.name + ' en SanFerGo y quiero información.';
     const waLink = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent(waMsg);
-    const mapsUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(((b.colony||'') ? b.colony + ', ' : '') + 'San Fernando, Chiapas, México');
+    const mapsUrl = bizMapsUrl(b); // (v1.8.9) pin exacto si existe; si no, la colonia como antes
     let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, (bizPendingAppts.bizId===b.id)?bizPendingAppts.n:0);
     // (v1.6.4) La publicidad horizontal aprobada sale como banner dentro
     // del propio perfil, entre el contacto y "Sus productos" (gratis).
@@ -9133,22 +9153,191 @@ async function bizProfileSaveDesc(id){
 // (v1.6.3) Editar contacto y ubicación desde el perfil (dueña): el
 // WhatsApp alimenta el botón de WhatsApp y el de Llamar; la colonia
 // alimenta "Cómo llegar" (colonia + San Fernando, Chiapas, como antes).
-function bizProfileOpenContactEditor(){ bizProfileEditContact = true; renderBizDetail(); }
+// (v1.8.9) Además, la dueña puede poner el pin EXACTO del negocio en
+// el mapa: se abre en su ubicación actual (o en el pin ya guardado),
+// mueve el pin hasta su local y confirma; el pin se guarda junto con
+// el contacto al picar "Guardar contacto". Con pin, "Ubicación" /
+// "Cómo llegar" / "Mapa" apuntan a ese punto exacto; sin pin, siguen
+// usando la colonia como siempre.
+function bizPinEffective(b){
+  if(b && bizPinPending && bizPinPending.business_id === b.id) return bizPinPending;
+  return bizPinOf(b);
+}
+function bizProfileOpenContactEditor(){ bizPinPending = null; bizProfileEditContact = true; renderBizDetail(); }
+function bizContactCancel(){ bizPinPending = null; bizProfileEditContact = false; renderBizDetail(); }
 function bizContactEditorHtml(b){
+  const pin = bizPinEffective(b);
+  const pending = !!(bizPinPending && bizPinPending.business_id === b.id);
+  const status = pending
+    ? '📍 Ubicación marcada en el mapa. Pica "Guardar contacto" para guardarla.'
+    : (pin ? '📍 Ubicación guardada en el mapa: los clientes llegan a ese punto exacto.'
+           : 'La ubicación es la que ven los clientes al picar "Cómo llegar".');
   return '<div class="card white"><h3>Contacto y ubicación</h3>'
     + '<label class="mt">WhatsApp del negocio</label><input id="bec-wa" inputmode="tel" value="'+esc(b.whatsapp||'')+'" placeholder="Ej. 961 000 0000">'
     + '<label class="mt">¿En qué colonia está tu negocio?</label><select id="bec-colony"><option value="">—</option>'+bizZoneOptions(b.colony||'')+'</select>'
-    + '<p class="muted mt">La ubicación es la que ven los clientes al picar "Cómo llegar".</p>'
-    + '<div class="btnrow"><button class="btn small" onclick="bizProfileSaveContact('+b.id+')">Guardar contacto</button><button class="btn ghost small" onclick="bizProfileEditContact=false;renderBizDetail()">Cancelar</button></div></div>';
+    + '<button type="button" id="bec-pin-btn" class="btn ghost" style="width:100%;margin-top:12px" onclick="bizOpenPinPicker('+b.id+')">'+(pin ? '📍 Cambiar ubicación en el mapa' : '📍 Poner ubicación en el mapa')+'</button>'
+    + '<p class="muted mt" id="bec-pin-status">'+status+'</p>'
+    + '<div class="btnrow"><button class="btn small" onclick="bizProfileSaveContact('+b.id+')">Guardar contacto</button><button class="btn ghost small" onclick="bizContactCancel()">Cancelar</button></div></div>';
 }
 async function bizProfileSaveContact(id){
   const wa = ($('#bec-wa').value||'').trim();
   const colony = ($('#bec-colony').value||'').trim();
   if(!wa) return toast('Pon el WhatsApp del negocio.');
+  const body = { token: store.token, business_id: id, whatsapp: wa, colony };
+  if(bizPinPending && bizPinPending.business_id === id){ body.lat = bizPinPending.lat; body.lng = bizPinPending.lng; }
   try {
-    await api('/api/update-business', { token: store.token, business_id: id, whatsapp: wa, colony });
+    await api('/api/update-business', body);
+    bizPinPending = null;
     bizProfileEditContact = false; toast('Contacto y ubicación guardados.'); renderBizDetail(true);
   } catch(e){ toast(e.message); }
+}
+function bizPinNote(text){
+  const el = document.getElementById('biz-pin-note');
+  if(el) el.textContent = text;
+}
+function bizPinZoneText(){
+  const el = document.getElementById('biz-pin-zone');
+  if(!el || !bizPinPos) return;
+  const z = nearestZoneName(bizPinPos);
+  el.textContent = z ? 'Punto marcado · cerca de ' + z : 'Punto marcado';
+}
+function bizPinPlaceMarker(){
+  if(!bizPinMap || !bizPinPos) return;
+  if(bizPinMarker) bizPinMarker.remove();
+  const el = document.createElement('div');
+  el.className = 'pickpin-wrap';
+  const pill = document.createElement('div');
+  pill.className = 'map-pill green'; pill.textContent = 'Tu negocio';
+  el.appendChild(pill);
+  el.appendChild(dotEl('#f59e0b', 22));
+  bizPinMarker = new maplibregl.Marker({ element: el, draggable: true, anchor: 'bottom' })
+    .setLngLat([bizPinPos.lng, bizPinPos.lat]).addTo(bizPinMap);
+  bizPinMarker.on('dragend', ()=>{
+    const ll = bizPinMarker.getLngLat();
+    bizPinPos = { lat: ll.lat, lng: ll.lng };
+    bizPinZoneText();
+  });
+}
+function bizPinSetPos(pos, center){
+  bizPinPos = { lat: pos.lat, lng: pos.lng };
+  if(bizPinMap && center) bizPinMap.easeTo({ center: [pos.lng, pos.lat], zoom: 16, duration: 600 });
+  bizPinPlaceMarker();
+  bizPinZoneText();
+}
+function bizPinAddGpsMarker(pos){
+  if(!bizPinMap) return;
+  bizPinGpsMarkers.forEach(m=>{ try { m.remove(); } catch(e){} });
+  bizPinGpsMarkers = [];
+  const dot = new maplibregl.Marker({ element: dotEl('#2b7de9', 14) }).setLngLat([pos.lng, pos.lat]).addTo(bizPinMap);
+  const pillEl = document.createElement('div');
+  pillEl.className = 'map-pill blue'; pillEl.textContent = 'Estás aquí';
+  const pill = new maplibregl.Marker({ element: pillEl, anchor: 'bottom', offset: [0, -12] }).setLngLat([pos.lng, pos.lat]).addTo(bizPinMap);
+  bizPinGpsMarkers = [dot, pill];
+}
+async function bizPinUseMyLocation(){
+  const session = bizPinSession;
+  bizPinNote('Buscando tu ubicación…');
+  try {
+    const p = await myLocation();
+    if(session !== bizPinSession || !bizPinMap) return;
+    bizPinAddGpsMarker(p);
+    bizPinSetPos(p, true);
+    bizPinNote('El pin está en tu ubicación actual. Toca el mapa o arrastra el pin hasta donde está tu negocio.');
+  } catch(e){
+    if(session !== bizPinSession || !bizPinMap) return;
+    bizPinNote('No pudimos obtener tu ubicación. Mueve el pin hasta donde está tu negocio.');
+  }
+}
+function bizPinClose(){
+  bizPinSession++;
+  if(bizPinMap){ try { bizPinMap.remove(); } catch(e){} bizPinMap = null; }
+  bizPinMarker = null; bizPinGpsMarkers = []; bizPinPos = null; bizPinBusinessId = null;
+  const host = document.getElementById('biz-pin-picker');
+  if(host) host.remove();
+}
+function bizPinConfirm(){
+  if(!bizPinPos || !bizPinBusinessId) return;
+  bizPinPending = { business_id: bizPinBusinessId, lat: bizPinPos.lat, lng: bizPinPos.lng };
+  bizPinClose();
+  // Sin repintar el perfil: así no se pierde lo que ya escribió en el
+  // formulario (WhatsApp/colonia). Solo cambian el botón y el aviso.
+  const btn = document.getElementById('bec-pin-btn');
+  if(btn) btn.textContent = '📍 Cambiar ubicación en el mapa';
+  const st = document.getElementById('bec-pin-status');
+  if(st) st.textContent = '📍 Ubicación marcada en el mapa. Pica "Guardar contacto" para guardarla.';
+}
+async function bizOpenPinPicker(id){
+  const b = (bizDetailBiz && bizDetailBiz.id === id) ? bizDetailBiz : null;
+  if(!b) return;
+  bizPinClose();
+  const session = ++bizPinSession;
+  bizPinBusinessId = id;
+  const saved = bizPinEffective(b);
+  bizPinPos = saved ? { lat: saved.lat, lng: saved.lng } : { lat: SF.lat, lng: SF.lng };
+  const host = document.createElement('div');
+  host.id = 'biz-pin-picker';
+  host.className = 'fullmap';
+  host.innerHTML = '<div class="map" id="biz-pin-map"></div>'
+    + '<div class="strip top pickconfirm"><button type="button" class="backpill" onclick="bizPinClose()">‹ Regresar</button>'
+    + '<div class="pick-instructions"><b>¿Dónde está tu negocio?</b><div class="muted" id="biz-pin-note">'
+    + (saved ? 'El pin está donde guardaste tu negocio. Toca el mapa o arrastra el pin para ajustarlo.'
+             : 'Buscando tu ubicación…')
+    + '</div></div></div>'
+    + '<div class="strip bottom pickconfirm">'
+    + '<button type="button" class="ghostb" style="margin-bottom:8px" onclick="bizPinUseMyLocation()">📍 Usar mi ubicación actual</button>'
+    + '<div class="pickzone-wrap"><span class="pickzone" id="biz-pin-zone">Punto marcado</span></div>'
+    + '<button type="button" onclick="bizPinConfirm()">Usar esta ubicación</button></div>';
+  document.body.appendChild(host);
+  bizPinMap = makeMap('biz-pin-map', false, false);
+  // Controles + / − y brújula, como en el selector de punto de viajes.
+  const ctl = document.createElement('div');
+  ctl.className = 'map-ctl';
+  ctl.innerHTML = '<button type="button" aria-label="Acercar el mapa">+</button>'
+    + '<button type="button" aria-label="Alejar el mapa">−</button>'
+    + '<button type="button" class="comp hidden" aria-label="Volver el mapa al norte"><span class="needle">➤</span></button>';
+  host.appendChild(ctl);
+  const ctlBtns = ctl.querySelectorAll('button');
+  ctlBtns[0].addEventListener('click', ()=>{ if(bizPinMap) bizPinMap.easeTo({ zoom: (bizPinMap.getZoom()||15) + 1, duration: 300 }); });
+  ctlBtns[1].addEventListener('click', ()=>{ if(bizPinMap) bizPinMap.easeTo({ zoom: (bizPinMap.getZoom()||15) - 1, duration: 300 }); });
+  ctlBtns[2].addEventListener('click', ()=>{ if(bizPinMap) bizPinMap.easeTo({ bearing: 0, duration: 400 }); });
+  const updCompass = ()=>{
+    if(!bizPinMap) return;
+    const br = bizPinMap.getBearing ? bizPinMap.getBearing() : 0;
+    const norm = ((br % 360) + 360) % 360;
+    ctlBtns[2].classList.toggle('hidden', norm < 2 || norm > 358);
+    const n = ctlBtns[2].querySelector('.needle');
+    if(n) n.style.transform = 'rotate(' + (-br - 45) + 'deg)';
+  };
+  bizPinMap.on('rotate', updCompass);
+  bizPinMap.on('moveend', ()=>{ updCompass(); drawPlaceLabels(bizPinMap); });
+  bizPinMap.on('zoomend', ()=>drawPlaceLabels(bizPinMap));
+  bizPinMap.on('click', e=>{ bizPinSetPos({ lat: e.lngLat.lat, lng: e.lngLat.lng }, false); });
+  bizPinMap.on('load', ()=>{
+    if(session !== bizPinSession || !bizPinMap) return;
+    bizPinMap.easeTo({ center: [bizPinPos.lng, bizPinPos.lat], zoom: 16, duration: 0 });
+    bizPinPlaceMarker();
+    bizPinZoneText();
+    drawPlaceLabels(bizPinMap);
+  });
+  setTimeout(()=>{ if(bizPinMap) bizPinMap.resize(); }, 120);
+  bizPinPlaceMarker();
+  bizPinZoneText();
+  // Sin pin guardado, el mapa abre en la ubicación actual de la dueña
+  // y el pin nace ahí; si el GPS falla, queda en San Fernando y ella
+  // mueve el pin a mano. Con pin guardado, el GPS solo se marca en
+  // azul ("Estás aquí") sin mover el pin del negocio.
+  try {
+    const p = await myLocation();
+    if(session !== bizPinSession || !bizPinMap) return;
+    bizPinAddGpsMarker(p);
+    if(!saved){
+      bizPinSetPos(p, true);
+      bizPinNote('El pin está en tu ubicación actual. Toca el mapa o arrastra el pin hasta donde está tu negocio.');
+    }
+  } catch(e){
+    if(session !== bizPinSession || !bizPinMap) return;
+    if(!saved) bizPinNote('No pudimos obtener tu ubicación. Mueve el pin hasta donde está tu negocio.');
+  }
 }
 // (v1.6.4) Promoción del negocio desde el engranaje: GRATIS para
 // todos los negocios (sin pago y sin Premium). Tres formatos: vertical
