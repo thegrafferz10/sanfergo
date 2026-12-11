@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.4'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.5'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -8360,7 +8360,10 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
   const st = bizStyleOf(b);
   const r = bizRatingParts(b);
   const initials = esc((b.name||'?').trim().charAt(0).toUpperCase());
-  const logoInner = b.logo ? '<img src="'+b.logo+'" style="width:104px;height:104px;border-radius:50%;object-fit:cover;display:block;background:#fff">' : '<div style="width:104px;height:104px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">'+initials+'</div>';
+  // (v1.8.5) Logo CUADRADO con las líneas bien curveadas (squircle
+  // elegante, radio ~30% del lado), SIN el aro verde/naranja: solo
+  // borde blanco fino y sombra suave. La foto en sí no cambia.
+  const logoInner = b.logo ? '<img src="'+b.logo+'" style="width:104px;height:104px;border-radius:32px;object-fit:cover;display:block;background:#fff">' : '<div style="width:104px;height:104px;border-radius:32px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">'+initials+'</div>';
   // (v1.7.9) La entrada de archivo VA ENCIMA del botón (transparente,
   // cubriéndolo todo): el toque cae DIRECTO sobre la entrada, que es lo
   // que abre el selector en el navegador del teléfono. Antes el botón
@@ -8378,20 +8381,28 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
       + bizGearItem('🔗','Compartir mi negocio',"bizGearOpen=false;renderBizDetail();bizShare()")
       + '</div>' : '';
   const editHorario = isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenScheduleEditor()">Editar horario</button>' : '';
-  const logoRing = '<div style="position:relative;flex:none;background:linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%">'+logoInner+camBtn+'</div>';
+  const logoRing = '<div style="position:relative;flex:none;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'+logoInner+camBtn+'</div>';
+  // (v1.8.5) Las letras YA NO se suben a la portada: el texto (nombre,
+  // estrellas, categoría/horario) empieza ABAJO de la foto de portada,
+  // sobre blanco. La portada mide 280px y este contenedor arranca
+  // 52px arriba de su borde inferior, así el padding-top de 60px deja
+  // el nombre 8px debajo de la portada. El logo sigue montado sobre el
+  // borde de la portada (estilo Facebook), solo el texto baja.
   // Logo a la izquierda (bazar, uñas): el nombre y la calificación van
   // a su derecha, alineados a la izquierda.
   if(st === 'bazar' || st === 'unas'){
-    return '<div style="display:flex;align-items:flex-end;margin-top:-52px;position:relative;gap:12px">'
+    return '<div style="display:flex;align-items:flex-start;margin-top:-52px;position:relative;gap:12px">'
       + logoRing
-      + '<div style="flex:1;min-width:0;padding-bottom:4px">'
+      + '<div style="flex:1;min-width:0;padding-top:60px;padding-bottom:4px">'
       + '<div style="display:flex;align-items:center;gap:8px;position:relative"><h2 style="margin:0;text-align:left">'+esc(b.name)+'</h2>'+gearBtn+gearMenu+'</div>'
       + '<div style="margin-top:4px;font-size:14px">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></div>'
       + '<div style="margin-top:2px;font-size:14px;color:#4b5563">'+(r.meta?r.meta+' · ':'')+r.open+editHorario+'</div>'
       + '</div></div>';
   }
-  // Logo centrado (restaurante, citas).
-  let h = '<div style="margin-top:-52px;text-align:center;position:relative"><div style="display:inline-block;position:relative;background:linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%">'+logoInner+camBtn+'</div></div>';
+  // Logo centrado (restaurante, citas). El nombre ya queda debajo del
+  // logo (debajo de la portada) en estos estilos, así que aquí solo
+  // cambia la forma del logo: cuadrado curveado, sin aro.
+  let h = '<div style="margin-top:-52px;text-align:center;position:relative"><div style="display:inline-block;position:relative;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'+logoInner+camBtn+'</div></div>';
   if(st === 'citas'){
     h += '<div style="margin-top:8px;display:flex;align-items:baseline;gap:8px;position:relative"><h2 style="margin:0;flex:1;min-width:0;text-align:left">'+esc(b.name)+'</h2><div style="flex:none;font-size:14px;white-space:nowrap">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></div>'+gearBtn+gearMenu+'</div>'
       + (r.meta ? '<div style="text-align:right;font-size:14px;color:#4b5563;margin-top:2px">'+r.meta+'</div>' : '')
@@ -8535,7 +8546,11 @@ function bizAdPopupMuteToggle(e){
 function bizProfileMenuHtml(b, kind, isOwner, anchor, titleOverride){
   const isProd = kind==='product';
   const items = isProd ? (b.products||[]) : (b.services||[]);
-  const groups = bizGroupItems(items);
+  // (v1.8.5) Los servicios no llevan apartados: se listan planos, sin
+  // encabezados de apartado (un servicio viejo con apartado guardado
+  // igual sale en la lista, sin su encabezado). Los productos sí se
+  // agrupan por apartado como siempre.
+  const groups = isProd ? bizGroupItems(items) : [{ section:'', items }];
   const title = titleOverride || (isProd ? 'Sus productos' : 'Sus servicios');
   let h = '<h3 class="biz-sec" style="margin-top:8px"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
   if(!groups.length){
@@ -8605,15 +8620,17 @@ async function bizSetItemSection(kind, id, section){
 }
 // Formulario inline para subir un platillo/servicio con su apartado
 // (v1.6.0): el apartado se crea escribiendo su nombre; la lista sugiere
-// los que el negocio ya tiene.
+// los que el negocio ya tiene. (v1.8.5) Los SERVICIOS ya no llevan
+// apartado (el usuario: "no le veo caso"): el campo solo sale para
+// productos; los servicios se dan de alta sin apartado.
 function bizProfileAddFormHtml(b, kind){
   const isProd = kind==='product';
   const sections = bizSectionsOf(b, kind);
   return '<div class="card white"><h3>Agregar '+(isProd?'producto':'servicio')+'</h3>'
     + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
-    + '<label class="mt">Apartado</label><input id="bp-section" list="bp-sections" placeholder="Ej. Tacos">'
+    + (isProd ? '<label class="mt">Apartado</label><input id="bp-section" list="bp-sections" placeholder="Ej. Tacos">'
     + '<datalist id="bp-sections">'+sections.map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>'
-    + '<p class="muted">Escribe un apartado nuevo (Ej. Tacos, Bebidas) o elige uno que ya tengas.</p>'
+    + '<p class="muted">Escribe un apartado nuevo (Ej. Tacos, Bebidas) o elige uno que ya tengas.</p>' : '')
     + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="Ej. Con queso y pepperoni">'
     + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="120">'
     + (isProd ? '<label class="chk"><input type="checkbox" id="bp-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bp-dur" type="number" min="5" placeholder="30">')
@@ -8621,7 +8638,12 @@ function bizProfileAddFormHtml(b, kind){
     + '<button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">Agregar '+(isProd?'producto':'servicio')+'</button></div>';
 }
 async function bizProfileAddItem(id, kind){
-  const name = ($('#bp-name').value||'').trim(), desc = ($('#bp-desc').value||'').trim(), price = parseFloat($('#bp-price').value), section = ($('#bp-section').value||'').trim();
+  const name = ($('#bp-name').value||'').trim(), desc = ($('#bp-desc').value||'').trim(), price = parseFloat($('#bp-price').value);
+  // (v1.8.5) El campo de apartado solo existe para productos: para
+  // servicios no se lee ni se manda (el servidor lo sigue aceptando
+  // por compatibilidad, pero el cliente ya no lo usa en servicios).
+  const secEl = document.getElementById('bp-section');
+  const section = secEl ? (secEl.value||'').trim() : '';
   if(!name || !price) return toast('Pon el nombre y el precio.');
   try {
     if(kind==='product'){
@@ -8629,7 +8651,7 @@ async function bizProfileAddItem(id, kind){
       await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizProfileItemPhoto, section });
     } else {
       const dur = parseInt(($('#bp-dur')||{}).value || '', 10);
-      await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizProfileItemPhoto, section });
+      await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizProfileItemPhoto });
     }
     bizProfileItemPhoto = null; bizProfileShowAdd = null;
     toast(kind==='product' ? 'Producto agregado.' : 'Servicio agregado.');
@@ -8741,8 +8763,8 @@ function renderBizCoverGuide(){
     + '</div></div>'
     + '<div style="display:flex;align-items:flex-end;margin-top:-52px;position:relative">'
     + '<div style="flex:1;min-width:0"></div>'
-    + '<div style="position:relative;flex:none;background:linear-gradient(135deg,#12a150,#f97316);padding:4px;border-radius:50%">'
-    + (pick.logo ? '<img src="' + pick.logo + '" style="width:104px;height:104px;border-radius:50%;object-fit:cover;display:block;background:#fff">' : '<div style="width:104px;height:104px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">' + initial + '</div>')
+    + '<div style="position:relative;flex:none;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'
+    + (pick.logo ? '<img src="' + pick.logo + '" style="width:104px;height:104px;border-radius:32px;object-fit:cover;display:block;background:#fff">' : '<div style="width:104px;height:104px;border-radius:32px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">' + initial + '</div>')
     + '</div>'
     + '<div style="flex:1;min-width:0"></div>'
     + '</div>'
@@ -9885,13 +9907,13 @@ async function renderBizManage(){
       bizItemPhoto = null; // la foto es por producto/servicio: al repintar la pestaña no queda la del anterior
       tab.innerHTML = '<div class="card white"><h3>'+(isProd?'Productos':'Servicios')+'</h3>'
         + '<p class="muted mt">'+(b.is_premium ? (isProd?'Productos ilimitados · Paquete Premium':'Servicios ilimitados · Paquete Premium') : items.length+' de '+max+' '+(isProd?'productos':'servicios')+' · Versión gratis (con el Paquete Premium son ilimitados)')+'</p>'
-        + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(it.section?' · '+esc(it.section):'')+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
+        + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(isProd && it.section?' · '+esc(it.section):'')+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
           + '<span><button class="btn ghost small" style="width:auto;margin:0" onclick="bizToggleAvail(\''+(isProd?'product':'service')+'\','+it.id+','+(it.available===0?1:0)+')">'+(it.available===0?'Disponible':'No disponible')+'</button> '
           + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+(isProd?'product':'service')+'\','+it.id+')">Editar</button> '
           + '<span id="biz-del-'+(isProd?'product':'service')+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></span></div>'
           + ((bizEditItem && bizEditItem.kind===(isProd?'product':'service') && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '')).join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
         + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
-        + '<label class="mt">Apartado (opcional)</label><input id="bi-section" list="bi-sections" placeholder="Ej. Tacos"><datalist id="bi-sections">'+bizSectionsOf(b, isProd?'product':'service').map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>'
+        + (isProd ? '<label class="mt">Apartado (opcional)</label><input id="bi-section" list="bi-sections" placeholder="Ej. Tacos"><datalist id="bi-sections">'+bizSectionsOf(b, isProd?'product':'service').map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>' : '')
         + '<label class="mt">Descripción (opcional)</label><input id="bi-desc" placeholder="Ej. Con queso y pepperoni">'
         + '<label class="mt">Precio</label><input id="bi-price" type="number" min="1" placeholder="120">'
         + (isProd ? '<label class="chk"><input type="checkbox" id="bi-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bi-dur" type="number" min="5" placeholder="30">')
@@ -9971,7 +9993,11 @@ async function bizSaveFicha(id){
   } catch(e){ toast(e.message); }
 }
 async function bizAddItem(id, kind){
-  const name = ($('#bi-name').value||'').trim(), desc = ($('#bi-desc').value||'').trim(), price = parseFloat($('#bi-price').value), section = ($('#bi-section').value||'').trim();
+  const name = ($('#bi-name').value||'').trim(), desc = ($('#bi-desc').value||'').trim(), price = parseFloat($('#bi-price').value);
+  // (v1.8.5) El campo de apartado solo existe para productos (ver
+  // bizProfileAddItem): para servicios no se lee ni se manda.
+  const secEl = document.getElementById('bi-section');
+  const section = secEl ? (secEl.value||'').trim() : '';
   if(!name || !price) return toast('Pon el nombre y el precio.');
   try {
     if(kind==='product'){
@@ -9979,7 +10005,7 @@ async function bizAddItem(id, kind){
       await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizItemPhoto, section });
     } else {
       const dur = parseInt(($('#bi-dur')||{}).value || '', 10);
-      await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizItemPhoto, section });
+      await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizItemPhoto });
     }
     bizItemPhoto = null;
     toast(kind==='product' ? 'Producto agregado.' : 'Servicio agregado.');
@@ -10025,7 +10051,7 @@ function bizEditItemFormHtml(){
   const isProd = e.kind==='product';
   return '<div class="card white" style="margin-top:8px"><h3>Editar '+(isProd?'producto':'servicio')+'</h3>'
     + '<label class="mt">Nombre</label><input id="be2-name" value="'+esc(e.name)+'">'
-    + '<label class="mt">Apartado</label><input id="be2-section" value="'+esc(e.section)+'" placeholder="Ej. Tacos">'
+    + (isProd ? '<label class="mt">Apartado</label><input id="be2-section" value="'+esc(e.section)+'" placeholder="Ej. Tacos">' : '')
     + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'">'
     + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'">'
     + (isProd ? '' : '<label class="mt">Duración (min, opcional)</label><input id="be2-dur" type="number" min="5" value="'+(e.duration||'')+'">')
@@ -10035,12 +10061,16 @@ function bizEditItemFormHtml(){
 }
 async function bizEditItemSave(){
   const e = bizEditItem; if(!e) return;
-  const name = ($('#be2-name').value||'').trim(), section = ($('#be2-section').value||'').trim(), desc = ($('#be2-desc').value||'').trim(), price = parseFloat($('#be2-price').value);
+  // (v1.8.5) El campo de apartado solo existe para productos: para
+  // servicios no se lee ni se manda al guardar.
+  const name = ($('#be2-name').value||'').trim(), desc = ($('#be2-desc').value||'').trim(), price = parseFloat($('#be2-price').value);
+  const secEl = document.getElementById('be2-section');
+  const section = secEl ? (secEl.value||'').trim() : '';
   if(!name || !price) return toast('Pon el nombre y el precio.');
   try {
     let updated = null;
     if(e.kind==='product'){ const r = await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto }); updated = r.product; }
-    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); const avail = document.getElementById('be2-avail') ? (document.getElementById('be2-avail').checked ? 1 : 0) : 1; const r = await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, duration_minutes: dur || null, available: avail }); updated = r.service; }
+    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); const avail = document.getElementById('be2-avail') ? (document.getElementById('be2-avail').checked ? 1 : 0) : 1; const r = await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, image: bizEditItemPhoto, duration_minutes: dur || null, available: avail }); updated = r.service; }
     // (v1.7.9) La ficha repinta desde el caché (v1.7.0) y sin esto la foto
     // nueva no se veía hasta recargar ("Sin foto" tras Guardado): se
     // parchea el producto/servicio en el caché del perfil y de
