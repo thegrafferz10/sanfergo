@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7524,7 +7524,6 @@ async function adminViewBizCatalog(id){
    publicidad gratis. Topes gratis: 10 productos, 10 servicios,
    30 pedidos/citas al mes. */
 let bizScreen = 'main', bizCurrent = null, bizCreateType = 'entrega', bizCategory = 'Panadería', bizCart = {}, bizPhoto = null, bizLogo = null, bizItemPhoto = null, bizFromAdmin = false, bizStep = 0;
-let nbPhotoPick = null; // (v1.9.9) apartado de foto abierto en la vista previa del registro: null | 'cover' | 'logo' (Cámara/Galería solo tras tocar Agregar portada/logo, usuario 2026-12-11)
 let bizOrderShow = false, bizOrderDone = null;
 let bizWiz = null; // (v1.8.3 wizard) asistente de reserva de citas en 4 pasos, o null fuera de él: {step, serviceIds, date, time, name, phone, showMonth, calYear, calMonth, dayAppts, dayCache, busy}
 function bizTypeLabel(t){ return t==='entrega' ? 'Pedir a domicilio' : t==='catalogo' ? 'Catálogo y contacto' : 'Reservar cita'; }
@@ -7559,7 +7558,49 @@ function openMandados(){ if(!mandadosCanEnter()){ toast('Mandados está bloquead
 let bizDetailMenu = false; // (v1.4.58) al abrir desde un anuncio, la ficha baja directo al menú (sus productos/servicios)
 let bizPinPending = null; // (v1.8.9) pin marcado en el mapa, aún sin guardar: {business_id, lat, lng}
 let bizPinMap = null, bizPinMarker = null, bizPinGpsMarkers = [], bizPinPos = null, bizPinBusinessId = null, bizPinSession = 0;
+// (v1.10.1) Avisos de visita para la dueña: al abrir un perfil como
+// cliente se registra la visita (sin bloquear); la dueña ve campana
+// con contador rojo en Negocios y la lista con hora. El servidor
+// pone el tope de 1 por visitante+negocio por hora y excluye a la
+// dueña/admin; el aviso nunca dice quién fue.
+let bizNotifUnread = 0;
+function bizVisitorKey(){
+  try {
+    let k = localStorage.getItem('sfg_visitor_key');
+    if(!k){ k = 'dev:' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('sfg_visitor_key', k); }
+    return k;
+  } catch(e){ return ''; }
+}
+function recordBusinessVisit(id){
+  try { api('/api/business-visit', { token: store.token || '', business_id: id, visitor_key: bizVisitorKey() }).catch(()=>{}); } catch(e){}
+}
+function paintBizNotifBadge(){
+  const el = document.getElementById('biz-notif-badge'); if(!el) return;
+  el.textContent = bizNotifUnread > 99 ? '99+' : String(bizNotifUnread);
+  el.style.display = bizNotifUnread ? 'inline-flex' : 'none';
+}
+async function refreshBizNotifBadge(){
+  if(!store.token) return;
+  try {
+    const j = await api('/api/owner-notifications', { token: store.token });
+    bizNotifUnread = j.unread || 0;
+    paintBizNotifBadge();
+  } catch(e){}
+}
+async function renderBizNotifications(){
+  const page = $('#negocios-page'); if(!page) return;
+  page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()") + '<h2>🔔 Notificaciones</h2><div id="biz-notifs"><p class="muted mt">Cargando…</p></div>';
+  const box = document.getElementById('biz-notifs'); if(!box) return;
+  try {
+    const j = await api('/api/owner-notifications', { token: store.token });
+    const list = j.notifications || [];
+    box.innerHTML = list.length ? list.map(n=>'<div class="card white" style="margin-top:10px'+(n.read_at?'':';border:1.5px solid #f59e0b')+'"><b>'+esc(n.title)+'</b><p class="mt">'+esc(n.body)+'</p><p class="muted mt">'+esc(fmtDateTime(n.created_at))+(n.read_at?'':' · <b style="color:#b45309">Nuevo</b>')+'</p></div>').join('')
+      : '<div class="card white center" style="margin-top:10px;padding:28px 16px"><div style="font-size:40px">🔔</div><p class="muted mt">Todavía no tienes notificaciones. Cuando alguien entre a ver tu negocio, te avisamos aquí.</p></div>';
+    if(j.unread){ await api('/api/owner-notifications/read', { token: store.token }); bizNotifUnread = 0; paintBizNotifBadge(); }
+  } catch(e){ box.innerHTML = '<div class="card white"><p class="muted">No se pudieron cargar las notificaciones.</p><button class="btn" style="margin-top:10px" onclick="renderBizNotifications()">Reintentar</button></div>'; }
+}
 function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizWiz = null; bizOrderDone = null; bizProfileTab = null;
+  recordBusinessVisit(id); // (v1.10.1) aviso a la dueña, sin bloquear
   closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
@@ -7603,6 +7644,7 @@ function renderNegocios(){
   if(bizScreen==='manage') return renderBizManage();
   if(bizScreen==='my-orders') return renderBizMyOrders();
   if(bizScreen==='my-appts') return renderBizMyAppointments();
+  if(bizScreen==='notifications') return renderBizNotifications();
   return renderBizMain();
 }
 // (v1.8.1) Fotos perezosas de la lista. La lista llega LIGERA (sin
@@ -7664,14 +7706,17 @@ async function renderBizMain(){
   // del buscador ni recargar nada. Orden: buscador → atajos → carrusel →
   // ofertas → pestañas → cuadrícula.
   box.innerHTML = '<div class="biz-search"><input id="biz-search-input" type="search" placeholder="Buscar negocios y productos…" value="'+esc(bizSearch)+'" oninput="bizSearch=this.value;renderBizFeed()"><button type="button" onclick="bizDoSearch()">Buscar</button></div>'
-    + '<div id="biz-options-row" class="biz-shortcuts">'
+    + '<div id="biz-options-row" class="biz-shortcuts" style="grid-template-columns:repeat('+(mine.length?4:3)+',1fr)">'
     + '<button type="button" class="biz-shortcut" onclick="openMyBusiness()"><span class="ic">🏪</span><span class="lb" style="color:#b45309">'+(mine.length?'Administrar':'Crear')+'</span></button>'
     + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-appts\';renderNegocios()"><span class="ic">📅</span><span class="lb" style="color:#5b21b6">Ver mi cita</span></button>'
-    + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-orders\';renderNegocios()"><span class="ic">📦</span><span class="lb" style="color:#14532d">Ver mi pedido</span></button></div>'
+    + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-orders\';renderNegocios()"><span class="ic">📦</span><span class="lb" style="color:#14532d">Ver mi pedido</span></button>'
+    + (mine.length ? '<button type="button" class="biz-shortcut" style="position:relative" onclick="bizScreen=\'notifications\';renderNegocios()"><span class="ic">🔔</span><span class="lb" style="color:#b91c1c">Avisos</span><span id="biz-notif-badge" style="position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff"></span></button>' : '')
+    + '</div>'
     + '<div id="biz-ads-carousel"></div>'
     + '<div id="biz-feed"></div>';
   renderBizAdsCarousel();
   renderBizFeed();
+  paintBizNotifBadge(); refreshBizNotifBadge(); // (v1.10.1) contador de avisos de visita
   bizLoadPhotos(); // (v1.8.1) las fotos llegan después, sin bloquear la lista
 }
 /* (v1.4.57) La cuadrícula mezclada de Negocios: UNA sola lista en la
@@ -9245,7 +9290,6 @@ function bizCoverBack(){
   bizScreen = 'detail'; renderBizDetail();
 }
 function bizCoverBackToCreate(){
-  nbPhotoPick = null;
   const d = bizCoverDraft || {};
   bizCoverDraft = null;
   bizScreen = 'create';
@@ -9282,7 +9326,7 @@ function renderBizCoverGuide(){
     + '<p class="muted center" style="margin-top:8px">↕ Arrastra la foto para acomodar lo que se ve</p>'
     + '<div class="card warn" style="margin-top:8px">💡 <b>Tip:</b> usa una foto horizontal de 1600 x 1150 o más grande, con el texto y el logo centrados</div>'
     + '<div style="margin-top:12px"><button class="btn" onclick="bizCoverUse()">Usar esta foto</button>'
-    + photoPickButtonsHtml('biz-cover-pick-input', 'bizCoverPickFile(this)', '📷 Tomar otra foto', '🖼️ Elegir de galería') + '</div>';
+    + '<span style="position:relative;display:block;margin-top:10px"><button type="button" class="btn ghost" style="margin:0">🖼️ Elegir otra foto</button><input type="file" id="biz-cover-pick-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverPickFile(this)"></span>' + '</div>';
   bizCoverDragInit();
 }
 function bizCoverDragInit(){
@@ -10284,7 +10328,7 @@ function renderBizCreateForm(){
   // el tipo y el estilo se asignan solos según la categoría. Sin
   // secciones al crear: se crean después desde el
   // perfil de cada tipo de negocio, como ya se podía.
-  bizPhoto = null; bizLogo = null; nbPhotoPick = null; nbDays = [0,1,2,3,4,5]; nbOpenMin = 540; nbCloseMin = 1140;
+  bizPhoto = null; bizLogo = null; nbDays = [0,1,2,3,4,5]; nbOpenMin = 540; nbCloseMin = 1140;
   if(!BIZ_CATEGORIES.includes(bizCategory)) bizCategory = 'Panadería';
   bizCreateType = bizTypeForCat(bizCategory);
   bizCreateStyle = bizStyleForCat(bizCategory);
@@ -10395,16 +10439,17 @@ function renderNbPreview(){
   const name = (($('#nb-name')||{}).value||'').trim() || 'Tu negocio';
   const desc = (($('#nb-desc')||{}).value||'').trim();
   const sched = nbScheduleText(nbDays, nbOpenMin, nbCloseMin);
-  // (v1.10.0) Cabecera como el perfil real (bizStyledHeaderTopHtml):
+  // (v1.10.1) Cabecera como el perfil real (bizStyledHeaderTopHtml):
   // portada arriba con el botón Agregar/Cambiar portada DENTRO de la
   // portada (usuario: "El botón iba dentro de la portada"), logo
   // CUADRADO grande (128px, radio 38, esquinas curveadas) a la
   // IZQUIERDA solapando la portada, nombre junto a él, y el botón
   // Agregar/Cambiar logo dentro del recuadro cuadrado (recuadro más
   // grande para que el botón entre sin cortarse, usuario 2026-12-11).
-  // Cámara/Galería solo en el apartado abierto al tocar un botón.
-  const coverBtn = '<button type="button" onclick="nbPhotoPick=nbPhotoPick===\'cover\'?null:\'cover\';renderNbPreview()" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px dashed #86c79b;border-radius:99px;background:rgba(255,255,255,.95);color:#0f7a3d;font-weight:800;font-size:14px;padding:10px 18px;cursor:pointer;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.18)">+ '+(bizPhoto?'Cambiar portada':'Agregar portada')+'</button>';
-  const logoBtn = '<button type="button" onclick="nbPhotoPick=nbPhotoPick===\'logo\'?null:\'logo\';renderNbPreview()" style="position:absolute;left:8px;right:8px;bottom:8px;border:2px dashed #86c79b;border-radius:99px;background:rgba(255,255,255,.95);color:#0f7a3d;font-weight:800;font-size:12px;padding:7px 4px;cursor:pointer;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.16)">+ '+(bizLogo?'Cambiar logo':'Agregar logo')+'</button>';
+  // (v1.10.1) Sin Cámara: tocar Agregar/Cambiar portada o logo abre
+  // DIRECTO la galería (usuario: nadie pone portada/logo desde su cámara).
+  const coverBtn = '<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:inline-block"><button type="button" style="border:2px dashed #86c79b;border-radius:99px;background:rgba(255,255,255,.95);color:#0f7a3d;font-weight:800;font-size:14px;padding:10px 18px;cursor:pointer;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.18)">+ '+(bizPhoto?'Cambiar portada':'Agregar portada')+'</button><input type="file" id="nb-cover" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'create\')"></span>';
+  const logoBtn = '<span style="position:absolute;left:8px;right:8px;bottom:8px;display:block"><button type="button" style="width:100%;border:2px dashed #86c79b;border-radius:99px;background:rgba(255,255,255,.95);color:#0f7a3d;font-weight:800;font-size:12px;padding:7px 4px;cursor:pointer;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.16)">+ '+(bizLogo?'Cambiar logo':'Agregar logo')+'</button><input type="file" id="nb-logo-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)"></span>';
   box.innerHTML = '<h3 class="mt2">Así se verá tu negocio</h3>'
     + '<div class="card white">'
     + '<div style="position:relative">'
@@ -10420,13 +10465,6 @@ function renderNbPreview(){
     + '</div>'
     + '<div style="flex:1;min-width:0;padding-top:76px"><h2 style="margin:0;text-align:left">'+esc(name)+'</h2></div>'
     + '</div>'
-    + (nbPhotoPick ? '<div class="card white" style="margin-top:10px"><h3>'+(nbPhotoPick==='cover'?(bizPhoto?'Cambiar portada':'Agregar portada'):(bizLogo?'Cambiar logo':'Agregar logo'))+'</h3>'
-      + '<div class="photobox"><b>Foto</b>'
-      + (nbPhotoPick==='cover'
-        ? photoPickButtonsHtml('nb-cover', "bizCoverStart(this, 'create')", '📷 Cámara', '🖼️ Galería')
-        : photoPickButtonsHtml('nb-logo-input', 'fileToPhoto(this, d=>{bizLogo=d; nbPhotoPick=null; renderNbPreview();}, true)', '📷 Cámara', '🖼️ Galería'))
-      + '</div>'
-      + '<div class="btnrow"><button class="btn ghost small" onclick="nbPhotoPick=null;renderNbPreview()">Cancelar</button></div></div>' : '')
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span class="chip">'+bizTypeLabel(bizCreateType)+'</span>'
     + (bizCategory ? '<span class="chip">'+esc(bizCategory)+'</span>' : '')
     + '<span class="chip">ABIERTO</span></div>'
@@ -11010,6 +11048,7 @@ function startPolling(){
     // (v1.7.9) Chequeo de abierto/cerrado cada ~60 s (cada 12 ciclos de
     // 5 s), sin esperar: es ligero y no estorba al sondeo de viajes.
     if(++bizOpenTickCount % 12 === 0) bizOpenTick();
+    if(bizOpenTickCount % 6 === 0) refreshBizNotifBadge(); // (v1.10.1) avisos de visita cada ~30 s
     try {
       if(myPassenger){
         const j = await api('/api/requests?passenger_id='+myPassenger.id+'&light=1');
