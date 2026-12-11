@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.9.0'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7976,7 +7976,7 @@ function bizMapsUrl(b){
     : (((b && b.colony) || '') ? b.colony + ', ' : '') + 'San Fernando, Chiapas, México';
   return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(dest);
 }
-// (v1.8.6) Tono del perfil de citas/uñas: la dueña lo elige en
+// (v1.8.6; v1.9.1 todos los estilos) Tono del perfil: la dueña lo elige en
 // "Cambiar estilo del perfil" (panel de tonos) y se guarda en el
 // negocio (accent_color), así el cliente ve el mismo tono. Sin tono
 // guardado manda el de siempre: rosa en uñas, rojo en barbería.
@@ -7994,13 +7994,20 @@ function bizIsCitasStyle(b){ const st = bizStyleOf(b); return st === 'citas' || 
 function bizToneOf(b){
   const st = bizStyleOf(b);
   const chosen = BIZ_TONES.find(t=>t.id === (b && b.accent_color));
-  if(chosen && (st === 'citas' || st === 'unas')) return chosen;
-  return BIZ_TONES.find(t=>t.id === (st === 'citas' ? 'rojo' : 'rosa'));
+  if(chosen) return chosen; // (v1.9.1) el tono elegido manda en TODOS los estilos
+  // Sin tono guardado, el acento de siempre de cada estilo.
+  return BIZ_TONES.find(t=>t.id === (st === 'citas' ? 'rojo' : st === 'restaurante' ? 'naranja' : st === 'bazar' ? 'negro' : 'rosa'));
 }
 function bizToneGrad(t){ return 'linear-gradient(90deg,'+t.accent+','+t.grad+')'; }
 // Acento de los títulos de sección (.biz-sec es verde por defecto):
 // en citas/uñas sigue el tono del negocio.
-function bizSecStyle(b, extra){ return ' style="'+(extra||'')+(bizIsCitasStyle(b) ? ';border-left-color:'+bizToneOf(b).accent : '')+'"'; }
+function bizSecStyle(b, extra){ return ' style="'+(extra||'')+((bizIsCitasStyle(b) || (b && b.accent_color)) ? ';border-left-color:'+bizToneOf(b).accent : '')+'"'; }
+// (v1.9.1) Casilla punteada de agregar (como uñas/barbería) para
+// restaurante y bazar: mismo flujo de alta, tono del negocio.
+function bizAddTileHtml(b, kind, label, inGrid){
+  const tone = bizToneOf(b);
+  return '<div onclick="bizProfileShowAdd=\''+kind+'\';renderBizDetail()" style="'+(inGrid?'':'margin-top:10px;')+'border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+label+'</div></div>';
+}
 // (v1.7.5) Saca la hora de cierre del horario en texto ("Martes y
 // Jueves, 9 AM a 7 PM" → "19:00"; "Cierra a las 20:00" → "20:00").
 // Toma la ÚLTIMA hora del texto (la de cierre). Si no hay hora, null
@@ -8180,7 +8187,7 @@ function bizStyledProfileHtml(b, isOwner){
   const tabs = BIZ_STYLE_TABS[st] || BIZ_STYLE_TABS.restaurante;
   if(!tabs.some(t=>t.id===bizProfileTab)) bizProfileTab = tabs[0].id;
   const tab = tabs.find(t=>t.id===bizProfileTab);
-  const accent = st==='restaurante' ? '#f97316' : st==='bazar' ? '#111827' : bizToneOf(b).accent;
+  const accent = bizToneOf(b).accent; // (v1.9.1) pestaña activa con el tono (defaults = acento de siempre)
   let h = '<div style="display:flex;gap:2px;background:#f3f4f6;border-radius:12px;padding:4px;margin-top:14px">'
     + tabs.map(t=>'<button type="button" onclick="bizProfileTab=\''+t.id+'\';renderBizDetail()" style="flex:1;min-width:0;padding:10px 1px;border:none;border-radius:8px;border-bottom:3px solid '+(t.id===bizProfileTab?accent:'transparent')+';background:'+(t.id===bizProfileTab?'#fff':'transparent')+';font-size:13px;font-weight:'+(t.id===bizProfileTab?'800':'600')+';color:'+(t.id===bizProfileTab?'#111827':'#6b7280')+';white-space:nowrap">'+esc(t.label)+'</button>').join('')
     + '</div>';
@@ -8220,9 +8227,8 @@ function bizStyledProfileHtml(b, isOwner){
     // (v1.6.5 fix) Espaciador de 150px sobre la barra flotante: la
     // barra mide ~130-150px con el área segura del iPhone, y con 110px
     // el contenido quedaba tapado detrás de la barra al bajar al final.
-    const barBtn = st === 'restaurante'
-      ? '<button class="btn" style="margin:0;background:linear-gradient(90deg,#f43f5e,#f97316)" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})">Ver Menú y Ordenar</button>'
-      : '<button class="btn" style="margin:0;background:linear-gradient(90deg,#12a150,#f97316)" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})">🛺 Pedir a domicilio</button>';
+    const ctaBg = b.accent_color ? bizToneGrad(bizToneOf(b)) : (st === 'restaurante' ? 'linear-gradient(90deg,#f43f5e,#f97316)' : 'linear-gradient(90deg,#12a150,#f97316)');
+    const barBtn = '<button class="btn" style="margin:0;background:'+ctaBg+'" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})">'+(st === 'restaurante' ? 'Ver Menú y Ordenar' : '🛺 Pedir a domicilio')+'</button>';
     h += '<div style="height:150px"></div>'
       + '<div id="biz-order-bar" style="position:fixed;left:0;right:0;bottom:0;z-index:35;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px))">'
       + '<div style="max-width:640px;margin:0 auto">'+barBtn
@@ -8237,22 +8243,22 @@ function bizStyledProfileHtml(b, isOwner){
 function bizStyleMenuGridHtml(b, isOwner){
   const items = b.products||[];
   const groups = bizGroupItems(items);
-  let h = '<h3 class="biz-sec" style="margin-top:8px" id="biz-menu">Menú</h3>';
+  const priceColor = b.accent_color ? bizToneOf(b).dark : '#16a34a';
+  let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Menú</h3>';
   if(!groups.length){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
+    if(isOwner) h += bizAddTileHtml(b, 'product', 'Agregar producto');
   } else {
     h += groups.map((g,gi)=>{
       const title = g.section || (gi===0 ? 'Platos Populares' : '');
       let s = title ? '<h4 class="mt2">'+esc(title)+'</h4>' : '';
       s += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
-        + g.items.map(it=>bizBazarGridCard(b, it, true, isOwner, '#16a34a')).join('') + '</div>';
+        + g.items.map(it=>bizBazarGridCard(b, it, true, isOwner, priceColor)).join('')
+        + ((isOwner && gi===groups.length-1) ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '') + '</div>';
       return s;
     }).join('');
   }
-  if(isOwner){
-    h += '<button class="btn orange small" style="width:auto" onclick="bizProfileShowAdd=\'product\';renderBizDetail()">+ Agregar producto</button>';
-    if(bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
-  }
+  if(isOwner && bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
   return h;
 }
 // (v1.7.5) Servicios de citas/uñas en filas compactas, como el modelo.
@@ -8334,19 +8340,18 @@ function bizBarberProductsHtml(b, isOwner){
 // "Explorar Catálogo / Visitar ›", como el modelo.
 function bizBazarGridHtml(b, isOwner){
   const items = [...(b.products||[]), ...(b.services||[])];
-  let h = '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:8px"><h3 class="biz-sec" style="margin:0" id="biz-menu">Novedades de la semana</h3><button type="button" class="linklike" style="flex:none" onclick="bizProfileTab=\'colecciones\';renderBizDetail()">Ver todo ›</button></div>';
-  if(!items.length){
+  const priceColor = b.accent_color ? bizToneOf(b).dark : null;
+  let h = '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:8px"><h3 class="biz-sec"'+bizSecStyle(b, 'margin:0')+' id="biz-menu">Novedades de la semana</h3><button type="button" class="linklike" style="flex:none" onclick="bizProfileTab=\'colecciones\';renderBizDetail()">Ver todo ›</button></div>';
+  if(!items.length && !isOwner){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
   } else {
     h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
-      + items.map(it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner)).join('') + '</div>';
+      + items.map(it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner, priceColor)).join('')
+      + (isOwner ? bizAddTileHtml(b, 'product', 'Agregar producto', true) + (b.type !== 'entrega' ? bizAddTileHtml(b, 'service', 'Agregar servicio', true) : '') : '')
+      + '</div>';
   }
-  h += '<button type="button" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})" style="width:100%;margin-top:14px;background:linear-gradient(90deg,#f43f5e,#f97316);color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Explorar Catálogo / Visitar ›</button>';
-  if(isOwner){
-    h += '<button class="btn orange small" style="width:auto" onclick="bizProfileShowAdd=\'product\';renderBizDetail()">+ Agregar producto</button>';
-    if(b.type !== 'entrega') h += '<button class="btn orange small" style="width:auto" onclick="bizProfileShowAdd=\'service\';renderBizDetail()">+ Agregar servicio</button>';
-    if(bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
-  }
+  h += '<button type="button" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})" style="width:100%;margin-top:14px;background:'+(b.accent_color ? bizToneGrad(bizToneOf(b)) : 'linear-gradient(90deg,#f43f5e,#f97316)')+';color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Explorar Catálogo / Visitar ›</button>';
+  if(isOwner && bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
   return h;
 }
 function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
@@ -8361,9 +8366,9 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
   if(!isOwner){
     if(isProd && b.type==='entrega' && it.available){
       h += qty ? '<div class="stepper" style="margin:8px 0 0;gap:8px"><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',-1)">−</button><span class="val" style="font-size:20px;min-width:0">'+qty+'</span><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',1)">+</button></div>'
-        : '<button class="btn small" style="margin-top:8px" onclick="bizCartSet('+it.id+',1)">Agregar</button>';
+        : '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizCartSet('+it.id+',1)">Agregar</button>';
     } else if(!isProd && b.type==='citas' && it.available!==0){
-      h += '<button class="btn small" style="margin-top:8px" onclick="bizWizOpen('+it.id+')">Reservar cita</button>';
+      h += '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizWizOpen('+it.id+')">Reservar cita</button>';
     } else if(b.type==='catalogo' || (isProd && bizStyleOf(b)==='citas')){
       // (v1.8.8) Productos de barbería: el cliente pregunta por
       // WhatsApp, igual que en el catálogo del bazar.
@@ -8455,9 +8460,8 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, pendingN){
   // gusta ya no van aquí: viven en la pestaña de Reseñas/Opiniones.
   h += bizStyledHeaderTopHtml(b, isOwner, isMine);
   if(isOwner && bizGearOpen) h += '<div style="position:fixed;inset:0;z-index:40" onclick="bizGearOpen=false;renderBizDetail()"></div>';
-  // (v1.8.6) En citas/uñas la insignia Premium va en el bloque de
-  // abajo de la foto de perfil (bizStyledHeaderTopHtml), no centrada.
-  h += (b.is_premium && !bizIsCitasStyle(b) ? '<p class="center"><span class="chip amber">★ PREMIUM · VERIFICADO</span></p>' : '');
+  // (v1.9.1) La insignia Premium va en el bloque de abajo de la foto
+  // de perfil (bizStyledHeaderTopHtml) en TODOS los estilos.
   // (v1.6.5 rev, diseño aprobado v5) Orden: nombre → descripción →
   // horario → Seguir/Me gusta → contacto. Las etiquetas (tipo, categoría,
   // ABIERTO) ya no salen en el perfil; los conteos viven en la pestaña
@@ -8465,7 +8469,7 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, pendingN){
   // (v1.6.3) La dueña edita la descripción desde aquí mismo.
   // (v1.7.5) La descripción va centrada (restaurante, citas) o a la
   // izquierda (bazar, uñas), como su modelo.
-  const descAlign = (bizStyleOf(b)==='bazar' || bizStyleOf(b)==='unas') ? 'left' : 'center';
+  const descAlign = 'left'; // (v1.9.1) descripción a la izquierda en todos los estilos, como uñas/barbería
   if(bizProfileEditDesc){
     h += bizDescEditorHtml(b);
   } else if(b.description){
@@ -8526,49 +8530,27 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
   // nombre: ahí va el botón de COMPARTIR, y la Configuración baja a la
   // fila de botones (en lugar de WhatsApp, ver bizStyleContactRowHtml).
   // En restaurante/bazar el engranaje se queda donde estaba.
-  const citasStyle = bizIsCitasStyle(b);
-  const shareBtn = (isOwner && citasStyle) ? '<button type="button" aria-label="Compartir mi negocio" style="flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;line-height:1" onclick="bizShare()">↗</button>' : '';
-  const gearBtn = (isOwner && !citasStyle) ? '<button type="button" aria-label="Configurar negocio" style="flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;line-height:1" onclick="bizGearToggle()">⚙️</button>' : '';
-  const gearMenu = (isOwner && !citasStyle && bizGearOpen) ? bizGearMenuHtml('top:44px;right:0') : '';
+  // (v1.9.1) TODOS los estilos con el tratamiento de uñas/barbería:
+  // foto a la IZQUIERDA (squircle, sin aro), junto a ella SOLO el
+  // nombre (+ compartir de la dueña); estrellas, categoría,
+  // Abierto/Cerrado + cierre, Editar horario y Premium ABAJO de la
+  // foto, sobre blanco. Sin engranaje junto al nombre: la
+  // Configuración va en la fila de botones (dueña).
+  const shareBtn = isOwner ? '<button type="button" aria-label="Compartir mi negocio" style="flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;line-height:1" onclick="bizShare()">↗</button>' : '';
   const editHorario = isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenScheduleEditor()">Editar horario</button>' : '';
   const logoRing = '<div style="position:relative;flex:none;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'+logoInner+camBtn+'</div>';
-  // (v1.8.6) Citas/uñas: a un lado de la foto de perfil SOLO el nombre
-  // (y el botón de compartir de la dueña); las estrellas, la categoría
-  // y el horario, "Editar horario" y la insignia Premium van ABAJO de
-  // la foto, sobre blanco. El logo sigue montado sobre el borde de la
-  // portada (margin-top:-52px) y el nombre baja con padding-top:60px
-  // para quedar debajo de la portada, como en v1.8.5.
-  if(citasStyle){
-    return '<div style="display:flex;align-items:flex-start;margin-top:-52px;position:relative;gap:12px">'
-      + logoRing
-      + '<div style="flex:1;min-width:0;padding-top:60px"><div style="display:flex;align-items:center;gap:8px;position:relative"><h2 style="margin:0;text-align:left;flex:1;min-width:0">'+esc(b.name)+'</h2>'+shareBtn+'</div></div>'
-      + '</div>'
-      + '<div style="margin-top:8px">'
-      + '<div style="font-size:14px">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></div>'
-      + '<div style="margin-top:2px;font-size:14px;color:#4b5563">'+(r.meta?r.meta+' · ':'')+r.open+editHorario+'</div>'
-      + (b.is_premium ? '<div style="margin-top:8px"><span class="chip amber">★ PREMIUM · VERIFICADO</span></div>' : '')
-      + '</div>';
-  }
-  // Logo a la izquierda (bazar): el nombre y la calificación van a su
-  // derecha, alineados a la izquierda, debajo de la portada (v1.8.5).
-  if(st === 'bazar'){
-    return '<div style="display:flex;align-items:flex-start;margin-top:-52px;position:relative;gap:12px">'
-      + logoRing
-      + '<div style="flex:1;min-width:0;padding-top:60px;padding-bottom:4px">'
-      + '<div style="display:flex;align-items:center;gap:8px;position:relative"><h2 style="margin:0;text-align:left">'+esc(b.name)+'</h2>'+gearBtn+gearMenu+'</div>'
-      + '<div style="margin-top:4px;font-size:14px">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></div>'
-      + '<div style="margin-top:2px;font-size:14px;color:#4b5563">'+(r.meta?r.meta+' · ':'')+r.open+editHorario+'</div>'
-      + '</div></div>';
-  }
-  // Logo centrado (restaurante): el nombre queda debajo del logo.
-  let h = '<div style="margin-top:-52px;text-align:center;position:relative"><div style="display:inline-block;position:relative;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'+logoInner+camBtn+'</div></div>';
-  h += '<div style="margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;position:relative"><h2 style="margin:0;text-align:center">'+esc(b.name)+'</h2>'+gearBtn+gearMenu+'</div>'
-    + '<div style="margin-top:6px;text-align:center;font-size:14px;color:#4b5563">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span>'+(r.meta?' · '+r.meta:'')+' · '+r.open+editHorario+'</div>';
-  return h;
+  return '<div style="display:flex;align-items:flex-start;margin-top:-52px;position:relative;gap:12px">'
+    + logoRing
+    + '<div style="flex:1;min-width:0;padding-top:60px"><div style="display:flex;align-items:center;gap:8px;position:relative"><h2 style="margin:0;text-align:left;flex:1;min-width:0">'+esc(b.name)+'</h2>'+shareBtn+'</div></div>'
+    + '</div>'
+    + '<div style="margin-top:8px">'
+    + '<div style="font-size:14px">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></div>'
+    + '<div style="margin-top:2px;font-size:14px;color:#4b5563">'+(r.meta?r.meta+' · ':'')+r.open+editHorario+'</div>'
+    + (b.is_premium ? '<div style="margin-top:8px"><span class="chip amber">★ PREMIUM · VERIFICADO</span></div>' : '')
+    + '</div>';
 }
-// (v1.8.6) Menú de la dueña (el del engranaje), compartido: en
-// restaurante/bazar cuelga del engranaje junto al nombre; en
-// citas/uñas cuelga del botón "Configuración" de la fila de botones
+// (v1.8.6; v1.9.1 todos los estilos) Menú de la dueña: cuelga del
+// botón "Configuración" de la fila de botones
 // (pos trae el anclaje de cada caso).
 function bizGearMenuHtml(pos){
   return '<div id="biz-gear-menu" style="position:absolute;'+pos+';z-index:50;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.18);min-width:250px;padding:6px;text-align:left">'
@@ -8625,26 +8607,27 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
   const pendBadge = '<span id="biz-pending-badge" style="position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:'+(pendN?'inline-flex':'none')+';align-items:center;justify-content:center;border:2px solid #fff">'+(pendN||'')+'</span>';
   const verCitasPill = (bg, icon)=> '<button type="button" onclick="bizGearGo(\'citas\')" style="'+P(bg)+';position:relative">'+icon+'<span>Ver citas</span>'+pendBadge+'</button>';
   const waIconOnly = '<a href="'+waLink+'" aria-label="WhatsApp" style="flex:1;display:flex;align-items:center;justify-content:center;background:#22c55e;border:none;border-radius:14px;padding:10px 2px;text-decoration:none">'+bizWaIconSvg('#fff')+'</a>';
+  // (v1.9.1) Dueña en TODOS los estilos: en lugar de WhatsApp va
+  // "Configuración" (engranaje), que abre el mismo menú de antes; el
+  // cliente sigue viendo WhatsApp.
+  const configPill = (bg)=> '<span style="flex:1;position:relative;display:flex"><button type="button" onclick="bizGearToggle()" style="'+P(bg)+';width:100%"><span style="font-size:20px;line-height:22px">⚙️</span><span>Configuración</span></button>'
+    + ((isOwner && bizGearOpen) ? bizGearMenuHtml('bottom:calc(100% + 8px);right:0') : '') + '</span>';
+  const toneBg = b.accent_color ? pink : gray, toneIc = b.accent_color ? icPink : icDark;
   const waReserve = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent('Hola, quiero hacer una reservación en ' + b.name + '.');
   if(st === 'restaurante'){
     return '<div style="display:flex;gap:8px;margin-top:10px">'
-      + pillA(mapsUrl, bizIcPin(icDark), 'Cómo llegar', gray, true)
-      + pillA(tel, bizIcPhone(icDark), 'Llamar', gray)
-      + pillA(waReserve, bizIcCal(icDark), 'Reservar', gray)
-      + waIconOnly + '</div>';
+      + pillA(mapsUrl, bizIcPin(toneIc), 'Cómo llegar', toneBg, true)
+      + pillA(tel, bizIcPhone(toneIc), 'Llamar', toneBg)
+      + pillA(waReserve, bizIcCal(toneIc), 'Reservar', toneBg)
+      + (isOwner ? configPill(toneBg) : waIconOnly) + '</div>';
   }
   if(st === 'bazar'){
     return '<div style="display:flex;gap:8px;margin-top:10px">'
-      + pillA(mapsUrl, bizIcPin(icDark), 'Mapa', gray, true)
-      + pillA(tel, bizIcPhone(icDark), 'Contactar', gray)
-      + pillBtn(scrollMenu, bizIcBag(icDark), 'Ver Catálogo', gray)
-      + waIconOnly + '</div>';
+      + pillA(mapsUrl, bizIcPin(toneIc), 'Mapa', toneBg, true)
+      + pillA(tel, bizIcPhone(toneIc), 'Contactar', toneBg)
+      + pillBtn(scrollMenu, bizIcBag(toneIc), 'Ver Catálogo', toneBg)
+      + (isOwner ? configPill(toneBg) : waIconOnly) + '</div>';
   }
-  // (v1.8.6) Dueña de citas/uñas: en lugar de WhatsApp va
-  // "Configuración" (engranaje), que abre el mismo menú de antes; el
-  // cliente sigue viendo WhatsApp. Las píldoras siguen el tono.
-  const configPill = (bg)=> '<span style="flex:1;position:relative;display:flex"><button type="button" onclick="bizGearToggle()" style="'+P(bg)+';width:100%"><span style="font-size:20px;line-height:22px">⚙️</span><span>Configuración</span></button>'
-    + ((isOwner && bizGearOpen) ? bizGearMenuHtml('bottom:calc(100% + 8px);right:0') : '') + '</span>';
   if(st === 'citas'){
     const bg = b.accent_color ? pink : gray, ic = b.accent_color ? icPink : icDark;
     return '<div style="display:flex;gap:8px;margin-top:10px">'
@@ -8726,7 +8709,7 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor, titleOverride){
   // agrupan por apartado como siempre.
   const groups = isProd ? bizGroupItems(items) : [{ section:'', items }];
   const title = titleOverride || (isProd ? 'Sus productos' : 'Sus servicios');
-  let h = '<h3 class="biz-sec" style="margin-top:8px"'+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
+  let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
   if(!groups.length){
     h += '<p class="muted center" style="margin-top:6px">'+(isProd ? 'Este negocio aún no sube sus productos.' : 'Este negocio aún no sube sus servicios.')+'</p>';
   } else {
@@ -8737,7 +8720,7 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor, titleOverride){
     }).join('');
   }
   if(isOwner){
-    h += '<button class="btn orange small" style="width:auto" onclick="bizProfileShowAdd=\''+kind+'\';renderBizDetail()">+ Agregar '+(isProd?'producto':'servicio')+'</button>';
+    h += bizAddTileHtml(b, kind, isProd ? 'Agregar producto' : 'Agregar servicio');
     if(bizProfileShowAdd===kind) h += bizProfileAddFormHtml(b, kind);
   }
   return h;
@@ -8779,11 +8762,9 @@ function bizProfileServiceCard(b, sv, isOwner){
 // Controles de la dueña en cada platillo/servicio: cambiar de apartado,
 // disponibilidad y borrar (reusan los endpoints del panel de administrar).
 function bizProfileItemManageHtml(b, kind, it){
-  const sections = bizSectionsOf(b, kind);
+  // (v1.9.1) Como uñas/barbería: en la tarjeta solo Editar/Borrar; el
+  // apartado y la disponibilidad viven dentro del formulario Editar.
   return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">'
-    + '<select onchange="bizSetItemSection(\''+kind+'\','+it.id+',this.value)" style="flex:1;min-width:130px"><option value="">Sin apartado</option>'
-    + sections.map(s=>'<option value="'+esc(s)+'"'+(it.section===s?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select>'
-    + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizToggleAvail(\''+kind+'\','+it.id+','+(it.available===0?1:0)+')">'+(it.available===0?'Disponible':'No disponible')+'</button>'
     + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+kind+'\','+it.id+')">Editar</button>'
     + '<span id="biz-del-'+kind+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+kind+'\','+it.id+')">Borrar</button></span></div>'
     + ((bizEditItem && bizEditItem.kind===kind && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '');
@@ -8842,13 +8823,13 @@ function bizProfilePhotosHtml(b, isOwner){
   const imgs = [];
   (b.photos||[]).forEach(ph=>imgs.push({ src:ph.image, id:ph.id }));
   let h = '<h3 class="mt biz-sec"'+bizSecStyle(b)+'>Fotos del negocio</h3>';
-  if(isOwner && bizIsCitasStyle(b)){
+  if(isOwner){ // (v1.9.1) casilla punteada en todos los estilos
     // (v1.8.6) En citas/uñas ya no va el botón naranja: la misma
     // casilla punteada de "+ Agregar servicio"/"+ Agregar trabajo",
     // con el tono del negocio. Misma subida de foto de siempre.
     const tone = bizToneOf(b);
     h += '<span style="position:relative;display:block;margin-top:10px"><span style="display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;color:'+tone.dark+';font-weight:700;cursor:pointer"><span style="font-size:26px;line-height:1">+</span><span style="font-size:13px;margin-top:2px">Agregar foto</span></span><input type="file" id="biz-gallery-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span>';
-  } else if(isOwner) h += '<span style="position:relative;display:inline-block"><button class="btn orange small" style="width:auto">+ Agregar foto</button><input type="file" id="biz-gallery-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span>';
+  }
   if(!imgs.length) h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos.</p>';
   else h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">'+imgs.map(im=>'<div style="position:relative"><img src="'+im.src+'" style="width:100%;height:110px;object-fit:cover;border-radius:12px;display:block">'+(isOwner&&im.id?'<button type="button" style="position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:14px" onclick="bizProfileDelPhoto('+im.id+')">✕</button>':'')+'</div>').join('')+'</div>';
   return h;
@@ -9153,15 +9134,14 @@ function renderBizStyleScreen(){
 }
 function bizStylePickSet(id){
   bizStylePick = id;
-  renderBizStyleScreen(); // repinta también el panel de tonos (solo citas/uñas)
+  renderBizStyleScreen(); // repinta también el panel de tonos
 }
 // (v1.8.6) Panel de tonos en "Cambiar estilo del perfil" (solo
 // citas/uñas): tocar un tono lo aplica AL MOMENTO y lo guarda en el
 // negocio (accent_color), sin esperar a "Guardar estilo"; el cliente
 // ve el mismo tono en botones, pestaña activa y casillas punteadas.
 function bizTonePanelHtml(b){
-  const st = bizStylePick || bizStyleOf(b);
-  if(st !== 'citas' && st !== 'unas') return '';
+  const st = bizStylePick || bizStyleOf(b); // (v1.9.1) panel de tonos en todos los estilos
   const cur = bizToneOf({ ...b, style: st });
   return '<h3 class="mt2">Tono del perfil</h3>'
     + '<p class="muted mt">Elige el color de los botones y detalles de tu perfil. Se aplica al momento.</p>'
@@ -9173,7 +9153,7 @@ function bizTonePanelHtml(b){
     + '<div style="display:flex;gap:8px;margin-top:14px">'
     + '<span style="flex:1;text-align:center;background:'+cur.soft+';color:'+cur.dark+';border-radius:14px;padding:10px 2px;font-size:13px;font-weight:700">Botones</span>'
     + '<span style="flex:1;text-align:center;border:2px dashed '+cur.light+';color:'+cur.dark+';border-radius:14px;padding:10px 2px;font-size:13px;font-weight:700">+ Agregar</span>'
-    + '<span style="flex:1;text-align:center;background:'+bizToneGrad(cur)+';color:#fff;border-radius:999px;padding:10px 2px;font-size:13px;font-weight:800">Agendar</span>'
+    + '<span style="flex:1;text-align:center;background:'+bizToneGrad(cur)+';color:#fff;border-radius:999px;padding:10px 2px;font-size:13px;font-weight:800">'+(st==='restaurante'?'Ver Menú':st==='bazar'?'Explorar':'Agendar')+'</span>'
     + '</div>';
 }
 async function bizSetTone(id){
@@ -10297,8 +10277,7 @@ async function renderBizManage(){
       tab.innerHTML = '<div class="card white"><h3>'+(isProd?'Productos':'Servicios')+'</h3>'
         + '<p class="muted mt">'+(b.is_premium ? (isProd?'Productos ilimitados · Paquete Premium':'Servicios ilimitados · Paquete Premium') : items.length+' de '+max+' '+(isProd?'productos':'servicios')+' · Versión gratis (con el Paquete Premium son ilimitados)')+'</p>'
         + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(isProd && it.section?' · '+esc(it.section):'')+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
-          + '<span><button class="btn ghost small" style="width:auto;margin:0" onclick="bizToggleAvail(\''+(isProd?'product':'service')+'\','+it.id+','+(it.available===0?1:0)+')">'+(it.available===0?'Disponible':'No disponible')+'</button> '
-          + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+(isProd?'product':'service')+'\','+it.id+')">Editar</button> '
+          + '<span><button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+(isProd?'product':'service')+'\','+it.id+')">Editar</button> '
           + '<span id="biz-del-'+(isProd?'product':'service')+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></span></div>'
           + ((bizEditItem && bizEditItem.kind===(isProd?'product':'service') && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '')).join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
         + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
@@ -10440,11 +10419,11 @@ function bizEditItemFormHtml(){
   const isProd = e.kind==='product';
   return '<div class="card white" style="margin-top:8px"><h3>Editar '+(isProd?'producto':'servicio')+'</h3>'
     + '<label class="mt">Nombre</label><input id="be2-name" value="'+esc(e.name)+'">'
-    + (isProd ? '<label class="mt">Apartado</label><input id="be2-section" value="'+esc(e.section)+'" placeholder="Ej. Tacos">' : '')
+    + '<label class="mt">Apartado</label><input id="be2-section" value="'+esc(e.section)+'" placeholder="'+(isProd?'Ej. Tacos':'Ej. Servicios')+'">'
     + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'">'
     + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'">'
     + (isProd ? '' : '<label class="mt">Duración (min, opcional)</label><input id="be2-dur" type="number" min="5" value="'+(e.duration||'')+'">')
-    + (isProd ? '' : '<label class="chk"><input type="checkbox" id="be2-avail"'+(e.available!==0?' checked':'')+'> Disponible para agendar</label>')
+    + '<label class="chk"><input type="checkbox" id="be2-avail"'+(e.available!==0?' checked':'')+'> '+(isProd?'Disponible hoy':'Disponible para agendar')+'</label>'
     + '<div class="photobox"><b>Foto</b><div id="be2-prev">'+(bizEditItemPhoto?'<img src="'+bizEditItemPhoto+'">':'<span class="muted">Sin foto</span>')+'</div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizEditItemPhoto=d; document.getElementById(\'be2-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
     + '<div class="btnrow"><button class="btn small" onclick="bizEditItemSave()">Guardar cambios</button><button class="btn ghost small" onclick="bizEditItem=null;bizEditItemPhoto=null;renderNegocios()">Cancelar</button></div></div>';
 }
@@ -10458,8 +10437,9 @@ async function bizEditItemSave(){
   if(!name || !price) return toast('Pon el nombre y el precio.');
   try {
     let updated = null;
-    if(e.kind==='product'){ const r = await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto }); updated = r.product; }
-    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); const avail = document.getElementById('be2-avail') ? (document.getElementById('be2-avail').checked ? 1 : 0) : 1; const r = await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, image: bizEditItemPhoto, duration_minutes: dur || null, available: avail }); updated = r.service; }
+    const avail = document.getElementById('be2-avail') ? (document.getElementById('be2-avail').checked ? 1 : 0) : 1;
+    if(e.kind==='product'){ const r = await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, available: avail }); updated = r.product; }
+    else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); const r = await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, duration_minutes: dur || null, available: avail }); updated = r.service; }
     // (v1.7.9) La ficha repinta desde el caché (v1.7.0) y sin esto la foto
     // nueva no se veía hasta recargar ("Sin foto" tras Guardado): se
     // parchea el producto/servicio en el caché del perfil y de
