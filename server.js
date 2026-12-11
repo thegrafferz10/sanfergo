@@ -1348,7 +1348,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.5' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.6' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -3829,6 +3829,84 @@ async function api(req, res, pathname) {
   return send(res, 404, { ok: false, error: 'Ruta no encontrada.' });
 }
 
+
+// ---- Enlace directo a producto/servicio (v1.9.6) ----
+// El botón "Comprar por WhatsApp" manda este enlace en el mensaje:
+// /producto/:id o /servicio/:id abre ESA ficha (foto, nombre, precio
+// y negocio) y trae og:image con la foto del producto/servicio, para
+// que WhatsApp muestre la vista previa con la foto. El enlace de
+// inicio no muestra el producto (usuario, 2026-12-11). La foto vive
+// como data URL en la BD; /producto/:id/foto la sirve como imagen.
+function escHtmlSrv(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+function waPhoneSrv(raw){
+  const d = String(raw || '').replace(/\D/g, '');
+  const ten = d.length > 10 ? d.slice(-10) : d;
+  return ten.length === 10 ? '52' + ten : ten;
+}
+function bizItemForLink(kind, id){
+  const table = kind === 'producto' ? 'business_products' : 'business_services';
+  const it = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);
+  if (!it) return null;
+  const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(it.business_id);
+  if (!b || b.status !== 'activo') return null;
+  return { it, b };
+}
+function sendBizItemPhoto(res, kind, id){
+  const found = bizItemForLink(kind, id);
+  const img = found && found.it.image ? String(found.it.image) : '';
+  const m = img.match(/^data:([^;,]+);base64,(.+)$/s);
+  if (!m) {
+    // Sin foto propia: la imagen general de SanFerGo.
+    const file = path.join(PUBLIC_DIR, 'og-image.jpg');
+    if (fs.existsSync(file)) {
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' });
+      return fs.createReadStream(file).pipe(res);
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('No encontrado');
+  }
+  const buf = Buffer.from(m[2], 'base64');
+  res.writeHead(200, { 'Content-Type': m[1], 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=3600' });
+  return res.end(buf);
+}
+function sendBizItemPage(res, kind, id){
+  const found = bizItemForLink(kind, id);
+  if (!found) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>SanFerGo</title></head><body><p>Este producto ya no está disponible en SanFerGo.</p><p><a href="https://sanfernandogo.com">Ir a SanFerGo</a></p></body></html>'); }
+  const { it, b } = found;
+  const isProd = kind === 'producto';
+  const price = '$' + Math.round(Number(it.price) || 0);
+  const pageUrl = 'https://sanfernandogo.com/' + kind + '/' + it.id;
+  const imgUrl = pageUrl + '/foto';
+  const title = it.name + ' · ' + price + ' en ' + b.name;
+  const desc = (isProd ? 'Compra ' : 'Agenda ') + it.name + ' por ' + price + ' en ' + b.name + ', en SanFerGo (San Fernando, Chiapas).';
+  const msg = isProd
+    ? 'Hola, quiero comprar este producto que vi en SanFerGo 👀\n\n📦 ' + it.name + '\n💲 ' + price + '\n\n¿Cómo le hacemos para la entrega?\n👉 ' + pageUrl
+    : 'Hola, quiero agendar este servicio que vi en SanFerGo 👀\n\n📦 ' + it.name + '\n💲 ' + price + '\n\n¿Cómo le hacemos para la cita?\n👉 ' + pageUrl;
+  const wa = 'https://wa.me/' + waPhoneSrv(b.whatsapp) + '?text=' + encodeURIComponent(msg);
+  const html = '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<title>' + escHtmlSrv(title) + ' · SanFerGo</title>'
+    + '<meta name="description" content="' + escHtmlSrv(desc) + '">'
+    + '<meta property="og:title" content="' + escHtmlSrv(title) + '">'
+    + '<meta property="og:description" content="' + escHtmlSrv(desc) + '">'
+    + '<meta property="og:image" content="' + imgUrl + '">'
+    + '<meta property="og:url" content="' + pageUrl + '">'
+    + '<meta property="og:type" content="website">'
+    + '<meta name="twitter:card" content="summary_large_image">'
+    + '</head><body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;margin:0;background:#fff;color:#111827">'
+    + '<main style="max-width:560px;margin:0 auto;padding:16px">'
+    + '<p style="font-weight:800;color:#0f7a3d;margin:4px 0 12px">SanFerGo · ' + escHtmlSrv(b.name) + '</p>'
+    + '<img src="/' + kind + '/' + it.id + '/foto" alt="' + escHtmlSrv(it.name) + '" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;display:block;background:#f3f4f6">'
+    + '<h1 style="font-size:26px;margin:16px 0 4px">' + escHtmlSrv(it.name) + '</h1>'
+    + '<p style="font-size:24px;font-weight:800;color:#0f7a3d;margin:4px 0">' + price + '</p>'
+    + (it.description ? '<p style="color:#6b7280;line-height:1.45">' + escHtmlSrv(it.description) + '</p>' : '')
+    + '<p style="color:#6b7280">' + escHtmlSrv(b.name) + ' · San Fernando, Chiapas</p>'
+    + '<a href="' + wa + '" style="display:block;text-align:center;background:#25D366;color:#fff;font-weight:800;text-decoration:none;border-radius:14px;padding:16px;margin-top:16px;font-size:17px">' + (isProd ? 'Comprar por WhatsApp' : 'Agendar por WhatsApp') + '</a>'
+    + '<a href="https://sanfernandogo.com" style="display:block;text-align:center;color:#0f7a3d;font-weight:700;text-decoration:none;padding:14px">Ver en SanFerGo</a>'
+    + '</main></body></html>';
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  return res.end(html);
+}
+
 // ---- Archivos estáticos ----
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const server = http.createServer(async (req, res) => {
@@ -3837,6 +3915,11 @@ const server = http.createServer(async (req, res) => {
     let pathname = decodeURIComponent(url.pathname);
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
     if (pathname.startsWith('/api/')) return await api(req, res, pathname);
+    const itemLink = pathname.match(/^\/(producto|servicio)\/(\d+)(\/foto)?$/);
+    if (itemLink && req.method === 'GET') {
+      if (itemLink[3]) return sendBizItemPhoto(res, itemLink[1], parseInt(itemLink[2], 10));
+      return sendBizItemPage(res, itemLink[1], parseInt(itemLink[2], 10));
+    }
     if (pathname === '/') pathname = '/index.html';
     if (pathname === '/privacidad') pathname = '/privacidad.html';
     const file = path.join(PUBLIC_DIR, pathname);
