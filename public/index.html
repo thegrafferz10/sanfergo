@@ -641,6 +641,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
     <h1 class="mt">¿Qué necesitas hoy?</h1>
     <p class="muted">Elige una opción para empezar.</p>
     <div id="home-active-banner"></div>
+    <div id="home-promo-banner"></div>
     <div id="home-ads"></div>
     <div id="home-menu"></div>
     <div id="home-driver-btn"></div>
@@ -738,7 +739,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.4'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -900,6 +901,30 @@ let myPassenger = null, myDriver = null, myAccount = null;
 let negociosLocked = true; // v1.4.64: candado de Negocios — por defecto BLOQUEADO hasta que /api/me diga lo contrario; solo el perfil del dueño (@thegrafferz10) y el admin entran, y el admin lo abre/cierra desde el panel.
 let mandadosLocked = true; // v1.4.79: candado de Mandados — espejo exacto del de Negocios (v1.4.64): por defecto BLOQUEADO mientras se afina el flujo; solo el perfil del dueño (@thegrafferz10) y el admin entran a pedir mandados nuevos, y el admin lo abre/cierra desde el panel.
 let referralEnabled = true; // v1.4.67: la promo de viajes gratis por recomendación — prendida por defecto; el admin la apaga desde el panel y /api/me dice cómo está
+let myPromoCredits = []; // v1.10.4: créditos disponibles de la promo cita $30 (de /api/me o /api/promo-credits)
+let myPromoUsedCount = 0; // v1.10.4: créditos ya usados (para el aviso de recomendación)
+function promoCreditAvailable(){ return (myPromoCredits||[])[0] || null; }
+function promoDiscountFor(price, credit){ const amt = credit && credit.amount != null ? Number(credit.amount) : 30; return Math.min(amt, Math.max(0, Number(price)||0)); }
+function promoClientPays(price, credit){ return Math.max(0, (Number(price)||0) - promoDiscountFor(price, credit)); }
+// Desglose de un servicio con promo cita (chofer y pasajero ven lo mismo).
+function promoBreakdownHtml(r, asDriver){
+  if(!r || !r.promo_credit_id) return '';
+  const total = r.final_price || r.price;
+  const disc = r.promo_discount != null ? r.promo_discount : promoDiscountFor(total, null);
+  const pays = r.client_pays != null ? r.client_pays : Math.max(0, total - disc);
+  return '<div style="margin-top:8px;background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:8px 10px;font-size:13px">'
+    + '<b>🎉 Promoción cita $30</b>' + (r.promo_business_name ? ' · '+esc(r.promo_business_name) : '')
+    + '<br>Precio total: <b>'+fmt$(total)+'</b>'
+    + '<br>Promoción SanFerGo cubre '+fmt$(disc)
+    + '<br>' + (asDriver ? 'El cliente te paga '+fmt$(pays) : 'Tú pagas '+fmt$(pays)) + '</div>';
+}
+async function refreshPromoCredits(){
+  if(!store.token){ myPromoCredits = []; myPromoUsedCount = 0; return; }
+  try {
+    const j = await api('/api/promo-credits', { token: store.token });
+    myPromoCredits = j.credits || []; myPromoUsedCount = j.used_count || 0;
+  } catch(e){ /* se queda lo que ya había */ }
+}
 let sectionLocksLoadedFor = null; // (v1.9.0) token para el que /api/me ya trajo los candados; si cambia la sesión, el inicio los vuelve a pedir
 let sectionLocksRefreshAt = 0; // (v1.9.0) último reintento de candados desde el inicio (sin bucle si falla la red)
 let refCodeFromUrl = ''; // v1.4.67: ?ref=<usuario> del enlace de recomendación, para prellenar el campo del registro
@@ -933,6 +958,7 @@ async function loadMe(){
         negociosLocked = !!j.negocios_locked; // v1.4.64: el candado viene del servidor (por defecto bloqueado)
         mandadosLocked = !!j.mandados_locked; // v1.4.79: el candado de Mandados viene del servidor (por defecto bloqueado, espejo de Negocios)
         referralEnabled = j.referral_enabled !== false; // v1.4.67: la promo de viajes gratis viene del servidor (por defecto prendida)
+        myPromoCredits = j.promo_credits || []; myPromoUsedCount = j.promo_used_count || 0; // v1.10.4: promo cita $30
         sectionLocksLoadedFor = store.token; // (v1.9.0) candados frescos para esta sesión
         myPassenger = j.passenger || null;
         myDriver = j.driver || null;
@@ -1449,6 +1475,20 @@ function renderHome(){
   }
   loadHomeAds();
   fillHomeActiveBanner();
+  if(typeof fillHomePromoBanner==='function') fillHomePromoBanner(); // v1.10.4: aviso de crédito de promo cita disponible
+}
+// v1.10.4: banner en Inicio cuando el cliente tiene su crédito de
+// $30 de la cita sin usar. El aviso completo también queda en
+// Negocios → Avisos (owner-notifications generalizada).
+function fillHomePromoBanner(){
+  const b = document.getElementById('home-promo-banner'); if(!b) return;
+  const c = promoCreditAvailable();
+  if(!c){ b.innerHTML = ''; return; }
+  b.innerHTML = '<div class="card" style="background:#fef3c7;border:1px solid #f59e0b">'
+    + '<b>🎉 ¡Ganaste un viaje o mandado de $30 por tu cita en '+esc(c.business_name||'el negocio')+'!</b>'
+    + '<p class="muted mt">Si cuesta más, pagas solo la diferencia. Se usa una sola vez: elige viaje o mandado y el descuento se aplica solo al publicar.</p>'
+    + '<div class="btnrow"><button class="btn small" onclick="go(\'viajes\')">Pedir viaje</button>'
+    + '<button class="btn amber small" onclick="openMandados()">Pedir mandado</button></div></div>';
 }
 let paxActiveId = null, dismissedPaxActiveId = null; // aviso de viaje activo en Inicio: la X solo lo oculta en esta sesión; al recargar vuelve porque el viaje sigue activo en el servidor
 async function fillHomeActiveBanner(){
@@ -2142,6 +2182,7 @@ async function applySession(j){
   negociosLocked = j.negocios_locked == null ? true : !!j.negocios_locked;
   mandadosLocked = j.mandados_locked == null ? true : !!j.mandados_locked;
   if(j.referral_enabled != null) referralEnabled = j.referral_enabled !== false;
+  if(j.promo_credits) myPromoCredits = j.promo_credits; if(j.promo_used_count != null) myPromoUsedCount = j.promo_used_count; // v1.10.4
   sectionLocksLoadedFor = null;
   await loadMe();
   preloadEntryAds(); // v1.3.5: precarga el anuncio de entrada y su imagen
@@ -2155,7 +2196,7 @@ function goAfterLogin(){
 async function doLogout(){
   try { await api('/api/logout', { token: store.token }); } catch(e){}
   stopDriverGpsWatch(); // v1.4.65: sin sesión ya no hay servicio activo que reportar
-  store.token = null; myAccount = null; myPassenger = null; myDriver = null;
+  store.token = null; myAccount = null; myPassenger = null; myDriver = null; myPromoCredits = []; myPromoUsedCount = 0; // v1.10.4
   negociosLocked = true; mandadosLocked = true; sectionLocksLoadedFor = null; // (v1.9.0) la próxima sesión parte de bloqueado hasta que /api/me diga lo contrario
   store.pid = null; store.did = null; // v1.4.20: no dejar el id del chofer/pasajero en el teléfono para la próxima cuenta
   await loadMe();
@@ -2195,6 +2236,10 @@ function renderCuenta(){
   // v1.4.67: saldo de viajes gratis por recomendación (también en el inicio de Viajes).
   if(myPassenger && (myPassenger.free_trips||0) > 0){
     html += '<div class="card" style="background:#fef3c7;border:1px solid #f59e0b"><b>🎁 Tienes '+myPassenger.free_trips+' viaje'+(myPassenger.free_trips>1?'s':'')+' gratis</b><p class="muted mt">Cubre hasta '+fmt$(FREE_TRIP_COVER)+' por viaje. Si el viaje cuesta más, pagas solo la diferencia en efectivo al terminar.</p></div>';
+  }
+  // v1.10.4: crédito de promo cita disponible (también en Inicio).
+  for(const pc of ((typeof myPromoCredits!=='undefined' ? myPromoCredits : [])||[])){
+    html += '<div class="card" style="background:#fef3c7;border:1px solid #f59e0b"><b>🎉 Tienes '+fmt$(pc.amount||30)+' de tu cita en '+esc(pc.business_name||'el negocio')+'</b><p class="muted mt">Úsalo en un viaje o un mandado: si cuesta más, pagas solo la diferencia.</p></div>';
   }
   html += '<div class="card white"><h3>Trabajar como chofer</h3>';
   if(myDriver){
@@ -2237,7 +2282,7 @@ async function saveAccountPhone(){
 
 /* ===== VIAJES — asistente para pedir ===== */
 let wiz = null;
-function newWizard(){ return { step:0, origin:null, dest:null, km:0, eta:0, price:0, suggested:0, payment:'efectivo', desc:'', requestId:null, pax:1, useFreeTrip:false }; }
+function newWizard(){ return { step:0, origin:null, dest:null, km:0, eta:0, price:0, suggested:0, payment:'efectivo', desc:'', requestId:null, pax:1, useFreeTrip:false, usePromoCredit:true }; } // v1.10.4: promo cita prendida por defecto
 async function myActiveRequest(kind){
   if(!myPassenger) return null;
   try {
@@ -2788,7 +2833,17 @@ async function confirmPick(){
   else if(pickWhich==='mdest'){ mandadoPickDone(pickWhich, pickPos, label); }
   else { wiz.dest = { lat:pickPos.lat, lng:pickPos.lng, label, zone }; await computeTrip(); go('viajes'); }
 }
+function promoPayNoteText(kind, price){
+  const c = promoCreditAvailable(); if(!c) return '';
+  const pays = promoClientPays(price, c), disc = promoDiscountFor(price, c);
+  return pays > 0
+    ? 'Promoción SanFerGo cubre '+fmt$(disc)+' de tu precio. Pagas solo la diferencia: '+fmt$(pays)+' en efectivo directo al conductor al terminar.'
+    : 'Promoción SanFerGo cubre todo tu precio ('+fmt$(disc)+'): no pagas nada al terminar.';
+}
 function pricePayNoteText(kind, price){
+  // v1.10.4: con la promo cita puesta, la nota dice la diferencia.
+  const stPromo = kind==='viaje' ? wiz : md;
+  if(stPromo && stPromo.usePromoCredit !== false && !stPromo.useFreeTrip && typeof promoCreditAvailable==='function' && promoCreditAvailable()) return promoPayNoteText(kind, price);
   // v1.4.67: con el viaje gratis puesto, la nota dice lo que el pasajero
   // paga de verdad (la diferencia sobre $30, o nada si el precio no pasa
   // de $30); sin él, la nota de siempre.
@@ -2846,6 +2901,21 @@ function priceSheetHtml(kind){
         ? '<p class="muted mt">Viaje gratis: SanFerGo cubre hasta '+fmt$(FREE_TRIP_COVER)+' de tu precio. Si tu precio pasa de '+fmt$(FREE_TRIP_COVER)+', pagas la diferencia ('+fmt$(freeTripPays(st.price))+') en efectivo al terminar. Solo lo hace el chofer de SanFerGo.</p>'
         : '<p class="muted mt">Tienes '+(myPassenger.free_trips||0)+' viaje'+((myPassenger.free_trips||0)>1?'s':'')+' gratis · cubre hasta '+fmt$(FREE_TRIP_COVER)+'.</p>');
   }
+  // v1.10.4: promo cita $30 (viajes Y mandados) — interruptor
+  // prendido por defecto, con lo que paga en vivo. Sin crédito pero
+  // ya usado antes: la siguiente vez es por recomendación.
+  let promoHtml = '';
+  const promoC = (typeof promoCreditAvailable==='function' ? promoCreditAvailable() : null);
+  if(promoC){
+    const onP = st.usePromoCredit !== false && !st.useFreeTrip;
+    promoHtml = '<div style="font-weight:700;margin-top:10px">🎉 Tienes '+fmt$(promoC.amount||30)+' de tu cita en '+esc(promoC.business_name||'el negocio')+'</div>'
+      + '<div class="btnrow" style="margin-top:8px"><button type="button" class="pay-opt '+(onP?'sel':'')+'" onclick="priceTogglePromo(\''+kind+'\')">'+(onP?'✓ Usar mi promoción de $30':'Usar mi promoción de $30')+'</button></div>'
+      + '<p class="muted mt" id="promo-pay-note">'+(onP ? esc(promoPayNoteText(kind, st.price)) : 'Si no la usas ahora, tu crédito se queda guardado para otro viaje o mandado.')+'</p>';
+  } else if((typeof myPromoUsedCount!=='undefined' ? myPromoUsedCount : 0) > 0){
+    promoHtml = '<div style="margin-top:10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:8px 10px;font-size:13px">'
+      + '<b>🎁 Recomienda SanFerGo y gana otro viaje gratis</b>'
+      + '<div class="btnrow" style="margin-top:8px"><button type="button" class="btn small" onclick="shareReferralWhatsApp()">Compartir por WhatsApp</button><button type="button" class="btn ghost small" onclick="copyReferralLink()">Copiar enlace</button></div></div>';
+  }
   // v1.4.49: el botón "‹ Regresar" vive DENTRO de la hoja, arriba de todo.
   // Antes la píldora flotaba en la franja de arriba y la hoja (más alta
   // desde v1.4.48 con el selector de personas) la tapaba: en el paso de
@@ -2864,6 +2934,7 @@ function priceSheetHtml(kind){
     + '<div class="stepper"><button class="pm" onclick="priceStep(\''+kind+'\',-5)">−</button><span class="val" id="price-val">'+fmt$(st.price)+'</span><button class="pm" onclick="priceStep(\''+kind+'\',5)">+</button></div>'
     + (isTrip ? '<p class="muted center mt">Tú pones el precio, de $5 en $5. El conductor lo acepta o te ofrece el suyo.</p>' : '')
     + paxHtml
+    + promoHtml
     + freeHtml
     + '<div style="font-weight:700;margin-top:10px">¿Cómo vas a pagar?</div>'
     + '<div class="btnrow" style="margin-top:8px"><button type="button" class="pay-opt '+(st.payment==='efectivo'?'sel':'')+'" onclick="priceSetPay(\''+kind+'\',\'efectivo\')">Efectivo</button><button type="button" class="pay-opt" disabled>Tarjeta · Próximamente</button></div>'
@@ -2951,6 +3022,8 @@ function priceStep(kind, d){
   const sp = document.getElementById('md-sum-price'); if(sp) sp.textContent = fmt$(st.price);
   const n = document.getElementById('price-pay-note');
   if(n) n.textContent = pricePayNoteText(kind, st.price); // v1.4.67: la nota sigue al viaje gratis (lo que paga de verdad)
+  const pn = document.getElementById('promo-pay-note'); // v1.10.4: la diferencia de la promo sigue al precio
+  if(pn && st.usePromoCredit !== false && !st.useFreeTrip && typeof promoCreditAvailable==='function' && promoCreditAvailable()) pn.textContent = promoPayNoteText(kind, st.price);
 }
 function priceSetSuggested(kind){
   const st = kind==='viaje' ? wiz : md;
@@ -2958,12 +3031,21 @@ function priceSetSuggested(kind){
   const v = document.getElementById('price-val'); if(v) v.textContent = fmt$(st.price);
   const sp = document.getElementById('md-sum-price'); if(sp) sp.textContent = fmt$(st.price);
   const n = document.getElementById('price-pay-note'); if(n) n.textContent = pricePayNoteText(kind, st.price); // v1.4.67: igual que el stepper
+  const pn = document.getElementById('promo-pay-note'); if(pn && st.usePromoCredit !== false && !st.useFreeTrip && typeof promoCreditAvailable==='function' && promoCreditAvailable()) pn.textContent = promoPayNoteText(kind, st.price); // v1.10.4
 }
 function priceToggleFreeTrip(){
   // v1.4.67: prende/apaga el uso del viaje gratis en este viaje (solo
   // viajes; el servidor valida el saldo al publicar).
   wiz.useFreeTrip = !wiz.useFreeTrip;
+  if(wiz.useFreeTrip) wiz.usePromoCredit = false; // v1.10.4: no se juntan las dos promos
   renderViajes();
+}
+function priceTogglePromo(kind){
+  // v1.10.4: prende/apaga la promo cita en este servicio.
+  const st = kind==='viaje' ? wiz : md;
+  st.usePromoCredit = !(st.usePromoCredit !== false && !st.useFreeTrip);
+  if(st.usePromoCredit && kind==='viaje') wiz.useFreeTrip = false; // no se juntan
+  if(kind==='viaje') renderViajes(); else renderMandados();
 }
 function priceSetPay(kind, m){
   const st = kind==='viaje' ? wiz : md;
@@ -3000,8 +3082,12 @@ async function publishTrip(){
       origin_zone: wiz.origin.zone, origin_detail: wiz.origin.label, origin_lat: wiz.origin.lat, origin_lng: wiz.origin.lng,
       dest_zone: wiz.dest.zone, dest_detail: wiz.dest.label, dest_lat: wiz.dest.lat, dest_lng: wiz.dest.lng,
       distance_km: wiz.km, eta_minutes: wiz.eta, price, payment_method: pay, paymentMethod: pay, description: desc, passenger_count: wiz.pax,
+      token: store.token,
+      use_promo_credit: (!wiz.useFreeTrip && wiz.usePromoCredit !== false && typeof promoCreditAvailable==='function' && promoCreditAvailable()) ? true : false, // v1.10.4
+      promo_credit_id: (!wiz.useFreeTrip && wiz.usePromoCredit !== false && typeof promoCreditAvailable==='function' && promoCreditAvailable()) ? promoCreditAvailable().id : undefined,
       is_free_trip: wiz.useFreeTrip ? 1 : 0 }); // v1.4.67: el viaje gratis lo valida el servidor (saldo y chofer del dueño)
     wiz.requestId = j.request.id; wiz.step = 5;
+    if(typeof refreshPromoCredits==='function') refreshPromoCredits(); // v1.10.4: el crédito quedó apartado
     requestNotificationPermission();
     try { localStorage.setItem('sfg_last_trip', JSON.stringify({ origin_lat: wiz.origin.lat, origin_lng: wiz.origin.lng, origin_zone: wiz.origin.zone, origin_detail: wiz.origin.label, dest_lat: wiz.dest.lat, dest_lng: wiz.dest.lng, dest_zone: wiz.dest.zone, dest_detail: wiz.dest.label, payment_method: pay })); } catch(e){}
     lastSnapshot['req_'+j.request.id] = 'buscando';
@@ -3050,6 +3136,7 @@ async function renderSearching(){
       + '<div style="margin-top:8px"><span class="chip blue">BUSCANDO</span></div>'
       + '<div class="muted mt">Tu precio: <b>'+fmt$(r.price)+'</b> (sugerido '+fmt$(r.suggested||suggestedPrice(r.distance_km||1))+')</div>'
       + (r.is_free_trip ? '<div style="margin-top:8px;background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:8px 10px;font-size:13px"><b>🎁 Viaje gratis</b> · SanFerGo cubre '+fmt$(freeTripCovered(r.price))+'. Tú pagas '+fmt$(freeTripPays(r.price))+' en efectivo al terminar.</div>' : '')
+      + (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, false) : '') // v1.10.4
       + (offers.length ? '' : '<div class="card warn"><b>Ningún conductor real en línea ha respondido todavía.</b><p class="muted mt">Los conductores registrados responden desde el apartado Soy conductor cuando están en línea. Súbelo un poco y tu solicitud se vuelve más atractiva.</p>'
         + '<div class="btnrow"><button class="btn amber small" onclick="raisePrice('+r.id+', '+(r.price+10)+')">Subir a '+fmt$(r.price+10)+'</button><button class="btn amber small" onclick="raisePrice('+r.id+', '+(r.price+20)+')">Subir a '+fmt$(r.price+20)+'</button></div></div>')
       + '</div>';
@@ -3777,7 +3864,8 @@ function renderLiveStrips(){
         + '<div class="statuscard"><div class="row"><span class="chip amber">COMPRANDO</span></div>'
         + '<div id="md-countdown" style="margin-top:8px;font-size:15px;font-weight:800;color:#b45309"></div>'
         + '<div style="font-size:20px;font-weight:800;margin-top:8px;line-height:1.25">'+dirTxt83+'</div>'
-        + '<div class="row" style="margin-top:6px"><span>Lleva '+fmt$(r.order_amount||0)+' para comprar</span></div></div>';
+        + '<div class="row" style="margin-top:6px"><span>Lleva '+fmt$(r.order_amount||0)+' para comprar</span></div>'
+        + (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, true) : '') + '</div>'; // v1.10.4
       bot.innerHTML = '<div class="drivercard"><div style="display:flex;gap:8px;align-items:center"><span style="font-size:20px">🛒</span><b style="font-size:17px">Lista de compra</b></div>'
         + '<div style="margin-top:8px;font-size:18px;line-height:2;max-height:34dvh;overflow:auto">'+listHtml83+'</div>'
         + (nxt83 ? '<button class="greenb" onclick="askTicketPhoto()">'+btnLabel83+'</button>' : '<div class="center" style="padding:10px">Servicio terminado ✓</div>')
@@ -3861,6 +3949,7 @@ function renderLiveStrips(){
       + callBtn60 + callBtn96
       + (r.kind==='mandado' ? '<div id="driver-paste-box"></div>' : '')
       + '<div style="margin-top:6px;background:var(--amber);border-radius:14px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-weight:800;color:#111">Precio final</span><b class="big2" style="color:#111">'+fmt$(r.final_price||r.price)+'</b></div>'
+      + (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, true) : '') // v1.10.4: total, lo que cubre SanFerGo y lo que paga el cliente
       + (nxt ? '<button onclick="'+btnOn89+'">'+btnLbl89+'</button>' : '<div class="center" style="padding:10px">Servicio terminado ✓</div>')
       + (r.kind==='mandado' ? chatWideBtnHtml() : ''); // v1.4.84: chat ancho abajo en mandados; en viajes sigue el redondo
   } else {
@@ -3894,7 +3983,7 @@ function renderLiveStrips(){
     const pay = r.payment_method || 'efectivo';
     let hintLine = '';
     if(r.kind==='viaje'){
-      if(r.trip_stage==='confirmado' || r.trip_stage==='en_camino') hintLine = esc(r.driver_name||'Tu chofer')+' viene por ti a '+esc(r.origin_zone||'')+'. Ten listo tu pago de '+fmt$(r.final_price||r.price)+'.';
+      if(r.trip_stage==='confirmado' || r.trip_stage==='en_camino') hintLine = esc(r.driver_name||'Tu chofer')+' viene por ti a '+esc(r.origin_zone||'')+'. Ten listo tu pago de '+fmt$(r.promo_credit_id && r.client_pays != null ? r.client_pays : (r.final_price||r.price))+'.'; // v1.10.4: con promo, solo la diferencia
       else if(r.trip_stage==='llego') hintLine = 'Ya está en '+esc(r.origin_zone||'')+': reconócelo por su foto y su unidad.';
       else if(r.trip_stage==='en_viaje') hintLine = 'Vas rumbo a '+esc(r.dest_zone||'')+' con '+esc(r.driver_name||'tu chofer')+'.';
     } else {
@@ -3949,7 +4038,8 @@ function renderLiveStrips(){
       + '<div style="font-size:13px;opacity:.85">'+esc(r.driver_vehicle||'')+' · Unidad '+esc(r.driver_unit||'—')+'</div>'
       + '<div style="font-size:13px;opacity:.85">WhatsApp '+esc(r.driver_phone||'')+'</div></div>'
       + '<div style="text-align:right"><div style="font-size:11px;opacity:.75">Precio final</div><b class="big2">'+fmt$(r.final_price||r.price)+'</b></div></div>'
-      + '<div class="row" style="margin-top:8px"><span>Pagas con '+esc(pay)+' directo al conductor.</span></div></div>'
+      + '<div class="row" style="margin-top:8px"><span>Pagas con '+esc(pay)+' directo al conductor.</span></div>'
+      + (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, false) : '') + '</div>' // v1.10.4
       + (r.kind==='mandado' ? chatWideBtnHtml() : ''); // v1.4.84: chat ancho abajo en mandados; en viajes sigue el redondo
     // v1.4.48: ya no hay "Cambiar" de pago en el viaje en curso: el pago
     // es efectivo desde que se publica (Transferencia ahora es "Tarjeta ·
@@ -4090,7 +4180,9 @@ function showTripSummary(r, asDriver){
     + (r.kind==='viaje' ? 'Personas: '+paxText(r.passenger_count)+'\n' : '')
     + 'Chofer: '+(r.driver_name||'—')+' · Unidad '+(r.driver_unit||'—')+'\n'
     + 'Pasajero: '+(r.passenger_name||'—')+' · '+ (r.passenger_phone||'')+'\n'
-    + 'Pago: '+(r.payment_method||'efectivo')+'\nTotal: '+fmt$(r.final_price||r.price)+'\nSan Fernando, Chiapas';
+    + 'Pago: '+(r.payment_method||'efectivo')+'\nTotal: '+fmt$(r.final_price||r.price)+'\n'
+    + (r.promo_credit_id ? 'Promoción SanFerGo cubre '+fmt$(r.promo_discount||0)+'\nEl cliente paga: '+fmt$(r.client_pays != null ? r.client_pays : (r.final_price||r.price))+'\n' : '')
+    + 'San Fernando, Chiapas'; // v1.10.4
   const title = asDriver ? 'Resumen del viaje' : '¡Viaje terminado!';
   window.__receiptTxt = txt; window.__receiptName = 'recibo-sanfergo-'+r.id+'.txt';
   const thanks = asDriver
@@ -4116,12 +4208,13 @@ function showTripSummary(r, asDriver){
     ov.classList.add('orange-receipt');
     // v1.4.67: viaje gratis — el precio grande es lo que el chofer COBRA
     // (la diferencia sobre $30, o $0) y se ve lo que cubre SanFerGo.
-    const paysD = r.is_free_trip ? freeTripPays(r.final_price||r.price) : (r.final_price||r.price);
+    const paysD = r.is_free_trip ? freeTripPays(r.final_price||r.price) : (r.promo_credit_id && r.client_pays != null ? r.client_pays : (r.final_price||r.price)); // v1.10.4
     ov.innerHTML = '<div class="sumwrap"><button class="adx" aria-label="Cerrar" onclick="closeTripSummary()">✕</button>'
       + '<div class="sumfloat orange"><h2>Resumen del viaje</h2>'
       + '<div class="sumthanks">Gracias por concluir el viaje</div>'
       + '<div class="sumprice-big">'+fmt$(paysD)+'</div>'
       + (r.is_free_trip ? '<div class="sumbelong">🎁 Viaje gratis · Cubierto por SanFerGo: '+fmt$(freeTripCovered(r.final_price||r.price))+'</div>' : '')
+      + (r.promo_credit_id ? '<div class="sumbelong">🎉 Precio total '+fmt$(r.final_price||r.price)+' · Promoción SanFerGo cubre '+fmt$(r.promo_discount||0)+' · El cliente te paga '+fmt$(paysD)+'</div>' : '')
       + '<div class="sumbelong">Revisa que el pasajero no haya olvidado algo en tu mototaxi</div>'
       + '</div></div>';
     ov.addEventListener('click', e=>{ if(e.target === ov) closeTripSummary(); });
@@ -4143,13 +4236,14 @@ function showTripSummary(r, asDriver){
     // v1.4.67: viaje gratis — el precio grande es lo que el pasajero
     // PAGA de verdad (la diferencia sobre $30, o $0) y se ve lo que
     // cubre SanFerGo. La nota de cambio solo sale si paga algo.
-    const paysP = r.is_free_trip ? freeTripPays(r.final_price||r.price) : (r.final_price||r.price);
-    const cash61 = (r.is_free_trip && paysP <= 0) ? '' : summaryCashNote(r);
+    const paysP = r.is_free_trip ? freeTripPays(r.final_price||r.price) : (r.promo_credit_id && r.client_pays != null ? r.client_pays : (r.final_price||r.price)); // v1.10.4
+    const cash61 = ((r.is_free_trip || r.promo_credit_id) && paysP <= 0) ? '' : summaryCashNote(r);
     ov.innerHTML = '<div class="sumwrap"><button class="adx" aria-label="Cerrar" onclick="closeTripSummary()">✕</button>'
       + '<div class="sumfloat orange"><h2>¡Viaje terminado!</h2>'
       + '<div class="sumthanks">Tu viaje ha concluido. Gracias por usar SanFerGo.</div>'
       + '<div class="sumprice-big">'+fmt$(paysP)+'</div>'
       + (r.is_free_trip ? '<div class="sumbelong">🎁 Viaje gratis · Cubierto por SanFerGo: '+fmt$(freeTripCovered(r.final_price||r.price))+'</div>' : '')
+      + (r.promo_credit_id ? '<div class="sumbelong">🎉 Precio total '+fmt$(r.final_price||r.price)+' · Promoción SanFerGo cubre '+fmt$(r.promo_discount||0)+' · Tú pagas '+fmt$(paysP)+'</div>' : '')
       + (cash61 ? '<div class="sumremind">'+cash61+'</div>' : '')
       + '<div class="sumbelong">Recuerda revisar todas tus pertenencias</div>'
       + '</div></div>';
@@ -4167,8 +4261,9 @@ function showTripSummary(r, asDriver){
     ov.innerHTML = '<div class="sumwrap"><button class="adx" aria-label="Cerrar" onclick="closeTripSummary()">✕</button>'
       + '<div class="sumfloat orange"><h2>Resumen del mandado</h2>'
       + '<div class="sumthanks">Gracias por concluir el mandado</div>'
-      + '<div class="sumprice-big">'+fmt$(r.final_price||r.price)+'</div>'
-      + '</div></div>';
+      + '<div class="sumprice-big">'+fmt$(r.promo_credit_id && r.client_pays != null ? r.client_pays : (r.final_price||r.price))+'</div>'
+      + (r.promo_credit_id ? '<div style="margin-top:8px;font-size:13px">🎉 Precio total '+fmt$(r.final_price||r.price)+' · Promoción SanFerGo cubre '+fmt$(r.promo_discount||0)+' · El cliente te paga '+fmt$(r.client_pays)+'</div>' : '')
+      + '</div></div>'; // v1.10.4
     ov.addEventListener('click', e=>{ if(e.target === ov) closeTripSummary(); });
     document.body.appendChild(ov);
     return;
@@ -4181,11 +4276,12 @@ function showTripSummary(r, asDriver){
     // un mandado). Sin tabla, sin "Generar recibo". X arriba y tarjeta
     // centrada, igual.
     ov.classList.add('orange-receipt');
-    const cashM = summaryCashNote(r);
+    const cashM = (r.promo_credit_id && (r.client_pays||0) <= 0) ? '' : summaryCashNote(r); // v1.10.4
     ov.innerHTML = '<div class="sumwrap"><button class="adx" aria-label="Cerrar" onclick="closeTripSummary()">✕</button>'
       + '<div class="sumfloat orange"><h2>¡Mandado entregado!</h2>'
       + '<div class="sumthanks">Tu mandado ha concluido. Gracias por usar SanFerGo.</div>'
-      + '<div class="sumprice-big">'+fmt$(r.final_price||r.price)+'</div>'
+      + '<div class="sumprice-big">'+fmt$(r.promo_credit_id && r.client_pays != null ? r.client_pays : (r.final_price||r.price))+'</div>'
+      + (r.promo_credit_id ? '<div style="margin-top:8px;font-size:13px">🎉 Precio total '+fmt$(r.final_price||r.price)+' · Promoción SanFerGo cubre '+fmt$(r.promo_discount||0)+' · Tú pagas '+fmt$(r.client_pays)+'</div>' : '')
       + (cashM ? '<div class="sumremind">'+cashM+'</div>' : '')
       + '</div></div>';
     ov.addEventListener('click', e=>{ if(e.target === ov) closeTripSummary(); });
@@ -5392,7 +5488,7 @@ function showTaxiRun(idx){
 
 /* ===== MANDADOS — rediseño completo ===== */
 let md = null; // estado del flujo de mandado
-function newMandado(){ return { kind:null, step:0, items:[''], stops:[{zone:'', detail:'', ref:'', lat:null, lng:null}], dest:null, destZone:'', destFromGps:false, destRef:'', pickupRef:'', vehicle:'mototaxi', recipient:'', recipientName:'', waDest:null, description:'', orderPay:'', orderAmount:'', carryAmount:150, km:0, eta:0, suggested:0, price:0, payment:'efectivo', requestId:null }; }
+function newMandado(){ return { kind:null, step:0, items:[''], stops:[{zone:'', detail:'', ref:'', lat:null, lng:null}], dest:null, destZone:'', destFromGps:false, destRef:'', pickupRef:'', vehicle:'mototaxi', recipient:'', recipientName:'', waDest:null, description:'', orderPay:'', orderAmount:'', carryAmount:150, km:0, eta:0, suggested:0, price:0, payment:'efectivo', requestId:null, usePromoCredit:true }; } // v1.10.4: promo cita prendida por defecto
 let mdMap = null;
 function mdVehicleHtml(){
   return '<label class="mt">¿En qué vehículo?</label>'
@@ -5453,6 +5549,7 @@ function drawMdMap(){
   setTimeout(()=>mdMap.resize(), 100);
 }
 async function renderMandados(){
+  if(typeof refreshPromoCredits==='function') await refreshPromoCredits(); // v1.10.4: crédito fresco para la hoja de precio
   const page = $('#mandados-page');
   if(mdMap){ try { mdMap.remove(); } catch(e){} mdMap = null; }
   if(!md) md = newMandado();
@@ -5841,8 +5938,11 @@ async function publishMandado(){
         recipient_name: md.recipientName, order_payment: md.orderPay,
         order_amount: md.orderPay==='por_pagar' ? Number(md.orderAmount)||0 : 0 };
     }
+    // v1.10.4: promo cita en mandados (Quiero y Enviar).
+    if(md.usePromoCredit !== false && typeof promoCreditAvailable==='function' && promoCreditAvailable()){ body.use_promo_credit = true; body.promo_credit_id = promoCreditAvailable().id; }
     const j = await api('/api/create-request', body);
     md.requestId = j.request.id;
+    if(typeof refreshPromoCredits==='function') refreshPromoCredits();
     requestNotificationPermission();
     toast('Mandado publicado. Buscando conductor…');
     md = newMandado();
@@ -5886,6 +5986,7 @@ async function renderMandadoSearching(active){
       + '<div class="muted mt">'+esc(r.description||'Mandado')+' · '+fmt$(r.price)+' · '+r.distance_km+' km · ≈ '+r.eta_minutes+' min</div>'
       + '<div style="margin-top:8px"><span class="chip blue">BUSCANDO</span></div>'
       + '<div class="muted mt">Tu precio: <b>'+fmt$(r.price)+'</b> (sugerido '+fmt$(r.suggested||suggestedPrice(r.distance_km||1))+')</div>'
+      + (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, false) : '')
       + '<div class="card warn"><b>Ningún conductor real en línea ha respondido todavía.</b><p class="muted mt">Los conductores registrados responden desde el apartado Soy conductor cuando están en línea. Súbelo un poco y tu solicitud se vuelve más atractiva.</p>'
         + '<div class="btnrow"><button class="btn amber small" onclick="raisePrice('+r.id+', '+(r.price+10)+')">Subir a '+fmt$(r.price+10)+'</button><button class="btn amber small" onclick="raisePrice('+r.id+', '+(r.price+20)+')">Subir a '+fmt$(r.price+20)+'</button></div></div>'
       + '<div class="center" style="margin-top:10px"><button class="linklike" style="color:var(--red)" onclick="cancelMandado()">Cancelar mandado</button></div></div>';
@@ -6363,7 +6464,7 @@ async function loadDriverInbox(force){
     // Si nada cambió desde la última vez que se pintó, no se toca la
     // pantalla: ni parpadeo, ni salto de scroll, ni formulario perdido.
     // La insignia y la lista salen del mismo ciclo, así no discrepan.
-    const sig = JSON.stringify([myDriver.is_blocked, myDriver.online, todayCount, driverInboxTab, inboxExpandedId, driverCounter?driverCounter.rid+':'+driverCounter.price:'', active.map(r=>r.id+':'+r.status+':'+(r.trip_stage||'')), list.map(r=>r.id+':'+r.status+':'+r.price+':'+(r.price_improved||'')+':'+(r.republished_at||'')+':'+r._dispO+'>'+r._dispD+':'+r._refO+'>'+r._refD+':'+(r.passenger_name||'')+':'+(r.distance_km||'')+':'+(r.eta_minutes||'')+':'+(r.payment_method||'')+':'+(r.passenger_count||'')+':'+(r.order_payment||'')+':'+(r.order_amount||0)+':'+(r.offers||[]).map(o=>o.id+':'+o.status+':'+(o.passenger_counter_price||'')).join(',')), list.map(r=>r.is_free_trip||'')]);
+    const sig = JSON.stringify([myDriver.is_blocked, myDriver.online, todayCount, driverInboxTab, inboxExpandedId, driverCounter?driverCounter.rid+':'+driverCounter.price:'', active.map(r=>r.id+':'+r.status+':'+(r.trip_stage||'')), list.map(r=>r.id+':'+r.status+':'+r.price+':'+(r.price_improved||'')+':'+(r.republished_at||'')+':'+r._dispO+'>'+r._dispD+':'+r._refO+'>'+r._refD+':'+(r.passenger_name||'')+':'+(r.distance_km||'')+':'+(r.eta_minutes||'')+':'+(r.payment_method||'')+':'+(r.passenger_count||'')+':'+(r.order_payment||'')+':'+(r.order_amount||0)+':'+(r.offers||[]).map(o=>o.id+':'+o.status+':'+(o.passenger_counter_price||'')).join(',')), list.map(r=>(r.is_free_trip||'')+':'+(r.promo_credit_id||'')+':'+(r.promo_discount||'')+':'+(r.client_pays||''))]); // v1.10.4 firma promo
     if(inboxLoaded && !force && sig===inboxSig) return;
     inboxSig = sig; inboxLoaded = true;
     let html = head;
@@ -6456,6 +6557,7 @@ async function loadDriverInbox(force){
       // precio de antes y el de ahora (igual que en la app real).
       + (r.price_improved?'<div style="margin-top:6px;background:#dcfce7;color:#166534;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">✦ Precio mejorado<br><span style="font-weight:400">El pasajero ha aumentado su precio: antes '+fmt$(r.previous_price||0)+', ahora '+fmt$(r.price)+'.</span></div>':'')
       + (r.is_free_trip?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">🎁 Viaje gratis · el pasajero paga '+fmt$(freeTripPays(r.price))+'</div>':'')
+      + (r.promo_credit_id?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">🎉 Promoción SanFerGo cubre '+fmt$(r.promo_discount||0)+' · El cliente te paga '+fmt$(r.client_pays != null ? r.client_pays : r.price)+'</div>':'') // v1.10.4
       + (r.order_payment==='por_pagar'?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Lleva '+fmt$(r.order_amount||0)+(isQuieroMandado(r)?' para comprar':' para recogerlo')+'</div>':'')
       + (counter && !rejected?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Te contraofertó '+fmt$(counter)+' · Toca para responder</div>':'')
       + (rejected?'<div style="margin-top:6px;background:#ffedd5;color:#9a3412;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Rechazado · '+esc(rejectedTxt)+'</div>':'')
@@ -6558,7 +6660,8 @@ function inboxDetailHtml(r, sub, atLimit){
       + '<div class="kv"><span>Precio del pasajero</span><b class="price">'+fmt$(r.price)+'</b></div>';
   }
   // v1.4.67: viaje gratis — el chofer ve de un vistazo que SanFerGo cubre hasta $30 y lo que el pasajero paga al terminar.
-  h += (r.is_free_trip?'<div class="card" style="background:#fef3c7;border:1px solid #f59e0b"><b>🎁 Viaje gratis</b><p class="muted mt">SanFerGo cubre hasta '+fmt$(FREE_TRIP_COVER)+' de este viaje. El pasajero paga '+fmt$(freeTripPays(r.price))+' en efectivo al terminar. Solo tú (chofer de SanFerGo) ves este viaje.</p></div>':'')
+  h += (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, true) : '') // v1.10.4: total / cubre SanFerGo / paga el cliente
+  + (r.is_free_trip?'<div class="card" style="background:#fef3c7;border:1px solid #f59e0b"><b>🎁 Viaje gratis</b><p class="muted mt">SanFerGo cubre hasta '+fmt$(FREE_TRIP_COVER)+' de este viaje. El pasajero paga '+fmt$(freeTripPays(r.price))+' en efectivo al terminar. Solo tú (chofer de SanFerGo) ves este viaje.</p></div>':'')
   // (v1.4.55) Precio mejorado: el pasajero subió el precio y la
   // solicitud se volvió a publicar como nueva.
   + (r.price_improved?'<div class="card" style="background:#dcfce7;border:1px solid #16a34a"><b>Precio mejorado: el pasajero ha aumentado su precio.</b><p class="muted mt">Antes '+fmt$(r.previous_price||0)+', ahora '+fmt$(r.price)+'. La solicitud se volvió a publicar como nueva con este precio mejorado.</p></div>':'');
@@ -6626,7 +6729,7 @@ function renderInboxOverlay(list){
     if(ov) ov.remove();
     return;
   }
-  const sig = JSON.stringify([r.id, r.status, r.price, r.price_improved, r.republished_at, r._dispO, r._dispD, r.distance_km, r.eta_minutes, r.payment_method, r.description, r.items_json, r.stops_json, r.recipient_name, r.recipient_phone, r.extra_stops, r.order_payment, r.order_amount, (r.offers||[]).map(o=>o.id+':'+o.status+':'+(o.passenger_counter_price||'')).join(','), driverCounter?driverCounter.rid+':'+driverCounter.price:'', inboxLastSub, inboxLastAtLimit, r.is_free_trip]);
+  const sig = JSON.stringify([r.id, r.status, r.price, r.price_improved, r.republished_at, r._dispO, r._dispD, r.distance_km, r.eta_minutes, r.payment_method, r.description, r.items_json, r.stops_json, r.recipient_name, r.recipient_phone, r.extra_stops, r.order_payment, r.order_amount, (r.offers||[]).map(o=>o.id+':'+o.status+':'+(o.passenger_counter_price||'')).join(','), driverCounter?driverCounter.rid+':'+driverCounter.price:'', inboxLastSub, inboxLastAtLimit, r.is_free_trip, r.promo_credit_id, r.promo_discount, r.client_pays]); // v1.10.4
   if(ov && sig===inboxOvSig) return; // nada cambió en el flotante: no se toca
   inboxOvSig = sig;
   const inner = '<div class="reqwrap"><button class="adx" aria-label="Cerrar" onclick="closeInboxOverlay()">✕</button>'
@@ -7011,6 +7114,29 @@ async function adminDeleteBusiness(id, name){
   catch(e){ toast(e.message); }
 }
 /* --- Administrar choferes --- */
+// v1.10.4: tarjeta de la promo cita $30 en Administrar negocios.
+// Dura UN MES desde la activación; vencida se ve como vencida y
+// reactivarla pone otros 30 días desde ese momento.
+function adminBizPromoHtml(b){
+  const st = b.promo_stats || {};
+  const until = b.promo_cita_30_until ? new Date(b.promo_cita_30_until) : null;
+  const active = !!b.promo_cita_30;
+  const expired = !active && until && until <= new Date();
+  const statusTxt = active ? 'Activa hasta el '+until.toLocaleDateString('es-MX')
+    : (expired ? 'Vencida el '+until.toLocaleDateString('es-MX') : 'Inactiva');
+  return '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b;margin-top:8px;padding:10px 12px">'
+    + '<b>🎉 Promoción cita = viaje/mandado $30</b>'
+    + '<div class="muted">'+statusTxt+' · dura un mes · créditos otorgados: '+(st.granted||0)+' · usados: '+(st.used||0)+' · disponibles: '+(st.available||0)+'</div>'
+    + '<button class="btn small" style="margin-top:8px" onclick="adminToggleBizPromo('+b.id+', '+(active?'false':'true')+')">'+(active?'Desactivar':'Activar')+'</button></div>';
+}
+async function adminToggleBizPromo(id, enabled){
+  try {
+    const j = await api('/api/admin/set-business-promo', { token: store.token, business_id: id, enabled });
+    const until = j.business && j.business.promo_cita_30_until ? new Date(j.business.promo_cita_30_until) : null;
+    toast(enabled ? 'Promoción cita $30 activada por un mes'+(until ? ' · activa hasta el '+until.toLocaleDateString('es-MX') : '')+'.' : 'Promoción cita $30 desactivada. Los créditos ya ganados se pueden seguir usando.');
+    renderAdminStores();
+  } catch(e){ toast(e.message); }
+}
 async function renderAdminDrivers(){
   const page = $('#admin-page');
   page.innerHTML = adminBack('Administrar choferes') + '<div id="admin-body"><p class="muted mt">Cargando…</p></div>';
@@ -7443,6 +7569,7 @@ async function renderAdminStores(){
         + (b.payment_claim ? '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b;margin-top:8px;padding:10px 12px"><b>💸 Dice que ya pagó el Premium ('+fmt$(b.payment_claim.price||100)+')</b><div class="muted">Pendiente de activar · '+fmtDateTime(b.payment_claim.created_at)+'. Revisa tu transferencia y actívalo con el botón de abajo.</div></div>' : '')
         + '<div class="btnrow"><button class="btn small" onclick="adminViewBizCatalog('+b.id+')">Ver catálogo</button>'
         + '<button class="btn amber small" onclick="adminActivateBizPremium('+b.id+')">'+(b.is_premium?'Renovar Premium · $100/mes':'Activar Premium · $100/mes')+'</button></div>'
+        + (typeof adminBizPromoHtml==='function' ? adminBizPromoHtml(b) : '') // v1.10.4: promo cita $30 (un mes)
         + '<div class="btnrow"><button class="btn ghost small" onclick="adminSuspendBusiness('+b.id+')">'+(b.status==='suspendido'?'Reactivar':'Suspender')+'</button>'
         + '<button class="btn danger small" onclick="adminDeleteBusiness('+b.id+', \''+esc(b.name).replace(/'/g,"")+'\')">Eliminar</button></div></div>').join('')
         : '<p class="muted center mt">Todavía no hay negocios aceptados en la app.</p>')
@@ -7595,7 +7722,7 @@ async function renderBizNotifications(){
     const j = await api('/api/owner-notifications', { token: store.token });
     const list = j.notifications || [];
     box.innerHTML = list.length ? list.map(n=>'<div class="card white" style="margin-top:10px'+(n.read_at?'':';border:1.5px solid #f59e0b')+'"><b>'+esc(n.title)+'</b><p class="mt">'+esc(n.body)+'</p><p class="muted mt">'+esc(fmtDateTime(n.created_at))+(n.read_at?'':' · <b style="color:#b45309">Nuevo</b>')+'</p></div>').join('')
-      : '<div class="card white center" style="margin-top:10px;padding:28px 16px"><div style="font-size:40px">🔔</div><p class="muted mt">Todavía no tienes notificaciones. Cuando alguien entre a ver tu negocio, te avisamos aquí.</p></div>';
+      : '<div class="card white center" style="margin-top:10px;padding:28px 16px"><div style="font-size:40px">🔔</div><p class="muted mt">Todavía no tienes notificaciones. Aquí te avisamos de las visitas a tu negocio y de tus promociones.</p></div>';
     if(j.unread){ await api('/api/owner-notifications/read', { token: store.token }); bizNotifUnread = 0; paintBizNotifBadge(); }
   } catch(e){ box.innerHTML = '<div class="card white"><p class="muted">No se pudieron cargar las notificaciones.</p><button class="btn" style="margin-top:10px" onclick="renderBizNotifications()">Reintentar</button></div>'; }
 }
@@ -7703,12 +7830,13 @@ async function renderBizMain(){
   // a pintar solo al buscar o cambiar de categoría, sin perder el foco
   // del buscador ni recargar nada. Orden: buscador → atajos → carrusel →
   // ofertas → pestañas → cuadrícula.
+  const showAvisos1104 = mine.length || ((typeof myPromoCredits!=='undefined' ? myPromoCredits : [])||[]).length || (typeof myPromoUsedCount!=='undefined' ? myPromoUsedCount : 0) > 0; // v1.10.4: avisos también del cliente con promo
   box.innerHTML = '<div class="biz-search"><input id="biz-search-input" type="search" placeholder="Buscar negocios y productos…" value="'+esc(bizSearch)+'" oninput="bizSearch=this.value;renderBizFeed()"><button type="button" onclick="bizDoSearch()">Buscar</button></div>'
-    + '<div id="biz-options-row" class="biz-shortcuts" style="grid-template-columns:repeat('+(mine.length?4:3)+',1fr)">'
+    + '<div id="biz-options-row" class="biz-shortcuts" style="grid-template-columns:repeat('+(showAvisos1104?4:3)+',1fr)">'
     + '<button type="button" class="biz-shortcut" onclick="openMyBusiness()"><span class="ic">🏪</span><span class="lb" style="color:#b45309">'+(mine.length?'Administrar':'Crear')+'</span></button>'
     + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-appts\';renderNegocios()"><span class="ic">📅</span><span class="lb" style="color:#5b21b6">Ver mi cita</span></button>'
     + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-orders\';renderNegocios()"><span class="ic">📦</span><span class="lb" style="color:#14532d">Ver mi pedido</span></button>'
-    + (mine.length ? '<button type="button" class="biz-shortcut" style="position:relative" onclick="bizScreen=\'notifications\';renderNegocios()"><span class="ic">🔔</span><span class="lb" style="color:#b91c1c">Avisos</span><span id="biz-notif-badge" style="position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff"></span></button>' : '')
+    + (showAvisos1104 ? '<button type="button" class="biz-shortcut" style="position:relative" onclick="bizScreen=\'notifications\';renderNegocios()"><span class="ic">🔔</span><span class="lb" style="color:#b91c1c">Avisos</span><span id="biz-notif-badge" style="position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff"></span></button>' : '')
     + '</div>'
     + '<div id="biz-ads-carousel"></div>'
     + '<div id="biz-feed"></div>';
@@ -8281,6 +8409,13 @@ function paintBizDetail(b){
     const waLink = bizWaLink(b, waMsg);
     const mapsUrl = bizMapsUrl(b); // (v1.8.9) pin exacto si existe; si no, la colonia como antes
     let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, (bizPendingAppts.bizId===b.id)?bizPendingAppts.n:0);
+    // v1.10.4: promo cita $30 activa (si venció, el servidor manda
+    // promo_cita_30=0 y el aviso desaparece solo).
+    if(b.promo_cita_30){
+      html += isOwner
+        ? '<div class="card" style="background:#fef3c7;border:1px solid #f59e0b"><b>🎉 Promoción activa en tu negocio</b><p class="muted mt">Cuando aceptes la cita de un cliente, gana un viaje o mandado de $30 (una sola vez por cliente).'+(b.promo_cita_30_until ? ' Activa hasta el '+new Date(b.promo_cita_30_until).toLocaleDateString('es-MX')+'.' : '')+'</p></div>'
+        : '<div class="card" style="background:#fef3c7;border:1px solid #f59e0b"><b>🎉 Reserva tu cita aquí y gana un viaje o mandado de $30</b><p class="muted mt">Cuando el negocio acepte tu cita, ganas el crédito. Si el viaje o mandado cuesta más, pagas solo la diferencia. Solo una vez por cliente en este negocio.</p></div>';
+    }
     // (v1.6.4) La publicidad horizontal aprobada sale como banner dentro
     // del propio perfil, entre el contacto y "Sus productos" (gratis).
     if(b.approved_ad_banner) html += bizOwnAdBannerHtml(b.approved_ad_banner);
