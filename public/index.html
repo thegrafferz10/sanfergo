@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.9.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -6106,13 +6106,13 @@ function renderPlan(){
     + '<div class="card"><h3>Elige tu suscripción</h3>'
     + '<p class="muted mt">Viajes ilimitados, prioridad (tus ofertas se ven primero con el distintivo PRIORIDAD) y acceso a servicios de $80 o más. Te quedas con el 100% de lo que cobras.</p>'
     + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">'+opts+'</div>'
-    + '<p class="muted mt">La suscripción se paga por transferencia: al confirmar tu pago se activan '+pl.days+' días de servicios ilimitados, con prioridad y acceso a los de mayor tarifa.'+(sub ? ' Si renuevas antes de que venza, se suman '+pl.days+' días a tu vigencia, sin perder días.' : '')+'</p>';
+    + '<p class="muted mt">La suscripción se paga por transferencia: cuando el administrador confirme tu pago, te activa '+pl.days+' días de servicios ilimitados, con prioridad y acceso a los de mayor tarifa.'+(sub ? ' Si renuevas antes de que venza, se suman '+pl.days+' días a tu vigencia, sin perder días.' : '')+'</p>';
   if(subConfirm){
     html += '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b"><b>Suscripción '+pl.label.toLowerCase()+' · '+fmt$(pl.price)+' · '+pl.days+' días</b>'
       + '<p class="mt"><b>Paso 1:</b> transfiere '+fmt$(pl.price)+' a la cuenta de SanFerGo (pide los datos de la transferencia por WhatsApp si todavía no los tienes).</p>'
       + '<a class="btn" style="text-decoration:none;text-align:center;background:#25d366;border-color:#25d366;color:#fff;margin-top:8px" href="'+driverPayWaLink()+'" target="_blank">Pagar por transferencia · pedir el número por WhatsApp</a>'
-      + '<p class="mt"><b>Paso 2:</b> ya que hiciste la transferencia, confírmalo aquí y tu suscripción se activa por '+pl.days+' días.</p>'
-      + '<div class="btnrow"><button class="btn amber" onclick="confirmSubscribe()">Ya hice la transferencia · Activar</button><button class="btn ghost" onclick="subConfirm=false;renderDriverHome()">Todavía no · Volver</button></div></div>';
+      + '<p class="mt"><b>Paso 2:</b> ya que hiciste la transferencia, confírmalo aquí. Tu pago queda pendiente de revisión y el administrador activará tu suscripción por '+pl.days+' días cuando lo confirme.</p>'
+      + '<div class="btnrow"><button class="btn amber" onclick="confirmSubscribe()">Ya hice la transferencia</button><button class="btn ghost" onclick="subConfirm=false;renderDriverHome()">Todavía no · Volver</button></div></div>';
   } else {
     html += '<button class="btn amber" onclick="subConfirm=true;renderDriverHome()">'+(sub ? 'Renovar · ' : 'Suscribirme · ')+pl.label+' '+fmt$(pl.price)+'</button>';
     html += '<p class="muted center mt"><a href="'+driverPayWaLink()+'" target="_blank" style="color:var(--green);font-weight:700">Pagar por transferencia · pedir el número por WhatsApp</a></p>';
@@ -6123,9 +6123,10 @@ function subscribeMe(){ subConfirm = true; renderDriverHome(); }
 async function confirmSubscribe(){
   const pl = SUB_PLANS[subPlanSel];
   try {
-    const j = await api('/api/subscribe-driver', { driver_id: myDriver.id, plan: pl.key });
+    const j = await api('/api/subscribe-driver', { token: store.token, driver_id: myDriver.id, plan: pl.key });
     myDriver = j.driver; subConfirm = false;
-    toast('Suscripción activa por '+pl.days+' días ('+fmt$(pl.price)+'). ¡A trabajar!');
+    // (v1.9.2) No se activa solo: queda pendiente de revisión del admin.
+    toast(j.message || 'Tu pago quedó registrado y está pendiente de revisión. El administrador activará tu suscripción cuando confirme tu transferencia.');
     renderDriverHome();
   } catch(e){ toast(e.message); }
 }
@@ -7021,6 +7022,7 @@ async function renderAdminDrivers(){
       + '<div class="kv"><span>Servicios hechos</span><b>'+(d.services_done||0)+'</b></div>'
       + '<div class="kv"><span>Registrado</span><b>'+fmtDateTime(d.created_at)+'</b></div>'
       + (d.is_blocked && d.block_reason ? '<div class="kv"><span>Motivo del bloqueo</span><b>'+esc(d.block_reason)+'</b></div>' : '')
+      + (d.payment_claim ? '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b;margin-top:8px;padding:10px 12px"><b>💸 Dice que ya pagó su suscripción ('+esc(d.payment_claim.plan||'')+' · '+fmt$(d.payment_claim.price||0)+')</b><div class="muted">Pendiente de activar · '+fmtDateTime(d.payment_claim.created_at)+'. Revisa tu transferencia y actívala en su ficha.</div></div>' : '')
       + '<button class="btn" onclick="adminDetail='+adminIdx+';renderAdminDrivers()">Ver ficha completa</button>'
       + '<button class="btn" style="background:#25d366;color:#fff" onclick="adminMsgDriver('+adminIdx+')"><svg viewBox="0 0 24 24" width="20" height="20" fill="#fff" style="vertical-align:-4px;margin-right:6px"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>Enviar mensaje por WhatsApp</button></div>'
       + '<div class="pager"><button class="btn ghost small" style="width:auto" '+(adminIdx===0?'disabled':'')+' onclick="adminIdx--;renderAdminDrivers()">‹ Anterior</button>'
@@ -7076,7 +7078,9 @@ async function renderAdminDetail(){
     + '<div class="kv"><span>Servicios</span><b>'+(d.services_done||0)+' en total · '+todayCount+' hoy</b></div>'
     + '<div class="kv"><span>Taxímetro</span><b>'+(d.taxi_runs_total||0)+' en total · '+(d.taxi_runs_today||0)+' hoy</b></div>'
     + '<div class="kv"><span>Registro</span><b>'+fmtDateTime(d.created_at)+'</b></div></div>'
-    + '<div class="card white"><h3>SUSCRIPCIÓN</h3><p class="mt">'+subBlock+'</p></div>'
+    + '<div class="card white"><h3>SUSCRIPCIÓN</h3><p class="mt">'+subBlock+'</p>'
+    + (d.payment_claim ? '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b;margin-top:8px;padding:10px 12px"><b>💸 Dice que ya pagó su suscripción ('+esc(d.payment_claim.plan||'')+' · '+fmt$(d.payment_claim.price||0)+')</b><div class="muted">Pendiente de activar · '+fmtDateTime(d.payment_claim.created_at)+'. Revisa tu transferencia y actívala abajo.</div></div>' : '')
+    + '</div>'
     + '<div class="card white"><h3>ACTIVAR SUSCRIPCIÓN</h3><p class="muted mt">El chofer te mandó la transferencia: actívale aquí su plan. Si ya tiene uno vigente, se le suman los días (no pierde los que le quedan).</p><div class="btnrow"><button class="btn amber small" onclick="adminSetSubscription('+d.id+', \'weekly\')">Semanal · $50 · 7 días</button><button class="btn amber small" onclick="adminSetSubscription('+d.id+', \'monthly\')">Mensual · $150 · 30 días</button><button class="btn amber small" onclick="adminSetSubscription('+d.id+', \'yearly\')">Anual · $500 · 365 días</button></div></div>'
     + (d.is_blocked ? '<div class="card red"><b>Bloqueado</b><p class="mt">Motivo: '+esc(d.block_reason||'—')+'</p><p class="muted mt">Bloqueado el '+fmtDateTime(d.blocked_at)+'. No puede ponerse en línea ni recibir viajes o mandados nuevos hasta que lo desbloquees.</p></div>'
         + '<button class="btn" onclick="adminUnblock('+d.id+')">Desbloquear conductor</button>' : '')
@@ -7420,6 +7424,7 @@ async function renderAdminStores(){
         + '<div class="muted">'+bizTypeLabel(b.type)+' · '+(b.is_premium ? 'Premium · vence el '+new Date(b.premium_until).toLocaleDateString('es-MX') : 'Gratis')+'</div></div>'
         + (b.status==='suspendido' ? '<span class="chip red">Suspendido</span>' : '')
         + '</div>'
+        + (b.payment_claim ? '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b;margin-top:8px;padding:10px 12px"><b>💸 Dice que ya pagó el Premium ('+fmt$(b.payment_claim.price||100)+')</b><div class="muted">Pendiente de activar · '+fmtDateTime(b.payment_claim.created_at)+'. Revisa tu transferencia y actívalo con el botón de abajo.</div></div>' : '')
         + '<div class="btnrow"><button class="btn small" onclick="adminViewBizCatalog('+b.id+')">Ver catálogo</button>'
         + '<button class="btn amber small" onclick="adminActivateBizPremium('+b.id+')">'+(b.is_premium?'Renovar Premium · $100/mes':'Activar Premium · $100/mes')+'</button></div>'
         + '<div class="btnrow"><button class="btn ghost small" onclick="adminSuspendBusiness('+b.id+')">'+(b.status==='suspendido'?'Reactivar':'Suspender')+'</button>'
@@ -7946,7 +7951,11 @@ const BIZ_STYLES = [
 ];
 const BIZ_STYLE_TABS = {
   restaurante: [ { id:'menu', label:'Menú', view:'menu' }, { id:'resenas', label:'Reseñas', view:'reviews' }, { id:'fotos', label:'Fotos', view:'gallery' }, { id:'info', label:'Info', view:'info' } ],
-  bazar: [ { id:'catalogo', label:'Catálogo', view:'grid' }, { id:'colecciones', label:'Colecciones', view:'menu' }, { id:'sobre', label:'Sobre nosotros', view:'info' }, { id:'opiniones', label:'Opiniones', view:'reviews' } ],
+  // (v1.9.2) Bazar (usuario): Catálogo / Colecciones / Reseñas.
+  // Colecciones agrupa por apartado (ej. solo gorras, solo playeras);
+  // Sobre nosotros + Opiniones se consolidan en Reseñas (vista
+  // 'reviews-info'), como en barbería. Nada se pierde.
+  bazar: [ { id:'catalogo', label:'Catálogo', view:'grid' }, { id:'colecciones', label:'Colecciones', view:'collections' }, { id:'resenas', label:'Reseñas', view:'reviews-info' } ],
   // (v1.8.8) Barbería: Cortes primero (la pestaña Servicios duplicaba
   // Cortes y se quitó), luego Productos (las barberías venden cera,
   // aceites, etc.), Galería y al último Reseñas.
@@ -8188,8 +8197,12 @@ function bizStyledProfileHtml(b, isOwner){
   if(!tabs.some(t=>t.id===bizProfileTab)) bizProfileTab = tabs[0].id;
   const tab = tabs.find(t=>t.id===bizProfileTab);
   const accent = bizToneOf(b).accent; // (v1.9.1) pestaña activa con el tono (defaults = acento de siempre)
+  // (v1.9.2) Las pestañas caben sin encimarse: flex:1 + min-width:0 +
+  // overflow hidden y letra más chica cuando son 4 (antes "Sobre
+  // nosotrosOpiniones" se pegaban en el bazar).
+  const tabFs = tabs.length >= 4 ? '12px' : '13px';
   let h = '<div style="display:flex;gap:2px;background:#f3f4f6;border-radius:12px;padding:4px;margin-top:14px">'
-    + tabs.map(t=>'<button type="button" onclick="bizProfileTab=\''+t.id+'\';renderBizDetail()" style="flex:1;min-width:0;padding:10px 1px;border:none;border-radius:8px;border-bottom:3px solid '+(t.id===bizProfileTab?accent:'transparent')+';background:'+(t.id===bizProfileTab?'#fff':'transparent')+';font-size:13px;font-weight:'+(t.id===bizProfileTab?'800':'600')+';color:'+(t.id===bizProfileTab?'#111827':'#6b7280')+';white-space:nowrap">'+esc(t.label)+'</button>').join('')
+    + tabs.map(t=>'<button type="button" onclick="bizProfileTab=\''+t.id+'\';renderBizDetail()" style="flex:1;min-width:0;overflow:hidden;padding:10px 0;border:none;border-radius:8px;border-bottom:3px solid '+(t.id===bizProfileTab?accent:'transparent')+';background:'+(t.id===bizProfileTab?'#fff':'transparent')+';font-size:'+tabFs+';letter-spacing:-0.2px;font-weight:'+(t.id===bizProfileTab?'800':'600')+';color:'+(t.id===bizProfileTab?'#111827':'#6b7280')+';white-space:nowrap">'+esc(t.label)+'</button>').join('')
     + '</div>';
   const view = tab.view;
   if(view === 'menu'){
@@ -8197,12 +8210,14 @@ function bizStyledProfileHtml(b, isOwner){
     if(st === 'restaurante' && kind === 'product'){
       h += bizStyleMenuGridHtml(b, isOwner);
     } else {
-      const title = tab.id === 'menu' ? 'Menú' : (tab.id === 'colecciones' ? 'Colecciones' : null);
+      const title = tab.id === 'menu' ? 'Menú' : null;
       h += bizProfileMenuHtml(b, kind, isOwner, true, title);
     }
     if(b.type === 'catalogo') h += bizProfileMenuHtml(b, 'service', isOwner, false, 'Servicios');
   } else if(view === 'grid'){
     h += bizBazarGridHtml(b, isOwner);
+  } else if(view === 'collections'){
+    h += bizBazarCollectionsHtml(b, isOwner);
   } else if(view === 'services'){
     h += bizStyleServiceRowsHtml(b, st, isOwner, tab.id === 'cortes' ? 'Cortes' : 'Servicios');
     // (v1.8.8) La tarjeta "Calificación y reseñas" ya no va en el
@@ -8219,6 +8234,11 @@ function bizStyledProfileHtml(b, isOwner){
     h += bizProfilePhotosHtml(b, isOwner);
   } else if(view === 'reviews'){
     h += bizProfileReviewsHtml(b, false);
+  } else if(view === 'reviews-info'){
+    // (v1.9.2) Bazar: Reseñas trae calificación/reseñas + seguidores y
+    // el contenido de "Sobre nosotros" (descripción, horario, etc.).
+    h += bizProfileReviewsHtml(b, false);
+    h += bizProfileInfoHtml(b, isOwner);
   } else if(view === 'info'){
     h += bizProfileInfoHtml(b, isOwner);
   }
@@ -8347,10 +8367,36 @@ function bizBazarGridHtml(b, isOwner){
   } else {
     h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
       + items.map(it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner, priceColor)).join('')
-      + (isOwner ? bizAddTileHtml(b, 'product', 'Agregar producto', true) + (b.type !== 'entrega' ? bizAddTileHtml(b, 'service', 'Agregar servicio', true) : '') : '')
+      // (v1.9.2) Una sola casilla: "Agregar producto" (usuario: agregar
+      // producto y agregar servicio era prácticamente lo mismo). Los
+      // servicios que ya existan se siguen viendo/editando/borrando.
+      + (isOwner ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '')
       + '</div>';
   }
   h += '<button type="button" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})" style="width:100%;margin-top:14px;background:'+(b.accent_color ? bizToneGrad(bizToneOf(b)) : 'linear-gradient(90deg,#f43f5e,#f97316)')+';color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Explorar Catálogo / Visitar ›</button>';
+  if(isOwner && bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
+  return h;
+}
+// (v1.9.2) Colecciones del bazar: los productos juntos por apartado
+// (ej. la colección de solo gorras, la de solo playeras), con el
+// nombre del apartado como título. Los que no tienen apartado caen en
+// "Otros productos" al final, para que nada desaparezca.
+function bizBazarCollectionsHtml(b, isOwner){
+  const items = [...(b.products||[]), ...(b.services||[])];
+  const priceColor = b.accent_color ? bizToneOf(b).dark : null;
+  let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Colecciones</h3>';
+  if(!items.length && !isOwner){
+    h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
+  } else {
+    const groups = bizGroupItems(items);
+    const cardOf = it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner, priceColor);
+    h += groups.map((g,gi)=>'<h4 class="mt2">'+esc(g.section || 'Otros productos')+'</h4>'
+      + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+      + g.items.map(cardOf).join('')
+      + ((isOwner && gi===groups.length-1) ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '')
+      + '</div>').join('');
+    if(!groups.length && isOwner) h += bizAddTileHtml(b, 'product', 'Agregar producto');
+  }
   if(isOwner && bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
   return h;
 }
@@ -8592,9 +8638,13 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
   const tel = 'tel:'+esc(b.whatsapp||'');
   const gray = '#f3f4f6', icDark = '#374151';
   const tone = bizToneOf(b), pink = tone.soft, icPink = tone.dark;
-  const P = (bg)=> 'flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:'+bg+';border:none;border-radius:14px;padding:10px 2px 8px;color:#111827;font-size:13px;font-weight:600;text-decoration:none;text-align:center;cursor:pointer';
-  const pillA = (href, icon, label, bg, blank)=> '<a href="'+href+'"'+(blank?' target="_blank" rel="noopener"':'')+' style="'+P(bg||gray)+'">'+icon+'<span>'+label+'</span></a>';
-  const pillBtn = (js, icon, label, bg)=> '<button type="button" onclick="'+js+'" style="'+P(bg||gray)+'">'+icon+'<span>'+label+'</span></button>';
+  // (v1.9.2) Las 4 casillas iguales y la etiqueta cabe en una línea:
+  // min-width:0, letra 11px y alto mínimo común (antes "Ver Catálogo"
+  // bajaba a dos líneas y "Configuración" pegaba a los bordes).
+  const P = (bg)=> 'flex:1;min-width:0;min-height:66px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:'+bg+';border:none;border-radius:14px;padding:10px 1px 8px;color:#111827;font-size:11px;letter-spacing:-0.2px;font-weight:600;text-decoration:none;text-align:center;cursor:pointer';
+  const LBL = (label)=> '<span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden">'+label+'</span>';
+  const pillA = (href, icon, label, bg, blank)=> '<a href="'+href+'"'+(blank?' target="_blank" rel="noopener"':'')+' style="'+P(bg||gray)+'">'+icon+LBL(label)+'</a>';
+  const pillBtn = (js, icon, label, bg)=> '<button type="button" onclick="'+js+'" style="'+P(bg||gray)+'">'+icon+LBL(label)+'</button>';
   const scrollMenu = "var m=document.getElementById('biz-menu');if(m)m.scrollIntoView({behavior:'smooth',block:'start'})";
   // (v1.8.3 wizard) Solo clientes y solo negocios de citas abren el
   // asistente; la dueña sigue bajando al menú/servicios como antes.
@@ -8605,12 +8655,12 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
   // se ve, y bizRefreshPendingBadge la actualiza al cargar el perfil.
   const pendN = (typeof pendingN === 'number' && pendingN > 0) ? pendingN : 0;
   const pendBadge = '<span id="biz-pending-badge" style="position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:'+(pendN?'inline-flex':'none')+';align-items:center;justify-content:center;border:2px solid #fff">'+(pendN||'')+'</span>';
-  const verCitasPill = (bg, icon)=> '<button type="button" onclick="bizGearGo(\'citas\')" style="'+P(bg)+';position:relative">'+icon+'<span>Ver citas</span>'+pendBadge+'</button>';
-  const waIconOnly = '<a href="'+waLink+'" aria-label="WhatsApp" style="flex:1;display:flex;align-items:center;justify-content:center;background:#22c55e;border:none;border-radius:14px;padding:10px 2px;text-decoration:none">'+bizWaIconSvg('#fff')+'</a>';
+  const verCitasPill = (bg, icon)=> '<button type="button" onclick="bizGearGo(\'citas\')" style="'+P(bg)+';position:relative">'+icon+LBL('Ver citas')+pendBadge+'</button>';
+  const waIconOnly = '<a href="'+waLink+'" aria-label="WhatsApp" style="flex:1;min-width:0;min-height:66px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:#22c55e;border:none;border-radius:14px;padding:10px 1px;text-decoration:none">'+bizWaIconSvg('#fff')+'</a>';
   // (v1.9.1) Dueña en TODOS los estilos: en lugar de WhatsApp va
   // "Configuración" (engranaje), que abre el mismo menú de antes; el
   // cliente sigue viendo WhatsApp.
-  const configPill = (bg)=> '<span style="flex:1;position:relative;display:flex"><button type="button" onclick="bizGearToggle()" style="'+P(bg)+';width:100%"><span style="font-size:20px;line-height:22px">⚙️</span><span>Configuración</span></button>'
+  const configPill = (bg)=> '<span style="flex:1;min-width:0;position:relative;display:flex"><button type="button" onclick="bizGearToggle()" style="'+P(bg)+';width:100%"><span style="font-size:20px;line-height:22px">⚙️</span>'+LBL('Configuración')+'</button>'
     + ((isOwner && bizGearOpen) ? bizGearMenuHtml('bottom:calc(100% + 8px);right:0') : '') + '</span>';
   const toneBg = b.accent_color ? pink : gray, toneIc = b.accent_color ? icPink : icDark;
   const waReserve = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent('Hola, quiero hacer una reservación en ' + b.name + '.');
@@ -8634,14 +8684,14 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
       + ((isOwner && b.type==='citas') ? verCitasPill(bg, bizIcCal(ic)) : pillBtn(wizOrScroll, bizIcCal(ic), 'Agendar Cita', bg))
       + pillA(mapsUrl, bizIcPin(ic), 'Ubicación', bg, true)
       + pillA(tel, bizIcPhone(ic), 'Llamar', bg)
-      + (isOwner ? configPill(bg) : '<a href="'+waLink+'" style="'+P('#dcfce7')+'color:#15803d">'+bizWaIconSvg('#15803d')+'<span>WhatsApp</span></a>') + '</div>';
+      + (isOwner ? configPill(bg) : '<a href="'+waLink+'" style="'+P('#dcfce7')+'color:#15803d">'+bizWaIconSvg('#15803d')+LBL('WhatsApp')+'</a>') + '</div>';
   }
   // uñas
   return '<div style="display:flex;gap:8px;margin-top:10px">'
     + ((isOwner && b.type==='citas') ? verCitasPill(pink, bizIcCal(icPink)) : pillBtn(wizOrScroll, bizIcCal(icPink), 'Agendar', pink))
     + pillA(mapsUrl, bizIcPin(icPink), 'Ubicación', pink, true)
     + pillA(tel, bizIcPhone(icPink), 'Llamar', pink)
-    + (isOwner ? configPill(pink) : '<a href="'+waLink+'" style="'+P(pink)+'">'+bizWaIconSvg('#16a34a')+'<span>WhatsApp</span></a>') + '</div>';
+    + (isOwner ? configPill(pink) : '<a href="'+waLink+'" style="'+P(pink)+'">'+bizWaIconSvg('#16a34a')+LBL('WhatsApp')+'</a>') + '</div>';
 }
 // (v1.6.4) Publicidad propia del negocio en su perfil (gratis, con o sin
 // Premium). Banner: la publicidad horizontal aprobada, con el mismo
@@ -8764,9 +8814,12 @@ function bizProfileServiceCard(b, sv, isOwner){
 function bizProfileItemManageHtml(b, kind, it){
   // (v1.9.1) Como uñas/barbería: en la tarjeta solo Editar/Borrar; el
   // apartado y la disponibilidad viven dentro del formulario Editar.
-  return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">'
-    + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+kind+'\','+it.id+')">Editar</button>'
-    + '<span id="biz-del-'+kind+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+kind+'\','+it.id+')">Borrar</button></span></div>'
+  // (v1.9.2) Editar/Borrar lado a lado y compactos, como las filas de
+  // uñas/barbería (antes se apilaban grandes en la tarjeta del bazar).
+  const ownBtn = 'flex:1;min-width:0;width:auto;margin:0;padding:8px 4px;font-size:14px;white-space:nowrap';
+  return '<div style="display:flex;gap:6px;flex-wrap:nowrap;margin-top:8px;align-items:stretch">'
+    + '<button class="btn ghost small" style="'+ownBtn+'" onclick="bizEditItemStart(\''+kind+'\','+it.id+')">Editar</button>'
+    + '<span id="biz-del-'+kind+'-'+it.id+'" style="flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center"><button class="btn ghost small" style="'+ownBtn+'" onclick="bizDelItemAsk(\''+kind+'\','+it.id+')">Borrar</button></span></div>'
     + ((bizEditItem && bizEditItem.kind===kind && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '');
 }
 async function bizSetItemSection(kind, id, section){
@@ -8778,6 +8831,32 @@ async function bizSetItemSection(kind, id, section){
 // los que el negocio ya tiene. (v1.8.5) Los SERVICIOS ya no llevan
 // apartado (el usuario: "no le veo caso"): el campo solo sale para
 // productos; los servicios se dan de alta sin apartado.
+// (v1.9.2) Selector de colección/apartado: chips con las colecciones
+// que el negocio YA tiene (ej. "Gorras") para meter el producto ahí
+// con un toque, "Sin apartado" para ninguno, y el campo de texto para
+// crear una colección nueva escribiendo su nombre. El input conserva
+// su id de siempre, así el guardado no cambia.
+function bizSectionPickerHtml(inputId, sections, current, placeholder){
+  const cur = (current || '').trim();
+  const opts = [''].concat(sections || []);
+  if(cur && !opts.includes(cur)) opts.push(cur);
+  const chip = (val)=>{
+    const sel = val === cur;
+    return '<button type="button" data-sec-chip="'+inputId+'" onclick="bizSectionPick(this,\''+inputId+'\',decodeURIComponent(\''+encodeURIComponent(val)+'\'))" style="border:1.5px solid '+(sel?'#16a34a':'var(--line)')+';background:'+(sel?'#dcfce7':'#fff')+';color:#111827;border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;cursor:pointer">'+esc(val || 'Sin apartado')+'</button>';
+  };
+  return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + opts.map(chip).join('') + '</div>'
+    + '<input id="'+inputId+'" value="'+esc(cur)+'" placeholder="'+esc(placeholder || 'O escribe una nueva colección…')+'" style="margin-top:8px">';
+}
+function bizSectionPick(el, inputId, val){
+  const input = document.getElementById(inputId);
+  if(input) input.value = val;
+  const box = el && el.parentElement;
+  if(box) box.querySelectorAll('button').forEach(btn=>{
+    const on = btn === el;
+    btn.style.borderColor = on ? '#16a34a' : 'var(--line)';
+    btn.style.background = on ? '#dcfce7' : '#fff';
+  });
+}
 function bizProfileAddFormHtml(b, kind){
   const isProd = kind==='product';
   // (v1.8.8) En barbería el alta de servicio se llama "corte" y los
@@ -8787,9 +8866,8 @@ function bizProfileAddFormHtml(b, kind){
   const sections = bizSectionsOf(b, kind);
   return '<div class="card white"><h3>Agregar '+itemLabel+'</h3>'
     + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+(isProd ? (isBarber ? 'Ej. Cera para cabello' : 'Ej. Pizza pepperoni') : 'Ej. Corte de cabello')+'">'
-    + (isProd ? '<label class="mt">Apartado</label><input id="bp-section" list="bp-sections" placeholder="'+(isBarber ? 'Ej. Cuidado personal' : 'Ej. Tacos')+'">'
-    + '<datalist id="bp-sections">'+sections.map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>'
-    + '<p class="muted">Escribe un apartado nuevo ('+(isBarber ? 'Ej. Cuidado personal, Barba' : 'Ej. Tacos, Bebidas')+') o elige uno que ya tengas.</p>' : '')
+    + (isProd ? '<label class="mt">Colección (apartado)</label>' + bizSectionPickerHtml('bp-section', sections, '', isBarber ? 'O escribe una nueva colección…' : 'O escribe una nueva colección… Ej. Gorras')
+    + '<p class="muted">Elige una colección que ya tengas o escribe una nueva.</p>' : '')
     + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="'+(isBarber ? (isProd ? 'Ej. Fijación fuerte, 100 g' : 'Ej. Con navaja y toalla caliente') : 'Ej. Con queso y pepperoni')+'">'
     + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="120">'
     + (isProd ? '<label class="chk"><input type="checkbox" id="bp-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bp-dur" type="number" min="5" placeholder="30">')
@@ -9551,8 +9629,8 @@ function bizPremiumCard(b){
   if(step && b){
     html += '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b"><b>'+(prem?'Renovar · $100 por 30 días más':'Paquete Premium · $100 al mes')+'</b>'
       + '<p class="mt"><b>Paso 1:</b> transfiere $100 a la cuenta de SanFerGo (pide los datos de la transferencia por WhatsApp si todavía no los tienes).</p>'
-      + '<p class="mt"><b>Paso 2:</b> ya que hiciste la transferencia, confírmalo aquí y tu paquete se activa por 30 días.</p>'
-      + '<div class="btnrow"><button class="btn amber" onclick="bizPremiumActivate('+b.id+')">Ya hice la transferencia · Activar</button><button class="btn ghost" onclick="bizPremiumStep=null;renderNegocios()">Todavía no · Volver</button></div></div>';
+      + '<p class="mt"><b>Paso 2:</b> ya que hiciste la transferencia, confírmalo aquí. Tu pago queda pendiente de revisión y el administrador activará tu paquete por 30 días cuando lo confirme.</p>'
+      + '<div class="btnrow"><button class="btn amber" onclick="bizPremiumActivate('+b.id+')">Ya hice la transferencia</button><button class="btn ghost" onclick="bizPremiumStep=null;renderNegocios()">Todavía no · Volver</button></div></div>';
   } else if(b){
     html += '<button class="btn amber" onclick="bizPremiumStep='+b.id+';renderNegocios()">'+(prem?'Renovar · $100 por 30 días más':'Quiero el Premium · $100 al mes')+'</button>';
   }
@@ -9562,9 +9640,17 @@ async function bizPremiumActivate(id){
   try {
     const j = await api('/api/subscribe-business', { token: store.token, business_id: id });
     bizPremiumStep = null;
+    const page = $('#negocios-page');
+    // (v1.9.2) La dueña no se activa sola: el pago queda pendiente de
+    // revisión y solo el administrador activa el Premium.
+    if(j.pending){
+      page.innerHTML = backPill('Volver', "openBusiness("+id+")")
+        + '<h2>Pago pendiente de revisión</h2><p class="mt">'+esc(j.message || 'Tu pago quedó registrado y está pendiente de revisión. El administrador de SanFerGo activará tu Paquete Premium cuando confirme tu transferencia.')+'</p>'
+        + '<button class="btn" onclick="openBusiness('+id+')">Volver a mi negocio</button>';
+      return;
+    }
     const until = j.business && j.business.premium_until ? new Date(j.business.premium_until) : new Date(Date.now()+30*86400000);
     const days = Math.max(0, Math.ceil((until - Date.now())/86400000));
-    const page = $('#negocios-page');
     page.innerHTML = backPill('Volver', "openBusiness("+id+")")
       + '<h2>¡Paquete Premium activado!</h2><p class="mt">Tienes '+days+' días de beneficios, hasta el '+until.toLocaleDateString('es-MX')+'.</p>'
       + '<button class="btn" onclick="openBusiness('+id+')">Volver a mi negocio</button>';
@@ -10281,7 +10367,7 @@ async function renderBizManage(){
           + '<span id="biz-del-'+(isProd?'product':'service')+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></span></div>'
           + ((bizEditItem && bizEditItem.kind===(isProd?'product':'service') && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '')).join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
         + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
-        + (isProd ? '<label class="mt">Apartado (opcional)</label><input id="bi-section" list="bi-sections" placeholder="Ej. Tacos"><datalist id="bi-sections">'+bizSectionsOf(b, isProd?'product':'service').map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>' : '')
+        + (isProd ? '<label class="mt">Colección (apartado, opcional)</label>' + bizSectionPickerHtml('bi-section', bizSectionsOf(b, 'product'), '', 'O escribe una nueva colección… Ej. Gorras') : '')
         + '<label class="mt">Descripción (opcional)</label><input id="bi-desc" placeholder="Ej. Con queso y pepperoni">'
         + '<label class="mt">Precio</label><input id="bi-price" type="number" min="1" placeholder="120">'
         + (isProd ? '<label class="chk"><input type="checkbox" id="bi-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bi-dur" type="number" min="5" placeholder="30">')
@@ -10410,7 +10496,7 @@ function bizEditItemStart(kind, id){
   const src = (bizScreen==='manage' ? bizManageBiz : bizDetailBiz);
   const list = src ? (kind==='product' ? (src.products||[]) : (src.services||[])) : [];
   const it = list.find(x=>x.id===id); if(!it || !src) return toast('No se encontró.');
-  bizEditItem = { kind, id, bizId: src.id, name: it.name, price: it.price, description: it.description||'', section: it.section||'', duration: it.duration_minutes||'', image: it.image||null, available: (it.available == null ? 1 : it.available) };
+  bizEditItem = { kind, id, bizId: src.id, name: it.name, price: it.price, description: it.description||'', section: it.section||'', sections: bizSectionsOf(src, 'product'), duration: it.duration_minutes||'', image: it.image||null, available: (it.available == null ? 1 : it.available) };
   bizEditItemPhoto = it.image || null;
   renderNegocios();
 }
@@ -10419,7 +10505,7 @@ function bizEditItemFormHtml(){
   const isProd = e.kind==='product';
   return '<div class="card white" style="margin-top:8px"><h3>Editar '+(isProd?'producto':'servicio')+'</h3>'
     + '<label class="mt">Nombre</label><input id="be2-name" value="'+esc(e.name)+'">'
-    + '<label class="mt">Apartado</label><input id="be2-section" value="'+esc(e.section)+'" placeholder="'+(isProd?'Ej. Tacos':'Ej. Servicios')+'">'
+    + '<label class="mt">Colección (apartado)</label>' + bizSectionPickerHtml('be2-section', e.sections || [], e.section || '', 'O escribe una nueva colección… Ej. Gorras')
     + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'">'
     + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'">'
     + (isProd ? '' : '<label class="mt">Duración (min, opcional)</label><input id="be2-dur" type="number" min="5" value="'+(e.duration||'')+'">')
