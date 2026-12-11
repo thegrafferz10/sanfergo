@@ -410,6 +410,7 @@ addCol('businesses', 'logo', 'TEXT'); // v1.6.0: logo redondo del perfil (aparte
 addCol('business_products', 'section', 'TEXT'); // v1.6.0: apartado del menú (Ej. Tacos, Bebidas)
 addCol('business_services', 'section', 'TEXT'); // v1.6.0: apartado de servicios
 addCol('businesses', 'style', 'TEXT'); // v1.7.4: estilo del perfil ('restaurante' | 'bazar' | 'citas' | 'unas'; NULL = diseño genérico actual)
+addCol('businesses', 'accent_color', 'TEXT'); // v1.8.6: tono del perfil de citas/uñas (NULL = tono por defecto del estilo)
 addCol('businesses', 'delivery_fee', 'REAL DEFAULT 20');
 addCol('business_ads', 'format', "TEXT DEFAULT 'horizontal'"); // v1.6.4: 'vertical' | 'horizontal' | 'video'
 addCol('business_ads', 'scope', "TEXT DEFAULT 'app'"); // v1.6.4: 'propio' (solo su perfil, gratis) | 'app' (toda la app, Premium)
@@ -654,6 +655,8 @@ const BIZ_DELIVERY_FEE = 20;
 const BIZ_TYPES = ['entrega', 'catalogo', 'citas'];
 const BIZ_STYLES = ['restaurante', 'bazar', 'citas', 'unas']; // v1.7.4: estilos del perfil (NULL = diseño genérico actual)
 function bizStyleOrNull(v){ const s = String(v || '').trim(); return BIZ_STYLES.includes(s) ? s : null; }
+const BIZ_TONES = ['rosa', 'verde', 'azul', 'morado', 'naranja', 'rojo', 'dorado', 'negro']; // v1.8.6: tonos elegibles del perfil de citas/uñas
+function bizToneOrNull(v){ const s = String(v || '').trim(); return BIZ_TONES.includes(s) ? s : null; }
 const AD_ENTRIES = ['viajes', 'negocios', 'mandados'];
 const TRIP_STAGES = ['confirmado', 'en_camino', 'llego', 'en_viaje', 'finalizado'];
 const MANDADO_STAGES = ['confirmado', 'en_camino', 'llego', 'recogido', 'comprado', 'en_viaje', 'entregado']; // como la app real (v1.4.0): sin 'a_recoger'; 'comprado' es v1.4.78 (ADD 3): el chofer ya compró en un "Quiero un mandado"
@@ -1230,7 +1233,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.5' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.6' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2098,7 +2101,11 @@ async function api(req, res, pathname) {
     // v1.7.4: cambiar el estilo del perfil (solo valores válidos; un
     // valor inválido deja el estilo que ya tenía).
     const style = body.style != null ? (bizStyleOrNull(body.style) || b.style) : b.style;
-    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, category=?, colony=?, schedule=?, delivery_fee=?, style=? WHERE id=?`).run(
+    // v1.8.6: tono del perfil (solo valores de la paleta; un valor
+    // inválido deja el tono que ya tenía). Viaja en publicBusiness
+    // (spread de la fila), así la lista y la ficha lo traen.
+    const accentColor = body.accent_color != null ? (bizToneOrNull(body.accent_color) || b.accent_color) : b.accent_color;
+    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, category=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=? WHERE id=?`).run(
       String(body.name || b.name).trim(), body.description != null ? String(body.description).trim() : b.description,
       body.whatsapp != null ? String(body.whatsapp).trim() : b.whatsapp,
       body.photo != null ? body.photo : b.photo,
@@ -2107,7 +2114,7 @@ async function api(req, res, pathname) {
       body.category != null ? String(body.category).trim() : b.category,
       body.colony != null ? String(body.colony).trim() : b.colony,
       body.schedule != null ? String(body.schedule).trim() : b.schedule,
-      fee, style, body.business_id);
+      fee, style, accentColor, body.business_id);
     return send(res, 200, { ok: true, business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id)) });
   }
   // Productos y servicios (dueña o admin). Topes gratis: 10 productos y
