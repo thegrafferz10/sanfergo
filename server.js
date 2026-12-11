@@ -374,6 +374,22 @@ CREATE TABLE IF NOT EXISTS owner_notifications (
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_owner_notif_owner ON owner_notifications (owner_account_id, id DESC);
+-- v1.10.4: promoción cita = viaje/mandado $30. Una fila por
+-- (cuenta, negocio) PARA SIEMPRE (UNIQUE): si la cita se cancela antes
+-- de usar el crédito, la fila pasa a 'revoked' y se REUSA si el cliente
+-- gana otra vez con una cita aceptada después; si ya se usó ('used'),
+-- nunca vuelve a ganar en ese negocio.
+CREATE TABLE IF NOT EXISTS promo_credits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL, passenger_id INTEGER,
+  business_id INTEGER NOT NULL, appointment_id INTEGER,
+  amount INTEGER DEFAULT 30,
+  status TEXT DEFAULT 'available',
+  request_id INTEGER,
+  created_at TEXT DEFAULT (datetime('now')), used_at TEXT,
+  UNIQUE(account_id, business_id)
+);
+CREATE INDEX IF NOT EXISTS idx_promo_credits_account ON promo_credits (account_id, status);
 CREATE TABLE IF NOT EXISTS business_ads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   business_id INTEGER NOT NULL, image TEXT NOT NULL, text TEXT,
@@ -474,6 +490,11 @@ addCol('business_orders', 'note', 'TEXT');
 addCol('accounts', 'email_verified', 'INTEGER DEFAULT 0');
 addCol('accounts', 'status', "TEXT DEFAULT 'activo'"); // v1.4.30: 'activo' | 'suspendido' | 'bloqueado' (Administrar pasajeros)
 addCol('accounts', 'suspend_reason', 'TEXT'); // v1.4.30: motivo de la suspensión (opcional); se borra al reactivar
+addCol('businesses', 'promo_cita_30', 'INTEGER DEFAULT 0'); // v1.10.4: promo cita $30 en este negocio (la prende el admin, dura UN MES)
+addCol('businesses', 'promo_cita_30_until', 'TEXT'); // v1.10.4: hasta cuándo dura la promo (activación + 30 días); vencida ya no otorga créditos nuevos
+addCol('requests', 'promo_credit_id', 'INTEGER'); // v1.10.4: crédito de promo cita apartado/usado en este servicio
+addCol('requests', 'promo_discount', 'REAL'); // v1.10.4: lo que cubre SanFerGo (min($30, precio))
+addCol('requests', 'client_pays', 'REAL'); // v1.10.4: lo que paga el cliente (precio - descuento; el sobrante NO se guarda)
 
 // ---- Cuentas e inicio de sesión (desde v1.2.0) ----
 // Contraseñas con scrypt (nunca en texto plano). La sesión es un token
@@ -891,7 +912,7 @@ function readBody(req) {
 function offersFor(requestId) {
   return db.prepare(`SELECT * FROM offers WHERE request_id=? ORDER BY is_premium DESC, created_at ASC`).all(requestId);
 }
-function requestsWithOffers(rows) { return rows.map(r => ({ ...r, offers: offersFor(r.id) })); }
+function requestsWithOffers(rows) { return rows.map(r => ({ ...decorateRequest(r), offers: offersFor(r.id) })); }
 function publicDriver(d) {
   if (!d) return null;
   // Precios de suscripción en los tres planes (v1.3.0).
@@ -904,6 +925,127 @@ function publicDriver(d) {
 // ---- Negocios (v1.3.5) ----
 function businessIsPremium(b) {
   return !!(b && b.premium_until && new Date(b.premium_until) > new Date());
+}
+// ---- Promoción cita $30 (v1.10.4) ----
+// El admin prende la promo por negocio; cuando el negocio ACEPTA la
+// cita de un cliente (confirm-appointment 'confirmar'), el cliente gana
+// UN crédito de $30 para un viaje O un mandado (si cuesta más, paga
+// solo la diferencia; el sobrante no se guarda). Solo una vez por
+// cliente en cada negocio: UNIQUE(account_id, business_id). Cancelar
+// la cita antes de usarlo lo revoca ('revoked', fila reusada si gana
+// otra vez); ya usado, nunca más en ese negocio. La siguiente vez es
+// por recomendación (promo de viajes gratis, sin cambios). No se junta
+// con el viaje gratis por recomendación (400 en create-request).
+const PROMO_CITA_AMOUNT = 30;
+const PROMO_CITA_DAYS = 30; // la promo dura UN MES desde que el admin la activa (usuario, 2026-12-11)
+function bizPromoActive(b) {
+  return !!(b && b.promo_cita_30 && b.promo_cita_30_until && new Date(b.promo_cita_30_until) > new Date());
+}
+function promoStatsForBusiness(bid) {
+  const rows = db.prepare(`SELECT status, COUNT(*) c FROM promo_credits WHERE business_id=? GROUP BY status`).all(bid);
+  const by = {}; for (const r of rows) by[r.status] = r.c;
+  const available = by.available || 0, reserved = by.reserved || 0, used = by.used || 0, revoked = by.revoked || 0;
+  return { granted: available + reserved + used + revoked, available, reserved, used, revoked };
+}
+function publicPromoCredit(c) {
+  if (!c) return null;
+  return { id: c.id, account_id: c.account_id, passenger_id: c.passenger_id, business_id: c.business_id,
+    business_name: c.business_name || null, appointment_id: c.appointment_id,
+    amount: c.amount != null ? c.amount : PROMO_CITA_AMOUNT, status: c.status,
+    request_id: c.request_id, created_at: c.created_at, used_at: c.used_at };
+}
+function promoCreditsForAccount(accountId) {
+  if (!accountId) return [];
+  return db.prepare(`SELECT pc.*, b.name AS business_name FROM promo_credits pc
+    LEFT JOIN businesses b ON b.id=pc.business_id
+    WHERE pc.account_id=? AND pc.status='available' ORDER BY pc.created_at ASC, pc.id ASC`).all(accountId).map(publicPromoCredit);
+}
+function promoUsedCountForAccount(accountId) {
+  if (!accountId) return 0;
+  return db.prepare(`SELECT COUNT(*) c FROM promo_credits WHERE account_id=? AND status='used'`).get(accountId).c;
+}
+function promoCreditsPayload(accountId) {
+  return { credits: promoCreditsForAccount(accountId), used_count: promoUsedCountForAccount(accountId),
+    referral_enabled: referralPromoEnabled(),
+    referral_hint: 'Recomienda SanFerGo y gana otro viaje gratis' };
+}
+// Otorga el crédito al confirmar la cita. Idempotente: si ya hay fila
+// available/reserved/used para (cuenta, negocio) no otorga otro; una
+// fila 'revoked' se reusa (ganó otra vez tras cancelar la cita).
+// Devuelve el crédito SOLO si se otorgó en esta llamada (para avisar).
+function grantPromoCredit(ap, b) {
+  if (!ap || !b || !bizPromoActive(b) || !ap.account_id) return null; // vencida: ya no otorga (los créditos ya ganados sí se pueden usar)
+  const acc = db.prepare('SELECT * FROM accounts WHERE id=?').get(ap.account_id);
+  if (!acc) return null;
+  const existing = db.prepare('SELECT * FROM promo_credits WHERE account_id=? AND business_id=?').get(ap.account_id, b.id);
+  let creditId = null;
+  if (existing) {
+    if (existing.status !== 'revoked') return null; // ya ganó (o ya lo usó): una sola vez
+    db.prepare(`UPDATE promo_credits SET status='available', passenger_id=?, appointment_id=?, amount=?,
+      request_id=NULL, used_at=NULL, created_at=datetime('now') WHERE id=?`)
+      .run(acc.passenger_id || null, ap.id, PROMO_CITA_AMOUNT, existing.id);
+    creditId = existing.id;
+  } else {
+    try {
+      const r = db.prepare(`INSERT INTO promo_credits (account_id, passenger_id, business_id, appointment_id, amount, status)
+        VALUES (?,?,?,?,?,'available')`).run(ap.account_id, acc.passenger_id || null, b.id, ap.id, PROMO_CITA_AMOUNT);
+      creditId = r.lastInsertRowid;
+    } catch (e) { return null; } // UNIQUE: doble aceptación no duplica
+  }
+  const title = '🎉 ¡Ganaste un viaje o mandado de $30 por tu cita en ' + b.name + '!';
+  const bodyTxt = 'Si cuesta más, pagas solo la diferencia.';
+  // Aviso en la app: owner_notifications generalizada (el destinatario
+  // va en owner_account_id; type distingue visita de promo). El
+  // endpoint /api/owner-notifications no cambia.
+  try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key)
+    VALUES (?,?, 'promo_cita', ?, ?, NULL)`).run(ap.account_id, b.id, title, bodyTxt); } catch (e) {}
+  try { sendPushToAccount(ap.account_id, bodyTxt, 'promo-cita-' + creditId, title); } catch (e) {}
+  return publicPromoCredit(db.prepare(`SELECT pc.*, b.name AS business_name FROM promo_credits pc
+    LEFT JOIN businesses b ON b.id=pc.business_id WHERE pc.id=?`).get(creditId));
+}
+// Cancelar la cita que otorgó el crédito: si sigue 'available' se
+// revoca (puede volver a ganar con otra cita aceptada). Si ya está
+// 'reserved' en un servicio en curso se deja como está, y si ya se
+// usó no hay clawback.
+function revokePromoForAppointment(ap) {
+  if (!ap) return;
+  db.prepare(`UPDATE promo_credits SET status='revoked' WHERE appointment_id=? AND status='available'`).run(ap.id);
+}
+// Cancelar/expirar el servicio antes de terminar: el crédito apartado
+// vuelve a 'available'. Terminar (viaje finalizado / mandado
+// entregado): queda 'used' para siempre en ese negocio.
+function releasePromoForRequest(requestId) {
+  db.prepare(`UPDATE promo_credits SET status='available', request_id=NULL WHERE request_id=? AND status='reserved'`).run(requestId);
+}
+function consumePromoForRequest(requestId) {
+  db.prepare(`UPDATE promo_credits SET status='used', used_at=datetime('now') WHERE request_id=? AND status='reserved'`).run(requestId);
+}
+function promoDiscountFor(price, amount) {
+  const amt = amount != null ? Number(amount) : PROMO_CITA_AMOUNT;
+  return Math.min(amt, Math.max(0, Number(price) || 0));
+}
+// Si el precio cambia (contraoferta aceptada, subir precio), el
+// desglose sigue al precio final: descuento min($30, precio).
+function syncPromoForRequestPrice(requestId, price) {
+  const r = db.prepare('SELECT promo_credit_id FROM requests WHERE id=?').get(requestId);
+  if (!r || !r.promo_credit_id) return;
+  const c = db.prepare('SELECT amount FROM promo_credits WHERE id=?').get(r.promo_credit_id);
+  const discount = promoDiscountFor(price, c ? c.amount : PROMO_CITA_AMOUNT);
+  db.prepare('UPDATE requests SET promo_discount=?, client_pays=? WHERE id=?')
+    .run(discount, Math.max(0, (Number(price) || 0) - discount), requestId);
+}
+function decorateRequest(r) {
+  if (!r) return r;
+  let promoBusinessName = null;
+  if (r.promo_credit_id) {
+    const c = db.prepare(`SELECT b.name AS business_name FROM promo_credits pc
+      LEFT JOIN businesses b ON b.id=pc.business_id WHERE pc.id=?`).get(r.promo_credit_id);
+    promoBusinessName = c ? c.business_name : null;
+  }
+  return { ...r, promo_credit_id: r.promo_credit_id != null ? r.promo_credit_id : null,
+    promo_discount: r.promo_discount != null ? r.promo_discount : null,
+    client_pays: r.client_pays != null ? r.client_pays : null,
+    promo_business_name: promoBusinessName };
 }
 // (v1.9.2) Reclamo de pago pendiente: se registra (o se refresca si ya
 // había uno pendiente igual) SIN activar nada. El admin lo ve en su
@@ -953,7 +1095,7 @@ function publicBusiness(b) {
   // horario), para que el botón de la dueña en clientes viejos diga
   // ABIERTO/CERRADO correctamente y un solo toque lo voltee.
   const effectiveOpen = bizEffectiveOpen(b);
-  return { ...b, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
+  return { ...b, promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
     open: effectiveOpen, open_manual: effectiveOpen, is_premium: premium ? 1 : 0,
     premium_badge: premium ? '★ Premium · Verificado' : null,
     products: businessProducts(b.id), services: businessServices(b.id),
@@ -1108,7 +1250,8 @@ function confirmRequest(requestId, d, finalPrice, acceptedOfferId) {
   // aceptar; las filas viejas sin sello se tratan como vencidas.
   // v1.4.43: al aceptar ya va automáticamente en camino al punto de
   // recogida (sin botón "Voy en camino").
-  return db.prepare('SELECT * FROM requests WHERE id=?').get(requestId);
+  syncPromoForRequestPrice(requestId, finalPrice); // v1.10.4: el desglose sigue al precio final aceptado
+  return decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(requestId));
 }
 
 // ---- Resolver una ubicación pegada de WhatsApp ----
@@ -1367,7 +1510,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.3' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.4' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1594,10 +1737,10 @@ async function api(req, res, pathname) {
     const rows = db.prepare(`SELECT id, kind, passenger_id, passenger_name, passenger_phone,
       origin_zone, origin_detail, dest_zone, dest_detail, distance_km, eta_minutes,
       price, final_price, payment_method, status, trip_stage, trip_started_at, finished_at,
-      driver_id, driver_name, driver_phone, driver_unit, driver_vehicle, is_free_trip, created_at
+      driver_id, driver_name, driver_phone, driver_unit, driver_vehicle, is_free_trip, promo_credit_id, promo_discount, client_pays, created_at
       FROM requests WHERE kind='viaje' ORDER BY created_at DESC, id DESC`).all();
     const trips = rows.map(r => ({
-      ...r,
+      ...decorateRequest(r),
       passenger_name: r.passenger_name || (r.passenger_id ? (db.prepare('SELECT name FROM passengers WHERE id=?').get(r.passenger_id) || {}).name : null) || 'Pasajero',
       driver_name: r.driver_name || (r.driver_id ? (db.prepare('SELECT name FROM drivers WHERE id=?').get(r.driver_id) || {}).name : null) || null,
     }));
@@ -1683,7 +1826,8 @@ async function api(req, res, pathname) {
     const token = newSession(a.id);
     const passenger = a.passenger_id ? db.prepare('SELECT * FROM passengers WHERE id=?').get(a.passenger_id) : null;
     const driver = a.driver_id ? db.prepare('SELECT * FROM drivers WHERE id=?').get(a.driver_id) : null;
-    return send(res, 200, { ok: true, account: publicAccount(a), token, passenger, driver: driver ? publicDriver(driver) : null });
+    const promoLogin = promoCreditsPayload(a.id); // v1.10.4: crédito(s) de promo cita disponibles
+    return send(res, 200, { ok: true, account: publicAccount(a), token, passenger, driver: driver ? publicDriver(driver) : null, promo_credits: promoLogin.credits, promo_used_count: promoLogin.used_count });
   }
   // ---- Código por correo (v1.4.17) ----
   if (pathname === '/api/request-email-code') {
@@ -1817,7 +1961,17 @@ async function api(req, res, pathname) {
     if (a.status === 'bloqueado') return send(res, 403, { ok: false, error: 'Tu cuenta está bloqueada. Contacta al administrador.' });
     const passenger = a.passenger_id ? db.prepare('SELECT * FROM passengers WHERE id=?').get(a.passenger_id) : null;
     const driver = a.driver_id ? db.prepare('SELECT * FROM drivers WHERE id=?').get(a.driver_id) : null;
-    return send(res, 200, { ok: true, account: publicAccount(a), passenger, driver: driver ? publicDriver(driver) : null, negocios_locked: negociosLocked(), mandados_locked: mandadosLocked(), referral_enabled: referralPromoEnabled() });
+    const promoMe = promoCreditsPayload(a.id); // v1.10.4
+    return send(res, 200, { ok: true, account: publicAccount(a), passenger, driver: driver ? publicDriver(driver) : null, negocios_locked: negociosLocked(), mandados_locked: mandadosLocked(), referral_enabled: referralPromoEnabled(), promo_credits: promoMe.credits, promo_used_count: promoMe.used_count });
+  }
+  // v1.10.4: créditos de la promo cita disponibles del cliente (para
+  // el banner de inicio y el interruptor al pedir viaje/mandado).
+  if (pathname === '/api/promo-credits') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    const payload = promoCreditsPayload(a.id);
+    return send(res, 200, { ok: true, credits: payload.credits, used_count: payload.used_count,
+      referral_enabled: payload.referral_enabled, referral_hint: payload.referral_hint });
   }
   if (pathname === '/api/logout') {
     if (body.token) db.prepare('DELETE FROM sessions WHERE token=?').run(String(body.token));
@@ -2213,8 +2367,25 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-businesses') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const list = db.prepare('SELECT * FROM businesses ORDER BY id DESC').all().map(b => ({ ...publicBusiness(b), payment_claim: pendingClaimFor('business', b.id) }));
+    const list = db.prepare('SELECT * FROM businesses ORDER BY id DESC').all().map(b => ({ ...publicBusiness(b), payment_claim: pendingClaimFor('business', b.id), promo_stats: promoStatsForBusiness(b.id) }));
     return send(res, 200, { ok: true, businesses: list });
+  }
+  // v1.10.4: el admin prende/apaga la promo cita $30 de un negocio
+  // (Administrador → Negocios/Tiendas). Apagarla no quita los créditos
+  // ya ganados: solo deja de otorgar nuevos al confirmar citas.
+  if (pathname === '/api/admin/set-business-promo') {
+    const a = accountFromToken(body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    const enabled = body.enabled === true || body.enabled === 1 || body.enabled === '1';
+    // Activar (o reactivar) pone la vigencia a UN MES desde ahorita;
+    // desactivar la apaga y limpia la fecha. Los créditos ya ganados
+    // se quedan y se pueden usar hasta gastarlos (no vencen).
+    const until = enabled ? new Date(Date.now() + PROMO_CITA_DAYS * 24 * 3600 * 1000).toISOString() : null;
+    db.prepare('UPDATE businesses SET promo_cita_30=?, promo_cita_30_until=? WHERE id=?').run(enabled ? 1 : 0, until, b.id);
+    return send(res, 200, { ok: true, business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id)), promo_stats: promoStatsForBusiness(b.id) });
   }
   if (pathname === '/api/approve-business') {
     const a = accountFromToken(body.token);
@@ -2264,6 +2435,7 @@ async function api(req, res, pathname) {
     db.prepare(`DELETE FROM business_appointments WHERE business_id=?`).run(b.id);
     db.prepare(`DELETE FROM business_orders WHERE business_id=?`).run(b.id);
     db.prepare(`UPDATE ads SET business_id=NULL WHERE business_id=?`).run(b.id);
+    db.prepare(`DELETE FROM promo_credits WHERE business_id=?`).run(b.id); // v1.10.4
     db.prepare(`DELETE FROM businesses WHERE id=?`).run(b.id);
     return send(res, 200, { ok: true });
   }
@@ -2976,6 +3148,7 @@ async function api(req, res, pathname) {
     const mine = (a && ap.account_id === a.id) || (ph.length === 10 && cleanPhone(ap.client_phone) === ph);
     if (!mine && !canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo quien reservó o el negocio pueden cancelar la cita.' });
     db.prepare(`UPDATE business_appointments SET status='cancelada' WHERE id=?`).run(body.appointment_id);
+    revokePromoForAppointment(ap); // v1.10.4: crédito sin usar de esta cita se revoca (puede volver a ganar)
     return send(res, 200, { ok: true });
   }
   // v1.8.3: la dueña (o el admin) confirma o rechaza una cita reservada.
@@ -2997,6 +3170,10 @@ async function api(req, res, pathname) {
     if (ap.status !== 'reservada') return send(res, 400, { ok: false, error: 'Esta cita ya no está pendiente de confirmación.' });
     const status = action === 'confirmar' ? 'confirmada' : 'cancelada';
     db.prepare(`UPDATE business_appointments SET status=? WHERE id=?`).run(status, ap.id);
+    // v1.10.4: al ACEPTAR la cita, si el negocio tiene la promo activa
+    // el cliente gana su crédito de $30 (una sola vez por negocio).
+    // Rechazar no otorga nada. El aviso (app + push) va en grantPromoCredit.
+    const promoCredit = action === 'confirmar' ? grantPromoCredit(ap, b) : null;
     try {
       if (ap.account_id) {
         // v1.8.3 (wizard): el aviso lista TODOS los servicios de la cita.
@@ -3011,7 +3188,7 @@ async function api(req, res, pathname) {
         sendPushToAccount(ap.account_id, bodyTxt, 'appt-' + ap.id);
       }
     } catch (e) { /* el push nunca rompe la respuesta */ }
-    return send(res, 200, { ok: true, appointment: db.prepare('SELECT * FROM business_appointments WHERE id=?').get(ap.id) });
+    return send(res, 200, { ok: true, appointment: db.prepare('SELECT * FROM business_appointments WHERE id=?').get(ap.id), promo_credit: promoCredit, promo_granted: !!promoCredit });
   }
   // Paquete Premium de negocios: $100 al mes (30 días), por transferencia
   // con 'Ya hice la transferencia', igual que choferes. Los datos de la
@@ -3111,6 +3288,7 @@ async function api(req, res, pathname) {
     // La cuenta se borra por completo: al entrar de nuevo tendrá que
     // registrarse desde cero (cuenta y pasajero nuevos).
     db.prepare('DELETE FROM sessions WHERE account_id=?').run(t.id);
+    db.prepare('DELETE FROM promo_credits WHERE account_id=?').run(t.id); // v1.10.4
     if (t.passenger_id) db.prepare('DELETE FROM passengers WHERE id=?').run(t.passenger_id);
     db.prepare('DELETE FROM accounts WHERE id=?').run(t.id);
     return send(res, 200, { ok: true });
@@ -3411,6 +3589,8 @@ async function api(req, res, pathname) {
     // dos con un solo saldo) y solo si existe el chofer del dueño, que
     // es el único que los hace.
     const useFree = body.is_free_trip === 1 || body.is_free_trip === true || body.is_free_trip === '1';
+    const usePromo = body.use_promo_credit === true || body.use_promo_credit === 1 || body.use_promo_credit === '1' || body.promo_credit_id != null;
+    if (useFree && usePromo) return send(res, 400, { ok: false, error: 'No puedes juntar el viaje gratis por recomendación con la promoción de tu cita: usa solo una.' }); // v1.10.4: no se juntan (antes de validar saldo, para que el error sea claro)
     if (useFree) {
       if (kind !== 'viaje') return send(res, 400, { ok: false, error: 'Los viajes gratis son solo para viajes, no para mandados.' });
       if (!ownerDriverId()) return send(res, 400, { ok: false, error: 'Los viajes gratis no están disponibles por ahora.' });
@@ -3418,13 +3598,40 @@ async function api(req, res, pathname) {
       const inFlight = db.prepare(`SELECT COUNT(*) c FROM requests WHERE passenger_id=? AND COALESCE(is_free_trip,0)=1 AND status IN ('buscando','aceptado')`).get(p.id).c;
       if ((p.free_trips || 0) - inFlight <= 0) return send(res, 400, { ok: false, error: 'No tienes viajes gratis disponibles.' });
     }
+    // v1.10.4: PROMOCIÓN CITA $30 — el cliente aparta su crédito al
+    // publicar (viaje o mandado). No se junta con el viaje gratis por
+    // recomendación. El descuento es min($30, precio) y el cliente
+    // paga la diferencia; el sobrante NO se guarda. El apartado es
+    // transaccional (available → reserved): el mismo crédito no se
+    // puede gastar dos veces.
+    let promoCredit = null, promoDiscount = null, clientPays = null;
+    if (usePromo) {
+      const promoAccount = accountFromToken(body.token) || (passenger_id ? db.prepare('SELECT * FROM accounts WHERE passenger_id=?').get(passenger_id) : null);
+      if (body.promo_credit_id != null) {
+        if (!validId(body.promo_credit_id)) return badId(res);
+        promoCredit = db.prepare('SELECT * FROM promo_credits WHERE id=?').get(body.promo_credit_id);
+        const owns = promoCredit && ((promoAccount && promoCredit.account_id === promoAccount.id)
+          || (passenger_id && promoCredit.passenger_id && Number(promoCredit.passenger_id) === Number(passenger_id)));
+        if (!promoCredit || !owns) return send(res, 400, { ok: false, error: 'Ese crédito de promoción no es tuyo.' });
+        if (promoCredit.status !== 'available') return send(res, 400, { ok: false, error: 'Ese crédito de promoción ya no está disponible.' });
+      } else {
+        if (!promoAccount) return send(res, 400, { ok: false, error: 'Inicia sesión para usar tu promoción de la cita.' });
+        promoCredit = db.prepare(`SELECT * FROM promo_credits WHERE account_id=? AND status='available' ORDER BY created_at ASC, id ASC LIMIT 1`).get(promoAccount.id);
+        if (!promoCredit) return send(res, 400, { ok: false, error: 'No tienes un crédito de promoción disponible.' });
+      }
+      promoDiscount = promoDiscountFor(finalPrice, promoCredit.amount);
+      clientPays = Math.max(0, finalPrice - promoDiscount);
+    }
     const itemsJson = items ? JSON.stringify(items) : null;
     const stopsJson = stops ? JSON.stringify(stops) : null;
-    const r = db.prepare(`INSERT INTO requests (kind, passenger_id, passenger_name, passenger_phone, passenger_photo,
+    let r;
+    try {
+      if (promoCredit) db.exec('BEGIN IMMEDIATE');
+      r = db.prepare(`INSERT INTO requests (kind, passenger_id, passenger_name, passenger_phone, passenger_photo,
       origin_zone, origin_detail, origin_lat, origin_lng, dest_zone, dest_detail, dest_lat, dest_lng,
       distance_km, eta_minutes, price, payment_method, passenger_count, description, recipient_phone, recipient_name, order_payment, order_amount, items_json, stops_json, extra_stops,
-      vehicle, is_free_trip, status, trip_stage)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'buscando', 'confirmado')`).run(
+      vehicle, is_free_trip, promo_credit_id, promo_discount, client_pays, status, trip_stage)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'buscando', 'confirmado')`).run(
       kind, passenger_id || null, pName || null, pPhone, p ? p.face_photo : null,
       origin_zone || null, origin_detail || null, origin_lat ?? null, origin_lng ?? null,
       dest_zone || null, dest_detail || null, dest_lat ?? null, dest_lng ?? null,
@@ -3434,8 +3641,18 @@ async function api(req, res, pathname) {
       recipient_name ? String(recipient_name).trim() : null,
       order_payment === 'pagado' || order_payment === 'por_pagar' ? order_payment : null,
       order_payment === 'por_pagar' ? Number(order_amount) || 0 : 0,
-      itemsJson, stopsJson, extra_stops || 0, reqVehicle, useFree ? 1 : 0);
-    return send(res, 200, { ok: true, request: db.prepare('SELECT * FROM requests WHERE id=?').get(r.lastInsertRowid) });
+      itemsJson, stopsJson, extra_stops || 0, reqVehicle, useFree ? 1 : 0,
+      promoCredit ? promoCredit.id : null, promoDiscount, clientPays);
+      if (promoCredit) {
+        const upd = db.prepare(`UPDATE promo_credits SET status='reserved', request_id=? WHERE id=? AND status='available'`).run(r.lastInsertRowid, promoCredit.id);
+        if (!upd.changes) { db.exec('ROLLBACK'); return send(res, 400, { ok: false, error: 'Ese crédito de promoción ya no está disponible.' }); }
+        db.exec('COMMIT');
+      }
+    } catch (e) {
+      if (promoCredit) { try { db.exec('ROLLBACK'); } catch (_) {} }
+      throw e;
+    }
+    return send(res, 200, { ok: true, request: decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(r.lastInsertRowid)) });
   }
   if (pathname === '/api/requests') {
     let rows;
@@ -3777,7 +3994,8 @@ async function api(req, res, pathname) {
     } else {
       db.prepare('UPDATE requests SET price=? WHERE id=?').run(price, request_id);
     }
-    return send(res, 200, { ok: true, request: db.prepare('SELECT * FROM requests WHERE id=?').get(request_id) });
+    syncPromoForRequestPrice(request_id, price); // v1.10.4: desglose al precio nuevo
+    return send(res, 200, { ok: true, request: decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(request_id)) });
   }
   if (pathname === '/api/dismiss-request') {
     // v1.4.54: el chofer descarta una solicitud de SU bandeja (deslizar a
@@ -3825,7 +4043,8 @@ async function api(req, res, pathname) {
       }
     }
     db.prepare(`UPDATE requests SET status='cancelado' WHERE id=?`).run(request_id);
-    return send(res, 200, { ok: true });
+    releasePromoForRequest(request_id); // v1.10.4: el crédito apartado vuelve a estar disponible
+    return send(res, 200, { ok: true, request: decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(request_id)) });
   }
   if (pathname === '/api/advance-stage') {
     const { driver_id, request_id, stage } = body;
@@ -3846,7 +4065,7 @@ async function api(req, res, pathname) {
     // no es error) y las transiciones se leen del mapa STAGE_NEXT: el flujo
     // nuevo salta 'llego' en viajes y 'recogido' en mandados, pero las
     // etapas viejas siguen siendo válidas para los servicios en curso.
-    if (stage === r.trip_stage) return send(res, 200, { ok: true, request: r });
+    if (stage === r.trip_stage) return send(res, 200, { ok: true, request: decorateRequest(r) });
     const nexts = (STAGE_NEXT[r.kind] || {})[r.trip_stage] || [];
     if (!nexts.includes(stage)) {
       return send(res, 400, { ok: false, error: 'No se puede saltar etapas.' });
@@ -3861,6 +4080,7 @@ async function api(req, res, pathname) {
       ${stampStart ? ', trip_started_at=datetime(\'now\')' : ''}
       ${isFinal ? ', finished_at=datetime(\'now\')' : ''}
       WHERE id=?`).run(stage, status, request_id);
+    if (isFinal) consumePromoForRequest(request_id); // v1.10.4: viaje finalizado / mandado entregado gasta el crédito
     if (isFinal && r.kind === 'viaje') {
       const done = db.prepare('SELECT * FROM requests WHERE id=?').get(request_id);
       if (done.is_free_trip) {
@@ -3874,7 +4094,7 @@ async function api(req, res, pathname) {
         maybeEarnReferral(done);
       }
     }
-    return send(res, 200, { ok: true, request: db.prepare('SELECT * FROM requests WHERE id=?').get(request_id) });
+    return send(res, 200, { ok: true, request: decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(request_id)) });
   }
   if (pathname === '/api/update-driver-location') {
     const { driver_id, request_id, lat, lng } = body;
@@ -3898,7 +4118,7 @@ async function api(req, res, pathname) {
     const ref = detail ? String(detail).trim() : '';
     const destDetail = `Ubicación de WhatsApp (${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)})` + (ref ? ' · ' + ref : '');
     db.prepare(`UPDATE requests SET dest_lat=?, dest_lng=?, dest_detail=? WHERE id=?`).run(lat, lng, destDetail, request_id);
-    return send(res, 200, { ok: true, request: db.prepare('SELECT * FROM requests WHERE id=?').get(request_id) });
+    return send(res, 200, { ok: true, request: decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(request_id)) });
   }
   if (pathname === '/api/set-payment-method') {
     const { request_id, method } = body;
