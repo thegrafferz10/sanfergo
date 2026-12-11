@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.9.5'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.6'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -8168,7 +8168,7 @@ function paintBizDetail(b){
     const isMine = !!(myAccount && b.owner_account_id === myAccount.id);
     const isOwner = !!b.is_owner;
     const waMsg = 'Hola, vi ' + b.name + ' en SanFerGo y quiero información.';
-    const waLink = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent(waMsg);
+    const waLink = bizWaLink(b, waMsg);
     const mapsUrl = bizMapsUrl(b); // (v1.8.9) pin exacto si existe; si no, la colonia como antes
     let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, (bizPendingAppts.bizId===b.id)?bizPendingAppts.n:0);
     // (v1.6.4) La publicidad horizontal aprobada sale como banner dentro
@@ -8366,7 +8366,7 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
           + '</div>';
         if(!isOwner){
           if(st==='unas' && b.type!=='citas'){
-            r += '<a href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, quiero agendar «'+sv.name+'» ('+fmt$(sv.price)+') en '+b.name+'.')+'" style="flex:none;background:#fff;color:'+tone.dark+';border:1.5px solid '+tone.light+';border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px;text-decoration:none">Agendar</a>';
+            r += bizBuyWaBtnHtml(b, sv, false, 'flex:none;max-width:150px');
           } else if(st==='unas'){
             r += '<button type="button" onclick="bizWizOpen('+sv.id+')" style="flex:none;background:#fff;color:'+tone.dark+';border:1.5px solid '+tone.light+';border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Agendar</button>';
           } else if(b.type==='citas' && sv.available!==0){
@@ -8376,6 +8376,9 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
           r += '<span style="flex:none;display:flex;gap:6px"><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\'service\','+sv.id+')">Editar</button><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\'service\','+sv.id+')">Borrar</button></span>';
         }
         r += '</div>';
+        // (v1.9.6) Barber Shop/citas: además de Reservar en la app,
+        // botón verde para agendar directo por WhatsApp del negocio.
+        if(!isOwner && b.type==='citas' && sv.available!==0) r += bizBuyWaBtnHtml(b, sv, false, 'margin:0 0 12px');
         if(isOwner) r += '<div id="biz-del-confirm-service-'+sv.id+'"></div>';
         if(isOwner && bizEditItem && bizEditItem.kind==='service' && bizEditItem.id===sv.id) r += bizEditItemFormHtml();
         return r;
@@ -8524,11 +8527,12 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
       h += qty ? '<div class="stepper" style="margin:8px 0 0;gap:8px"><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',-1)">−</button><span class="val" style="font-size:20px;min-width:0">'+qty+'</span><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',1)">+</button></div>'
         : '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizCartSet('+it.id+',1)">Agregar</button>';
     } else if(!isProd && b.type==='citas' && it.available!==0){
-      h += '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizWizOpen('+it.id+')">Reservar cita</button>';
+      h += '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizWizOpen('+it.id+')">Reservar cita</button>'
+        + bizBuyWaBtnHtml(b, it, false, 'margin-top:8px');
     } else if(b.type==='catalogo' || (isProd && bizStyleOf(b)==='citas')){
-      // (v1.8.8) Productos de barbería: el cliente pregunta por
-      // WhatsApp, igual que en el catálogo del bazar.
-      h += '<a class="btn ghost small" style="text-decoration:none;text-align:center;margin-top:8px" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+it.name+'» ('+fmt$(it.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a>';
+      // (v1.9.6) Comprar directo por WhatsApp (antes "Preguntar"):
+      // catálogo del bazar y productos de barbería.
+      h += bizBuyWaBtnHtml(b, it, isProd, 'margin-top:8px');
     }
   }
   if(isOwner) h += bizProfileItemManageHtml(b, isProd?'product':'service', it);
@@ -8720,6 +8724,33 @@ function bizGearMenuHtml(pos){
     + bizGearItem('🔗','Compartir mi negocio',"bizGearOpen=false;renderBizDetail();bizShare()")
     + '</div>';
 }
+// (v1.9.6) WhatsApp de Negocios: TODOS los números registrados se
+// marcan con lada de México (52 + últimos 10 dígitos), igual que
+// mdNormPhone en mandados. Sin el 52 WhatsApp dice que el número no
+// existe (usuario, 2026-12-11, probando Bazar El Rincón).
+function bizWaPhone(b){
+  const d = String((b && b.whatsapp) || '').replace(/\D/g,'');
+  const ten = d.length > 10 ? d.slice(-10) : d;
+  return ten.length === 10 ? '52' + ten : ten;
+}
+function bizWaLink(b, msg){
+  return 'https://wa.me/' + bizWaPhone(b) + '?text=' + encodeURIComponent(msg);
+}
+// (v1.9.6) Botón verde ancho "Comprar por WhatsApp" (usuario: no
+// preguntar, comprar directo; también en Barber Shop/citas, donde
+// el servicio se agenda). El mensaje lleva el enlace DIRECTO al
+// producto/servicio (/producto/:id, /servicio/:id): esa página trae
+// la foto como og:image, así WhatsApp muestra la vista previa con
+// la foto (el enlace de inicio no muestra el producto). WhatsApp
+// no deja adjuntar la foto automática, solo el texto.
+function bizBuyWaBtnHtml(b, it, isProd, extraStyle){
+  const link = 'https://sanfernandogo.com/' + (isProd ? 'producto/' : 'servicio/') + it.id;
+  const msg = isProd
+    ? 'Hola, quiero comprar este producto que vi en SanFerGo 👀\n\n📦 ' + it.name + '\n💲 ' + fmt$(it.price) + '\n\n¿Cómo le hacemos para la entrega?\n👉 ' + link
+    : 'Hola, quiero agendar este servicio que vi en SanFerGo 👀\n\n📦 ' + it.name + '\n💲 ' + fmt$(it.price) + '\n\n¿Cómo le hacemos para la cita?\n👉 ' + link;
+  const label = isProd ? 'Comprar por WhatsApp' : 'Agendar por WhatsApp';
+  return '<a href="' + bizWaLink(b, msg) + '" style="display:flex;align-items:center;justify-content:center;gap:8px;background:#25D366;color:#fff;font-weight:800;text-decoration:none;text-align:center;border-radius:12px;padding:11px 8px;font-size:14px;line-height:1.2;' + (extraStyle || '') + '">' + bizWaIconSvg('#fff') + '<span>' + label + '</span></a>';
+}
 // (v1.7.4) Icono de WhatsApp (logo real, v1.9.5) para los botones de
 // los estilos: en restaurante y bazar va solo el icono (verde, sin
 // texto); en citas y uñas va el icono verde + el texto "WhatsApp".
@@ -8780,7 +8811,7 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
   const configPill = (bg)=> '<span style="flex:1;min-width:0;position:relative;display:flex"><button type="button" onclick="bizGearToggle()" style="'+P(bg)+';width:100%"><span style="font-size:20px;line-height:22px">⚙️</span>'+LBL('Configuración')+'</button>'
     + ((isOwner && bizGearOpen) ? bizGearMenuHtml('bottom:calc(100% + 8px);right:0') : '') + '</span>';
   const toneBg = b.accent_color ? pink : gray, toneIc = b.accent_color ? icPink : icDark;
-  const waReserve = 'https://wa.me/' + encodeURIComponent((b.whatsapp||'').replace(/\D/g,'')) + '?text=' + encodeURIComponent('Hola, quiero hacer una reservación en ' + b.name + '.');
+  const waReserve = bizWaLink(b, 'Hola, quiero hacer una reservación en ' + b.name + '.');
   if(st === 'restaurante'){
     return '<div style="display:flex;gap:8px;margin-top:10px">'
       + pillA(mapsUrl, bizIcPin(toneIc), 'Cómo llegar', toneBg, true)
@@ -8905,7 +8936,7 @@ function bizProfileProductCard(b, p, isOwner){
       h += p.available ? (qty ? '<div class="stepper" style="margin:0"><button class="pm" onclick="bizCartSet('+p.id+',-1)">−</button><span class="val">'+qty+'</span><button class="pm" onclick="bizCartSet('+p.id+',1)">+</button></div>'
         : '<button class="btn small" style="width:auto" onclick="bizCartSet('+p.id+',1)">Agregar al pedido</button>') : '';
     } else {
-      h += '<a class="btn ghost small" style="text-decoration:none;text-align:center" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+p.name+'» ('+fmt$(p.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a>';
+      h += bizBuyWaBtnHtml(b, p, true, 'flex:none;max-width:150px;align-self:center');
     }
   }
   h += '</div>';
@@ -8920,8 +8951,9 @@ function bizProfileServiceCard(b, sv, isOwner){
     + (sv.available===0 ? '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible ahorita</div>' : '')
     + '</div></div>';
   if(!isOwner){
-    if(b.type==='citas' && sv.available!==0) h += '<button class="btn small" style="margin-top:8px" onclick="bizWizOpen('+sv.id+')">Reservar cita</button>';
-    if(b.type==='catalogo') h += '<a class="btn ghost small" style="text-decoration:none;text-align:center;margin-top:8px" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+sv.name+'» ('+fmt$(sv.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a>';
+    if(b.type==='citas' && sv.available!==0) h += '<button class="btn small" style="margin-top:8px" onclick="bizWizOpen('+sv.id+')">Reservar cita</button>'
+      + bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px');
+    if(b.type==='catalogo') h += bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px');
   }
   if(isOwner) h += bizProfileItemManageHtml(b, 'service', sv);
   return h + '</div>';
@@ -10314,11 +10346,21 @@ function renderNbSectionsBox(){
   const box = document.getElementById('nb-sections-box'); if(!box) return;
   const isCitas = bizCreateType === 'citas';
   let h = '<h3 class="mt2">Tus secciones (opcional)</h3>'
-    + '<p class="muted mt">Organiza tu '+(isCitas?'servicios':'menú')+' en secciones con nombre, como «Menú del día». Puedes agregar más después, desde tu perfil.</p>';
+    + '<p class="muted mt">Organiza tu '+(isCitas?'servicios':'menú')+' en secciones con nombre, como «Menú del día». '+(isCitas?'Puedes agregar más después, desde tu perfil.':'Los productos los agregas después desde tu perfil, con su foto.')+'</p>';
   bizCreateSections.forEach((s, si)=>{
-    h += '<div class="card white"><b>'+esc(s.section)+'</b>'
-      + (s.items.length ? '<div class="mt" style="font-size:14px">'+s.items.map(it=>esc(it.name)+' · '+fmt$(it.price)).join('<br>')+'</div>' : '<p class="muted mt">Sin '+(isCitas?'servicios':'platillos')+' todavía.</p>')
-      + '<div style="display:flex;gap:6px;margin-top:8px"><input id="nb-sec-item-name-'+si+'" placeholder="'+(isCitas?'Ej. Corte de cabello':'Ej. Tacos al pastor')+'" style="flex:2;min-width:0"><input id="nb-sec-item-price-'+si+'" type="number" min="1" placeholder="$" style="flex:1;min-width:0"><button type="button" class="btn small" style="width:auto;margin:0" onclick="bizCreateAddSectionItem('+si+')">Agregar</button></div></div>';
+    // (v1.9.6) En negocios de productos ya no se agregan platillos en
+    // el registro: la foto del producto es obligatoria y se sube
+    // desde el perfil. Aquí solo se crean las secciones (quedan
+    // guardadas vacías). En citas los servicios sí se agregan aquí
+    // (su foto es opcional).
+    h += '<div class="card white"><b>'+esc(s.section)+'</b>';
+    if(isCitas){
+      h += (s.items.length ? '<div class="mt" style="font-size:14px">'+s.items.map(it=>esc(it.name)+' · '+fmt$(it.price)).join('<br>')+'</div>' : '<p class="muted mt">Sin servicios todavía.</p>')
+        + '<div style="display:flex;gap:6px;margin-top:8px"><input id="nb-sec-item-name-'+si+'" placeholder="Ej. Corte de cabello" style="flex:2;min-width:0"><input id="nb-sec-item-price-'+si+'" type="number" min="1" placeholder="$" style="flex:1;min-width:0"><button type="button" class="btn small" style="width:auto;margin:0" onclick="bizCreateAddSectionItem('+si+')">Agregar</button></div>';
+    } else {
+      h += '<p class="muted mt">Los productos se agregan desde tu perfil, con su foto.</p>';
+    }
+    h += '</div>';
   });
   h += '<div class="card white"><label class="mt">Nombre de la sección</label><input id="nb-sec-name" placeholder="Ej. Menú del día">'
     + '<button type="button" class="btn small" style="width:auto" onclick="bizCreateAddSection()">+ Agregar sección</button></div>';
@@ -10396,13 +10438,19 @@ async function submitBusiness(){
     const id = j.business && j.business.id;
     // (v1.7.4) Secciones en borrador: se guardan con el negocio nuevo.
     // Si una falla, no bloquea el registro.
+    // (v1.9.6) En negocios de productos las secciones se guardan
+    // vacías (add-collection): sus platillos ya no se intentan
+    // guardar sin foto aquí (el servidor los rechaza y se perdían en
+    // silencio); se agregan desde el perfil con su foto. En citas
+    // los servicios en borrador sí se guardan (foto opcional).
     if(id && bizCreateSections.length){
       for(const s of bizCreateSections){
-        for(const it of s.items){
-          try {
-            if(bizCreateType === 'citas') await api('/api/add-service', { token: store.token, business_id: id, name: it.name, price: it.price, section: s.section });
-            else await api('/api/add-product', { token: store.token, business_id: id, name: it.name, price: it.price, section: s.section });
-          } catch(e){}
+        if(bizCreateType === 'citas'){
+          for(const it of s.items){
+            try { await api('/api/add-service', { token: store.token, business_id: id, name: it.name, price: it.price, section: s.section }); } catch(e){}
+          }
+        } else {
+          try { await api('/api/add-collection', { token: store.token, business_id: id, name: s.section }); } catch(e){}
         }
       }
       bizCreateSections = [];
