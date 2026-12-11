@@ -363,6 +363,17 @@ CREATE TABLE IF NOT EXISTS business_collections (
   created_at TEXT DEFAULT (datetime('now')),
   UNIQUE(business_id, name)
 );
+-- v1.10.1: avisos en la app para la dueña (visitas a su negocio).
+-- visitor_key SOLO para el tope anti-spam (1 por visitante+negocio
+-- por hora); nunca se devuelve a la dueña (el texto dice 'Alguien').
+CREATE TABLE IF NOT EXISTS owner_notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_account_id INTEGER NOT NULL, business_id INTEGER NOT NULL,
+  type TEXT NOT NULL DEFAULT 'visit', title TEXT NOT NULL, body TEXT NOT NULL,
+  visitor_key TEXT, read_at TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_owner_notif_owner ON owner_notifications (owner_account_id, id DESC);
 CREATE TABLE IF NOT EXISTS business_ads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   business_id INTEGER NOT NULL, image TEXT NOT NULL, text TEXT,
@@ -1206,12 +1217,12 @@ function sendChatPush(r, sender, role, text, photo) {
 // recordatorios). Mismo patrón que sendChatPush: fire-and-forget, una
 // suscripción que devuelve 404/410 (ya no existe) se borra, y nunca
 // rompe la respuesta ni el proceso que lo llama.
-function sendPushToAccount(accountId, body, tag) {
+function sendPushToAccount(accountId, body, tag, title) {
   if (!pushEnabled || !webpush || !accountId) return;
   try {
     const subs = db.prepare('SELECT * FROM push_subscriptions WHERE account_id=?').all(accountId);
     if (!subs.length) return;
-    const payload = JSON.stringify({ title: 'SanFerGo', body, tag, data: {} });
+    const payload = JSON.stringify({ title: title || 'SanFerGo', body, tag, data: {} });
     for (const s of subs) {
       const sub = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
       webpush.sendNotification(sub, payload).then(
@@ -1356,7 +1367,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.0' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.1' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2150,6 +2161,48 @@ async function api(req, res, pathname) {
     // (completa) para no perder la foto al guardar la ficha.
     const list = db.prepare('SELECT * FROM businesses WHERE owner_account_id=? ORDER BY id ASC').all(a.id).map(publicBusinessLight);
     return send(res, 200, { ok: true, businesses: list });
+  }
+  // (v1.10.1) Visita a un negocio: avisa a la dueña en la app
+  // ('👀 ¡Están viendo tu negocio!'), máx. 1 por visitante+negocio
+  // por hora. La visita de la propia dueña o del admin no cuenta.
+  // Sin identidad del visitante en el aviso. Push web si hay VAPID.
+  if (pathname === '/api/business-visit') {
+    const a = accountFromToken(body.token || q.get('token'));
+    const bid = body.business_id || body.id || q.get('id');
+    if (!validId(bid)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
+    if (!b || b.status !== 'activo') return send(res, 200, { ok: true, notified: false });
+    if (a && (a.id === b.owner_account_id || a.role === 'admin')) return send(res, 200, { ok: true, notified: false, own: true });
+    let visitorKey = a ? ('acct:' + a.id) : String(body.visitor_key || '').trim().slice(0, 80);
+    if (!visitorKey) {
+      const raw = String((req.headers && req.headers['x-forwarded-for']) || req.socket.remoteAddress || '') + '|' + String((req.headers && req.headers['user-agent']) || '');
+      visitorKey = 'anon:' + crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32);
+    }
+    const recent = db.prepare(`SELECT id FROM owner_notifications WHERE business_id=? AND visitor_key=? AND created_at > datetime('now','-60 minutes') ORDER BY id DESC LIMIT 1`).get(b.id, visitorKey);
+    if (recent) return send(res, 200, { ok: true, notified: false, throttled: true });
+    const title = '👀 ¡Están viendo tu negocio!';
+    const bodyTxt = 'Alguien entró a ver ' + b.name + ' hace un momento.';
+    const r = db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key) VALUES (?,?, 'visit', ?, ?, ?)`)
+      .run(b.owner_account_id, b.id, title, bodyTxt, visitorKey);
+    sendPushToAccount(b.owner_account_id, bodyTxt, 'biz-visit-' + b.id, title);
+    return send(res, 200, { ok: true, notified: true, id: r.lastInsertRowid });
+  }
+  if (pathname === '/api/owner-notifications') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    const list = db.prepare(`SELECT n.id, n.business_id, b.name AS business_name, n.type, n.title, n.body, n.read_at, n.created_at
+      FROM owner_notifications n JOIN businesses b ON b.id=n.business_id
+      WHERE n.owner_account_id=? ORDER BY n.id DESC LIMIT 50`).all(a.id);
+    const unread = db.prepare(`SELECT COUNT(*) c FROM owner_notifications WHERE owner_account_id=? AND read_at IS NULL`).get(a.id).c;
+    return send(res, 200, { ok: true, notifications: list, unread });
+  }
+  if (pathname === '/api/owner-notifications/read') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (body.id) db.prepare(`UPDATE owner_notifications SET read_at=datetime('now') WHERE id=? AND owner_account_id=? AND read_at IS NULL`).run(body.id, a.id);
+    else db.prepare(`UPDATE owner_notifications SET read_at=datetime('now') WHERE owner_account_id=? AND read_at IS NULL`).run(a.id);
+    const unread = db.prepare(`SELECT COUNT(*) c FROM owner_notifications WHERE owner_account_id=? AND read_at IS NULL`).get(a.id).c;
+    return send(res, 200, { ok: true, unread });
   }
   if (pathname === '/api/admin-business-requests') {
     const a = accountFromToken(body.token || q.get('token'));
