@@ -412,6 +412,8 @@ addCol('business_services', 'section', 'TEXT'); // v1.6.0: apartado de servicios
 addCol('businesses', 'style', 'TEXT'); // v1.7.4: estilo del perfil ('restaurante' | 'bazar' | 'citas' | 'unas'; NULL = diseño genérico actual)
 addCol('businesses', 'accent_color', 'TEXT'); // v1.8.6: tono del perfil de citas/uñas (NULL = tono por defecto del estilo)
 addCol('businesses', 'open_manual_at', 'TEXT'); // v1.8.7: cuándo se puso el abierto/cerrado manual (NULL = fila vieja; manda el horario)
+addCol('businesses', 'lat', 'REAL'); // v1.8.9: pin exacto del negocio en el mapa (NULL = sin pin; manda la colonia)
+addCol('businesses', 'lng', 'REAL'); // v1.8.9: longitud del pin exacto del negocio
 addCol('businesses', 'delivery_fee', 'REAL DEFAULT 20');
 addCol('business_ads', 'format', "TEXT DEFAULT 'horizontal'"); // v1.6.4: 'vertical' | 'horizontal' | 'video'
 addCol('business_ads', 'scope', "TEXT DEFAULT 'app'"); // v1.6.4: 'propio' (solo su perfil, gratis) | 'app' (toda la app, Premium)
@@ -870,7 +872,8 @@ function publicBusiness(b) {
   // horario), para que el botón de la dueña en clientes viejos diga
   // ABIERTO/CERRADO correctamente y un solo toque lo voltee.
   const effectiveOpen = bizEffectiveOpen(b);
-  return { ...b, open: effectiveOpen, open_manual: effectiveOpen, is_premium: premium ? 1 : 0,
+  return { ...b, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
+    open: effectiveOpen, open_manual: effectiveOpen, is_premium: premium ? 1 : 0,
     premium_badge: premium ? '★ Premium · Verificado' : null,
     products: businessProducts(b.id), services: businessServices(b.id),
     followers: businessFollowers(b.id), likes: businessLikes(b.id),
@@ -1282,7 +1285,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.8' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.9' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2162,7 +2165,28 @@ async function api(req, res, pathname) {
     const nextOpen = body.open != null ? (body.open ? 1 : 0) : (b.open ? 1 : 0);
     const openManualAt = (body.open != null && (nextOpen !== (b.open ? 1 : 0) || nextOpen !== bizEffectiveOpen(b)))
       ? new Date().toISOString() : (b.open_manual_at || null);
-    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, open_manual_at=?, category=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=? WHERE id=?`).run(
+    // (v1.8.9) Pin exacto del negocio: lat/lng (también se aceptan
+    // latitude/longitude). Si no vienen, se conserva el pin guardado;
+    // si vienen los dos en null, se borra; si viene uno solo o fuera
+    // de rango, se rechaza sin tocar la ficha.
+    let bizLat = b.lat != null ? b.lat : null;
+    let bizLng = b.lng != null ? b.lng : null;
+    const hasBizLat = Object.prototype.hasOwnProperty.call(body, 'lat') || Object.prototype.hasOwnProperty.call(body, 'latitude');
+    const hasBizLng = Object.prototype.hasOwnProperty.call(body, 'lng') || Object.prototype.hasOwnProperty.call(body, 'longitude');
+    if (hasBizLat || hasBizLng) {
+      const rawLat = Object.prototype.hasOwnProperty.call(body, 'lat') ? body.lat : body.latitude;
+      const rawLng = Object.prototype.hasOwnProperty.call(body, 'lng') ? body.lng : body.longitude;
+      if (!hasBizLat || !hasBizLng) return send(res, 400, { ok: false, error: 'Marca el punto completo en el mapa.' });
+      if (rawLat == null && rawLng == null) { bizLat = null; bizLng = null; }
+      else {
+        const badPin = rawLat == null || rawLng == null || rawLat === '' || rawLng === '' || typeof rawLat === 'boolean' || typeof rawLng === 'boolean';
+        bizLat = Number(rawLat); bizLng = Number(rawLng);
+        if (badPin || !Number.isFinite(bizLat) || !Number.isFinite(bizLng) || bizLat < -90 || bizLat > 90 || bizLng < -180 || bizLng > 180) {
+          return send(res, 400, { ok: false, error: 'Esa ubicación del mapa no es válida. Marca el punto otra vez.' });
+        }
+      }
+    }
+    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, open_manual_at=?, category=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=?, lat=?, lng=? WHERE id=?`).run(
       String(body.name || b.name).trim(), body.description != null ? String(body.description).trim() : b.description,
       body.whatsapp != null ? String(body.whatsapp).trim() : b.whatsapp,
       body.photo != null ? body.photo : b.photo,
@@ -2171,7 +2195,7 @@ async function api(req, res, pathname) {
       body.category != null ? String(body.category).trim() : b.category,
       body.colony != null ? String(body.colony).trim() : b.colony,
       body.schedule != null ? String(body.schedule).trim() : b.schedule,
-      fee, style, accentColor, body.business_id);
+      fee, style, accentColor, bizLat, bizLng, body.business_id);
     return send(res, 200, { ok: true, business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id)) });
   }
   // Productos y servicios (dueña o admin). Topes gratis: 10 productos y
