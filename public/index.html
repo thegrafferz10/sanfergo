@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -8450,7 +8450,7 @@ function bizStyleMenuGridHtml(b, isOwner){
       + bizAddTileHtml(b, 'product', 'Agregar producto', true) + '</div>';
   }
   h += secs.map(g=>{
-    let s = '<h4 class="mt2" data-biz-section="'+esc(g.section)+'">'+esc(g.section)+'</h4>';
+    let s = bizSectionHeadingHtml(b, g.section, isOwner);
     if(g.items.length){
       s += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
         + g.items.map(it=>bizBazarGridCard(b, it, true, isOwner, priceColor)).join('')
@@ -8527,6 +8527,95 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
   }
   return h;
 }
+
+// (v1.10.3, usuario 2026-12-11) Editar/borrar apartado-colección: el
+// encabezado del apartado lleva SOLO un lapicito ✏️ chico (solo la
+// dueña; el cliente nunca lo ve). Al tocarlo se abre el formulario de
+// edición debajo del encabezado: nombre precargado, Guardar/Cancelar
+// y adentro, en rojo, "Borrar apartado" (o "Borrar colección" fuera
+// de restaurante). Borrar pide confirmación dentro de la app (el
+// confirm() nativo no responde en todos los navegadores): los
+// productos NO se borran, se mueven al Menú general / quedan sin
+// apartado. `var` y no `let`: las pruebas vm cortan esta zona.
+var bizEditCollection = null; // nombre del apartado en edición (null = cerrado)
+var bizEditCollectionBizId = null; // negocio del apartado en edición
+var bizDeleteCollectionAsk = false; // confirmación de borrado abierta
+function bizCollectionNoun(b){ return bizStyleOf(b) === 'restaurante' ? 'apartado' : 'colección'; }
+function bizSectionHeadingHtml(b, name, isOwner){
+  const head = '<h4 class="mt2" data-biz-section="'+esc(name)+'">'+esc(name)+'</h4>';
+  if(!isOwner || !name) return head;
+  return '<div style="display:flex;align-items:center;gap:4px">' + head
+    + '<button type="button" aria-label="Editar apartado" title="Editar apartado" onclick="bizEditCollectionStart(decodeURIComponent(\''+encodeURIComponent(name)+'\'))" style="flex:none;margin-top:20px;border:none;background:transparent;padding:4px 6px;font-size:14px;line-height:1;cursor:pointer">✏️</button></div>'
+    + ((bizEditCollection === name && bizEditCollectionBizId === b.id) ? bizEditCollectionFormHtml(b, name) : '');
+}
+function bizEditCollectionFormHtml(b, name){
+  const noun = bizCollectionNoun(b);
+  const enc = encodeURIComponent(name);
+  if(bizDeleteCollectionAsk){
+    const where = noun === 'apartado'
+      ? 'Los productos NO se borran: se mueven al Menú general (sin apartado).'
+      : 'Los productos NO se borran: quedan sin colección, en Otros productos.';
+    return '<div class="card white" id="biz-edit-collection-form" style="margin-top:10px;border:1px solid #fecaca;background:#fef2f2">'
+      + '<h3>¿Borrar el '+noun+' «'+esc(name)+'»?</h3>'
+      + '<p class="muted mt">'+where+'</p>'
+      + '<div class="btnrow"><button class="btn danger small" onclick="bizDeleteCollection(decodeURIComponent(\''+enc+'\'))">Sí, borrar</button>'
+      + '<button class="btn ghost small" onclick="bizDeleteCollectionAsk=false;renderBizDetail()">No</button></div></div>';
+  }
+  return '<div class="card white" id="biz-edit-collection-form" style="margin-top:10px"><h3>Editar '+noun+'</h3>'
+    + '<label class="mt">Nombre del '+noun+'</label><input id="bp-edit-collection" value="'+esc(name)+'">'
+    + '<div class="btnrow"><button class="btn small" onclick="bizRenameCollection(decodeURIComponent(\''+enc+'\'))">Guardar</button>'
+    + '<button class="btn ghost small" onclick="bizEditCollection=null;bizEditCollectionBizId=null;bizDeleteCollectionAsk=false;renderBizDetail()">Cancelar</button></div>'
+    + '<div class="center" style="margin-top:14px"><button type="button" class="linklike" style="color:var(--red);font-weight:700" onclick="bizDeleteCollectionAsk=true;renderBizDetail()">Borrar '+noun+'</button></div></div>';
+}
+function bizEditCollectionStart(name){
+  bizEditCollection = name;
+  bizEditCollectionBizId = (typeof bizDetailBiz !== 'undefined' && bizDetailBiz) ? bizDetailBiz.id : null;
+  bizDeleteCollectionAsk = false;
+  bizAskCollection = false;
+  renderBizDetail();
+  setTimeout(()=>{ const el = document.getElementById('bp-edit-collection'); if(el){ el.focus(); if(el.select) el.select(); } }, 60);
+}
+// Parcha la ficha en caché (y las listas) con lo que devolvió el
+// servidor: collections/products/services ya renombrados o sin apartado.
+function bizApplyCollectionChange(b, j, oldName){
+  const patch = (x)=>{
+    if(!x || x.id !== b.id) return;
+    if(Array.isArray(j.collections)) x.collections = j.collections;
+    if(Array.isArray(j.products)) x.products = j.products;
+    if(Array.isArray(j.services)) x.services = j.services;
+  };
+  patch(b);
+  if(typeof bizManageBiz !== 'undefined') patch(bizManageBiz);
+  if(typeof bizListCache !== 'undefined') (bizListCache||[]).forEach(patch);
+  if(typeof bizMineList !== 'undefined') (bizMineList||[]).forEach(patch);
+  if(typeof bizPresetCollection !== 'undefined' && bizPresetCollection === oldName) bizPresetCollection = j.name && j.old_name ? j.name : null;
+  if(typeof bizEditItem !== 'undefined' && bizEditItem && bizEditItem.section === oldName) bizEditItem.section = (j.old_name && j.name) ? j.name : '';
+}
+async function bizRenameCollection(oldName){
+  const b = bizDetailBiz;
+  if(!b) return toast('No se encontró tu negocio. Vuelve a abrir tu perfil e inténtalo otra vez.');
+  const newName = ((document.getElementById('bp-edit-collection')||{}).value || '').trim();
+  if(!newName) return toast('Pon el nombre del '+bizCollectionNoun(b)+'.'); // el editor se queda abierto
+  try {
+    const j = await api('/api/rename-collection', { token: store.token, business_id: b.id, old_name: oldName, new_name: newName });
+    bizApplyCollectionChange(b, j, oldName);
+    bizEditCollection = null; bizEditCollectionBizId = null; bizDeleteCollectionAsk = false;
+    paintBizDetail(b);
+    toast(j.message || 'Apartado actualizado.');
+    bizScrollToSection(j.name || newName);
+  } catch(e){ toast(e.message); } // duplicado/vacío: aviso y el editor sigue abierto
+}
+async function bizDeleteCollection(name){
+  const b = bizDetailBiz;
+  if(!b) return toast('No se encontró tu negocio. Vuelve a abrir tu perfil e inténtalo otra vez.');
+  try {
+    const j = await api('/api/delete-collection', { token: store.token, business_id: b.id, name });
+    bizApplyCollectionChange(b, j, name);
+    bizEditCollection = null; bizEditCollectionBizId = null; bizDeleteCollectionAsk = false;
+    paintBizDetail(b); // el apartado desaparece al instante; sus productos quedan en el Menú general
+    toast(j.message || 'Apartado borrado.');
+  } catch(e){ toast(e.message); }
+}
 // (v1.8.8) Pestaña Productos de la barbería: cuadrícula con las
 // tarjetas de producto de siempre y, para la dueña, la casilla
 // punteada "+ Agregar producto" con el tono del negocio (misma
@@ -8537,11 +8626,28 @@ function bizBarberProductsHtml(b, isOwner){
   const items = b.products||[];
   const tone = bizToneOf(b);
   let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Productos</h3>';
-  if(!items.length){
+  // (v1.10.3) Con apartados, los productos se agrupan bajo su
+  // encabezado (lapicito para la dueña); sin apartados, la cuadrícula
+  // plana de siempre. Apartado vacío: solo la dueña lo ve.
+  const prodGroups = bizGroupItems(items);
+  for(const c of (Array.isArray(b.collections) ? b.collections : [])){
+    const name = String(c||'').trim();
+    if(name && !prodGroups.some(g=>g.section===name)) prodGroups.push({ section:name, items:[] });
+  }
+  const prodNamed = prodGroups.filter(g=>g.section && (isOwner || g.items.length));
+  if(!items.length && !prodNamed.length){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
-  } else {
+  } else if(!prodNamed.length){
     h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
       + items.map(it=>bizBazarGridCard(b, it, true, isOwner, tone.dark)).join('') + '</div>';
+  } else {
+    const plainProd = prodGroups.find(g=>!g.section);
+    if(plainProd && plainProd.items.length) h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+      + plainProd.items.map(it=>bizBazarGridCard(b, it, true, isOwner, tone.dark)).join('') + '</div>';
+    h += prodNamed.map(g=> bizSectionHeadingHtml(b, g.section, isOwner)
+      + (g.items.length
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + g.items.map(it=>bizBazarGridCard(b, it, true, isOwner, tone.dark)).join('') + '</div>'
+        : '<p class="muted" style="margin-top:6px">Aún no hay productos en este apartado.</p>')).join('');
   }
   if(isOwner){
     // (v1.10.2) A la pantalla propia de Agregar producto.
@@ -8559,16 +8665,34 @@ function bizBazarGridHtml(b, isOwner){
   const items = [...(b.products||[]), ...(b.services||[])];
   const priceColor = b.accent_color ? bizToneOf(b).dark : null;
   let h = '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:8px"><h3 class="biz-sec"'+bizSecStyle(b, 'margin:0')+' id="biz-menu">Novedades de la semana</h3><button type="button" class="linklike" style="flex:none" onclick="bizProfileTab=\'colecciones\';renderBizDetail()">Ver todo ›</button></div>';
-  if(!items.length && !isOwner){
+  // (v1.10.3) Con colecciones, el Catálogo agrupa bajo su encabezado
+  // (lapicito para la dueña, igual que en Colecciones); sin
+  // colecciones, la cuadrícula plana de siempre. Colección vacía:
+  // solo la dueña la ve. Una sola casilla general de agregar, como
+  // siempre (v1.9.2), en la cuadrícula de los sin colección.
+  const catGroups = bizGroupItems(items);
+  for(const c of (Array.isArray(b.collections) ? b.collections : [])){
+    const name = String(c||'').trim();
+    if(name && !catGroups.some(g=>g.section===name)) catGroups.push({ section:name, items:[] });
+  }
+  const catNamed = catGroups.filter(g=>g.section && (isOwner || g.items.length));
+  const catCard = it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner, priceColor);
+  if(!items.length && !catNamed.length && !isOwner){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
-  } else {
+  } else if(!catNamed.length){
     h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
-      + items.map(it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner, priceColor)).join('')
-      // (v1.9.2) Una sola casilla: "Agregar producto" (usuario: agregar
-      // producto y agregar servicio era prácticamente lo mismo). Los
-      // servicios que ya existan se siguen viendo/editando/borrando.
+      + items.map(catCard).join('')
       + (isOwner ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '')
       + '</div>';
+  } else {
+    const plainCat = catGroups.find(g=>!g.section) || { section:'', items:[] };
+    if(plainCat.items.length || isOwner) h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+      + plainCat.items.map(catCard).join('')
+      + (isOwner ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '') + '</div>';
+    h += catNamed.map(g=> bizSectionHeadingHtml(b, g.section, isOwner)
+      + (g.items.length
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + g.items.map(catCard).join('') + '</div>'
+        : '<p class="muted" style="margin-top:6px">Aún no hay productos en esta colección.</p>')).join('');
   }
   h += '<button type="button" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})" style="width:100%;margin-top:14px;background:'+(b.accent_color ? bizToneGrad(bizToneOf(b)) : 'linear-gradient(90deg,#f43f5e,#f97316)')+';color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Explorar Catálogo / Visitar ›</button>';
   if(isOwner && bizProfileShowAdd==='service') h += bizProfileAddFormHtml(b, 'service');
@@ -8600,7 +8724,7 @@ function bizBazarCollectionsHtml(b, isOwner){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
   } else {
     const cardOf = it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner, priceColor);
-    h += visible.map(g=>'<h4 class="mt2"'+(g.section?' data-biz-section="'+esc(g.section)+'"':'')+'>'+esc(g.section || 'Otros productos')+'</h4>'
+    h += visible.map(g=>(g.section ? bizSectionHeadingHtml(b, g.section, isOwner) : '<h4 class="mt2">Otros productos</h4>')
       + (g.items.length
         ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + g.items.map(cardOf).join('')
           + (isOwner ? (g.section ? bizAddToCollectionTileHtml(b, g.section) : bizAddTileHtml(b, 'product', 'Agregar producto', true)) : '') + '</div>'
@@ -8633,6 +8757,7 @@ function bizAskCollectionFormHtml(b){
 }
 function bizAskNewCollection(){
   bizAskCollection = true; bizProfileShowAdd = null; bizPresetCollection = null;
+  bizEditCollection = null; bizEditCollectionBizId = null; bizDeleteCollectionAsk = false;
   renderBizDetail();
   setTimeout(()=>{ const el = document.getElementById('bp-new-collection'); if(el) el.focus(); }, 60);
 }
@@ -9090,14 +9215,23 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor, titleOverride){
   // igual sale en la lista, sin su encabezado). Los productos sí se
   // agrupan por apartado como siempre.
   const groups = isProd ? bizGroupItems(items) : [{ section:'', items }];
+  // (v1.10.3) Apartados persistentes vacíos también aquí (solo la
+  // dueña los ve, con su lapicito para editarlos/borrarlos).
+  if(isProd) for(const c of (Array.isArray(b.collections) ? b.collections : [])){
+    const name = String(c||'').trim();
+    if(name && !groups.some(g=>g.section===name)) groups.push({ section:name, items:[] });
+  }
+  const visibleGroups = groups.filter(g=>!g.section || isOwner || g.items.length);
   const title = titleOverride || (isProd ? 'Sus productos' : 'Sus servicios');
   let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
-  if(!groups.length){
+  if(!visibleGroups.length || (isProd && !items.length && !visibleGroups.some(g=>g.section))){
     h += '<p class="muted center" style="margin-top:6px">'+(isProd ? 'Este negocio aún no sube sus productos.' : 'Este negocio aún no sube sus servicios.')+'</p>';
   } else {
-    h += groups.map(g=>{
-      let s = (g.section ? '<h4 class="mt2">'+esc(g.section)+'</h4>' : '');
-      s += g.items.map(it=> isProd ? bizProfileProductCard(b, it, isOwner) : bizProfileServiceCard(b, it, isOwner)).join('');
+    h += visibleGroups.map(g=>{
+      let s = (g.section ? bizSectionHeadingHtml(b, g.section, isOwner) : '');
+      s += g.items.length
+        ? g.items.map(it=> isProd ? bizProfileProductCard(b, it, isOwner) : bizProfileServiceCard(b, it, isOwner)).join('')
+        : (g.section && isOwner ? '<p class="muted" style="margin-top:6px">Aún no hay productos en este apartado.</p>' : '');
       return s;
     }).join('');
   }
