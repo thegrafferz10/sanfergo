@@ -136,6 +136,8 @@ h1{font-size:26px}h2{font-size:20px}h3{font-size:17px}
 .sumrow .sumval{font-size:15px;font-weight:700;margin-top:2px}
 input[type=file]{padding:8px}
 .photobox{border:2px dashed var(--line);border-radius:14px;padding:12px;text-align:center;margin-top:8px}
+.size-chip{border:1.5px solid var(--line);background:#fff;color:#374151;border-radius:999px;padding:7px 13px;font-size:14px;font-weight:700;cursor:pointer}
+.size-chip.sel{color:#fff}
 .photobox img{max-width:100%;border-radius:10px;max-height:180px}
 .watermark{font-size:12px;color:var(--muted);text-align:center;padding:18px 0 8px}
 .err{color:var(--red);font-size:14px;margin-top:6px}
@@ -738,7 +740,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.9.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.4'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1381,6 +1383,23 @@ function fileToVideo(input, cb){
   r.readAsDataURL(f);
 }
 
+// (v1.9.4) Selector de foto con estilo en TODOS lados (usuario: "todos
+// esos cambios igual en todos lados donde se tenga que subir fotos"):
+// botón verde de cámara + botón naranja de galería, cada uno con su
+// entrada de archivo ENCIMA (transparente, cubriéndolo todo: el toque
+// cae directo sobre la entrada, que es lo que abre el selector en el
+// navegador del teléfono; ver nota v1.7.9 del logo). onchange es la
+// expresión que corre al elegir (recibe `this` = la entrada).
+function photoPickButtonsHtml(idBase, onchange, camLabel, galLabel, capture){
+  const cap = capture || 'environment';
+  const wrap = (id, cls, label, capAttr)=>'<span style="position:relative;flex:1;min-width:0;display:block">'
+    + '<button type="button" class="btn '+cls+' small" style="width:100%;margin:0;white-space:nowrap">'+label+'</button>'
+    + '<input type="file" id="'+id+'" accept="image/*"'+(capAttr?' capture="'+capAttr+'"':'')+' style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="'+onchange+'"></span>';
+  return '<div class="btnrow" style="margin-top:8px">'
+    + wrap(idBase+'-cam', '', camLabel || '📷 Tomar foto', cap)
+    + wrap(idBase+'-gal', 'amber', galLabel || '🖼️ Subir de galería', '')
+    + '</div>';
+}
 /* ===== INICIO ===== */
 function renderHome(){
   // (v1.9.0) Si la sesión cambió y los candados aún no vienen de
@@ -7348,8 +7367,7 @@ async function renderAdminAds(){
         ? 'Formato HORIZONTAL: es el banner que sale arriba en el panel de Negocios. Súbela en horizontal para que se vea completa.'
         : 'Formato VERTICAL, como las historias.')
       + '</div><div id="ad-prev">'+(adImgData?'<img src="'+adImgData+'">':'')+'</div>'
-      + '<input type="file" id="ad-file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="adPickFile(this)">'
-      + '<button type="button" class="btn ghost" onclick="document.getElementById(\'ad-file\').click()">Elegir imagen</button>'
+      + photoPickButtonsHtml('ad-file', 'adPickFile(this)')
       + '<div class="muted" id="ad-filename" style="margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(adFileName?esc(adFileName):'Sin imagen elegida')+'</div></div>'
       + (adPlacement==='flotante'
         ? '<label class="mt">Mostrar como flotante al entrar a…</label>'
@@ -7788,7 +7806,7 @@ function bizMiniBizCard(b){
 function bizMiniItemCard(b, it){
   return '<div class="biz-mini" onclick="openBusiness('+b.id+')">'
     + (it.image?'<img src="'+it.image+'" alt="">':'<div style="height:110px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:24px">🛍️</div>')
-    + '<div class="inf"><div class="nm">'+esc(it.name)+'</div><div class="pr">'+fmt$(it.price)+'</div><div class="sub">'+esc(b.name)+'</div></div></div>';
+    + '<div class="inf"><div class="nm">'+esc(it.name)+'</div><div class="pr">'+fmt$(it.price)+'</div>'+bizSizesLineHtml(it)+'<div class="sub">'+esc(b.name)+'</div></div></div>';
 }
 /* (v1.8.2) Buscar en Negocios: antes el botón solo repintaba la lista
    y no se veía nada (los resultados quedaban debajo del carrusel y
@@ -7832,7 +7850,7 @@ function renderBizFeed(){
       + '<div class="biz-ofertas-row">'
       + items.map(x=>'<div class="biz-ofertas-card" onclick="openBusiness('+x.biz.id+')">'
         + (x.it.image?'<img src="'+x.it.image+'" alt="">':'<div style="height:96px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
-        + '<div class="inf"><div class="nm">'+esc(x.it.name)+'</div><div class="pr">'+fmt$(x.it.price)+'</div><div class="bz">'+esc(x.biz.name)+'</div></div></div>').join('')
+        + '<div class="inf"><div class="nm">'+esc(x.it.name)+'</div><div class="pr">'+fmt$(x.it.price)+'</div>'+bizSizesLineHtml(x.it)+'<div class="bz">'+esc(x.biz.name)+'</div></div></div>').join('')
       + '</div>';
   }
   // Pestañas de categoría (Todos + cada categoría con negocios).
@@ -8480,6 +8498,7 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
     + '<div style="font-weight:800;color:'+(priceColor||'#111827')+'">'+fmt$(it.price)+'</div>'
     + (it.duration_minutes?'<div class="muted">'+it.duration_minutes+' min</div>':'')
     + (it.description?'<div class="muted" style="font-size:13px">'+esc(it.description)+'</div>':'')
+    + (isProd ? bizSizesLineHtml(it) : '')
     + (it.available ? '' : '<div style="color:var(--red);font-weight:700;margin-top:4px;font-size:13px">No disponible</div>');
   if(!isOwner){
     if(isProd && b.type==='entrega' && it.available){
@@ -8534,7 +8553,9 @@ function bizProfileTrabajosHtml(b, isOwner){
   const imgs = (b.photos||[]).map(ph=>ph.image);
   const tone = bizToneOf(b);
   let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:14px')+'>Nuestros trabajos</h3>';
-  const addTile = '<span style="position:relative;flex:none;width:150px;height:150px;display:block"><span style="display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;border:2px dashed '+tone.light+';border-radius:12px;color:'+tone.dark+';font-weight:700;cursor:pointer"><span style="font-size:28px;line-height:1">+</span><span style="font-size:12px;margin-top:4px">Agregar trabajo</span></span><input type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span>';
+  const addTile = '<span style="flex:none;width:150px;height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:2px dashed '+tone.light+';border-radius:12px;color:'+tone.dark+';font-weight:700;padding:8px;box-sizing:border-box"><span style="font-size:22px;line-height:1">+</span><span style="font-size:12px">Agregar trabajo</span>'
+    + '<span style="position:relative;width:100%;display:block"><button type="button" class="btn small" style="width:100%;margin:0;padding:7px 2px;font-size:13px;white-space:nowrap">📷 Cámara</button><input type="file" accept="image/*" capture="environment" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span>'
+    + '<span style="position:relative;width:100%;display:block"><button type="button" class="btn amber small" style="width:100%;margin:0;padding:7px 2px;font-size:13px;white-space:nowrap">🖼️ Galería</button><input type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span></span>';
   if(!imgs.length){
     if(isOwner) h += '<div style="display:flex;gap:8px;overflow-x:auto;margin-top:10px;padding-bottom:4px;scrollbar-width:none">'+addTile+'</div>';
     else h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos de trabajos.</p>';
@@ -8568,7 +8589,9 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, pendingN){
   let h = '<div class="biz-cover" style="position:relative;margin:-14px -16px 0">'
     + (b.photo?'<img id="biz-cover-photo" src="'+b.photo+'" style="width:100%;height:280px;object-fit:cover;object-position:center;display:block">':'<div class="biz-cover-gradient" style="height:280px;background:linear-gradient(135deg,#12a150,#f97316)"></div>')
     + '<button type="button" class="backpill" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;margin:0;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18)" onclick="bizScreen=\'main\';renderNegocios()">‹ Regresar</button>'
-    + (isOwner ? '<span style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;display:inline-block"><button type="button" class="btn small" style="width:auto;margin:0;background:rgba(255,255,255,.92);color:#111827">📷 Cambiar portada</button><input type="file" id="biz-cover-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'profile\')"></span>' : '')
+    + (isOwner ? '<span style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;display:flex;gap:6px">'
+      + '<span style="position:relative;display:inline-block"><button type="button" class="btn small" style="width:auto;margin:0;white-space:nowrap">📷 Portada</button><input type="file" id="biz-cover-input" accept="image/*" capture="environment" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'profile\')"></span>'
+      + '<span style="position:relative;display:inline-block"><button type="button" class="btn amber small" style="width:auto;margin:0;white-space:nowrap">🖼️ Galería</button><input type="file" id="biz-cover-input-gal" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'profile\')"></span></span>' : '')
     + (!isMine ? '<button type="button" aria-label="Compartir" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:10px;width:40px;height:40px;border-radius:50%;border:none;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:18px;line-height:1" onclick="bizShare()">↗</button>' : '')
     + '</div>'
     ;
@@ -8643,7 +8666,9 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
   // hacía .click() sobre una entrada de 1px invisible y en el navegador
   // dentro de la app no se abría ningún selector (la subida solo
   // funcionaba adjuntando el archivo directo al botón).
-  const camBtn = isOwner ? '<span style="position:absolute;right:-2px;bottom:2px;width:34px;height:34px;display:block"><button type="button" title="Cambiar logo" style="width:100%;height:100%;border-radius:50%;border:2px solid #fff;background:#e5e7eb;font-size:16px;line-height:30px;padding:0">📷</button><input type="file" id="biz-logo-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border-radius:50%" onchange="bizProfileSetPhoto(this, \'logo\')"></span>' : '';
+  const camBtn = isOwner ? '<span style="position:absolute;right:-8px;bottom:2px;display:flex;gap:4px">'
+    + '<span style="position:relative;width:34px;height:34px;display:block"><button type="button" title="Tomar foto del logo" style="width:100%;height:100%;border-radius:50%;border:2px solid #fff;background:var(--green);font-size:15px;line-height:30px;padding:0">📷</button><input type="file" id="biz-logo-input" accept="image/*" capture="environment" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border-radius:50%" onchange="bizProfileSetPhoto(this, \'logo\')"></span>'
+    + '<span style="position:relative;width:34px;height:34px;display:block"><button type="button" title="Subir logo de galería" style="width:100%;height:100%;border-radius:50%;border:2px solid #fff;background:#f59e0b;font-size:15px;line-height:30px;padding:0">🖼️</button><input type="file" id="biz-logo-input-gal" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border-radius:50%" onchange="bizProfileSetPhoto(this, \'logo\')"></span></span>' : '';
   // (v1.8.6) En citas/uñas la dueña ya no tiene el engranaje junto al
   // nombre: ahí va el botón de COMPARTIR, y la Configuración baja a la
   // fila de botones (en lugar de WhatsApp, ver bizStyleContactRowHtml).
@@ -8852,6 +8877,7 @@ function bizProfileProductCard(b, p, isOwner){
   let h = '<div class="card white"><div class="flex">'
     + (p.image?'<img src="'+p.image+'" style="width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
     + '<div class="flex1"><b>'+esc(p.name)+'</b><div class="muted">'+fmt$(p.price)+'</div>'
+    + bizSizesLineHtml(p)
     + (p.description?'<div class="muted">'+esc(p.description)+'</div>':'')
     + (p.available ? '' : '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible hoy</div>')
     + '</div>';
@@ -8906,6 +8932,43 @@ async function bizSetItemSection(kind, id, section){
 // productos; los servicios se dan de alta sin apartado.
 // (v1.9.3) Selector de colección: dropdown con las colecciones que
 // ya existen (incluidas las vacías) + "Crear nueva colección…".
+// (v1.9.4) Tallas del producto (solo bazar): chips ya puestos para
+// tocar — una, varias o ninguna (ej. una playera en S, M y L). La
+// elegida se marca con el tono del perfil.
+const BIZ_PRODUCT_SIZES = ['XS','S','M','L','XL','2XL','3XL','Unitalla','24','25','26','27','28','29','30'];
+function bizSizesOf(it){
+  let arr = it && it.sizes;
+  if(typeof arr === 'string'){ try { arr = JSON.parse(arr); } catch(e){ arr = arr.split(','); } }
+  if(!Array.isArray(arr)) return [];
+  const wanted = new Set(arr.map(x=>String(x == null ? '' : x).trim()));
+  return BIZ_PRODUCT_SIZES.filter(x=>wanted.has(x));
+}
+function bizSizesLineHtml(it, extraStyle){
+  const sizes = bizSizesOf(it);
+  if(!sizes.length) return '';
+  return '<div class="muted" style="font-size:13px'+(extraStyle||'')+'">Tallas: '+sizes.map(esc).join(' · ')+'</div>';
+}
+function bizSizeChipsHtml(prefix, b, selected){
+  const tone = bizToneOf(b);
+  const sel = new Set(bizSizesOf({ sizes: selected || [] }));
+  return '<div id="'+prefix+'-sizes" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">'
+    + BIZ_PRODUCT_SIZES.map(sz=>{
+        const on = sel.has(sz);
+        return '<button type="button" class="size-chip'+(on?' sel':'')+'" data-size="'+sz+'" data-accent="'+tone.accent+'" onclick="bizToggleSizeChip(this)"'
+          + (on ? ' style="background:'+tone.accent+';border-color:'+tone.accent+'"' : '')+'>'+sz+'</button>';
+      }).join('')
+    + '</div><p class="muted">Toca las tallas que tengas: una, varias o ninguna.</p>';
+}
+function bizToggleSizeChip(btn){
+  const on = btn.classList.toggle('sel');
+  btn.style.background = on ? (btn.dataset.accent || '') : '';
+  btn.style.borderColor = on ? (btn.dataset.accent || '') : '';
+}
+function bizSelectedSizes(prefix){
+  const box = document.getElementById(prefix+'-sizes');
+  if(!box) return [];
+  return Array.from(box.querySelectorAll('.size-chip.sel')).map(el=>el.dataset.size);
+}
 function bizSectionPickerHtml(inputId, sections, current, placeholder){
   // (v1.9.3) Dropdown con las colecciones que ya existen (incluidas
   // las vacías) + "Crear nueva colección…", que revela el campo de
@@ -8964,10 +9027,11 @@ function bizProfileAddFormHtml(b, kind){
     + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+namePh+'">'
     + (isProd ? '<label class="mt">Colección</label>' + bizSectionPickerHtml('bp-section', sections, bizPresetCollection || '', 'Nombre de la nueva colección… Ej. Gorras')
     + '<p class="muted">Elige una colección que ya tengas o crea una nueva.</p>' : '')
+    + ((isProd && isBazar) ? '<label class="mt">Tallas</label>' + bizSizeChipsHtml('bp', b, []) : '')
     + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="'+descPh+'">'
     + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="Ej. 120">'
     + (isProd ? '<label class="chk"><input type="checkbox" id="bp-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bp-dur" type="number" min="5" placeholder="30">')
-    + '<div class="photobox"><b>Foto (opcional)</b>' + bizItemPhotoFieldHtml('bp-prev', 'bizProfileItemPhoto', bizProfileItemPhoto) + '</div>'
+    + '<div class="photobox"><b>Foto</b>' + bizItemPhotoFieldHtml('bp-prev', 'bizProfileItemPhoto', bizProfileItemPhoto) + '</div>'
     + '<div class="btnrow"><button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">Agregar '+itemLabel+'</button>'
     + '<button class="btn ghost small" onclick="bizProfileShowAdd=null;bizPresetCollection=null;bizProfileItemPhoto=null;renderBizDetail()">Cancelar</button></div></div>';
 }
@@ -8979,10 +9043,13 @@ async function bizProfileAddItem(id, kind){
   const secEl = document.getElementById('bp-section');
   const section = secEl ? (secEl.value||'').trim() : '';
   if(!name || !price) return toast('Pon el nombre y el precio.');
+  // (v1.9.4) Foto obligatoria para guardar producto o servicio.
+  if(!bizProfileItemPhoto) return toast(kind==='product' ? 'Sube una foto del producto para guardarlo.' : 'Sube una foto del servicio para guardarlo.');
   try {
     if(kind==='product'){
       const avail = document.getElementById('bp-avail') ? (document.getElementById('bp-avail').checked ? 1 : 0) : 1;
-      await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizProfileItemPhoto, section });
+      const sizes = (bizDetailBiz && bizDetailBiz.style==='bazar') ? bizSelectedSizes('bp') : undefined;
+      await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizProfileItemPhoto, section, sizes });
     } else {
       const dur = parseInt(($('#bp-dur')||{}).value || '', 10);
       await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizProfileItemPhoto });
@@ -9003,7 +9070,8 @@ function bizProfilePhotosHtml(b, isOwner){
     // casilla punteada de "+ Agregar servicio"/"+ Agregar trabajo",
     // con el tono del negocio. Misma subida de foto de siempre.
     const tone = bizToneOf(b);
-    h += '<span style="position:relative;display:block;margin-top:10px"><span style="display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;color:'+tone.dark+';font-weight:700;cursor:pointer"><span style="font-size:26px;line-height:1">+</span><span style="font-size:13px;margin-top:2px">Agregar foto</span></span><input type="file" id="biz-gallery-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizProfileAddPhoto(this)"></span>';
+    h += '<div style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;color:'+tone.dark+';font-weight:700;text-align:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar foto</div>'
+      + photoPickButtonsHtml('biz-gallery-input', 'bizProfileAddPhoto(this)') + '</div>';
   }
   if(!imgs.length) h += '<p class="muted center" style="margin-top:6px">Aún no hay fotos.</p>';
   else h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">'+imgs.map(im=>'<div style="position:relative"><img src="'+im.src+'" style="width:100%;height:110px;object-fit:cover;border-radius:12px;display:block">'+(isOwner&&im.id?'<button type="button" style="position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:14px" onclick="bizProfileDelPhoto('+im.id+')">✕</button>':'')+'</div>').join('')+'</div>';
@@ -9111,7 +9179,7 @@ function renderBizCoverGuide(){
     + '<p class="muted center" style="margin-top:8px">↕ Arrastra la foto para acomodar lo que se ve</p>'
     + '<div class="card warn" style="margin-top:8px">💡 <b>Tip:</b> usa una foto horizontal de 1600 x 1150 o más grande, con el texto y el logo centrados</div>'
     + '<div style="margin-top:12px"><button class="btn" onclick="bizCoverUse()">Usar esta foto</button>'
-    + '<span style="position:relative;display:inline-block"><button class="btn ghost">Elegir otra foto</button><input type="file" id="biz-cover-pick-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverPickFile(this)"></span></div>';
+    + photoPickButtonsHtml('biz-cover-pick-input', 'bizCoverPickFile(this)', '📷 Tomar otra foto', '🖼️ Elegir de galería') + '</div>';
   bizCoverDragInit();
 }
 function bizCoverDragInit(){
@@ -9653,7 +9721,10 @@ function bizAdDialogHtml(b){
       + '<p class="muted mt">Formato: <b>'+fmtLabel+'</b></p>'
       + fmtNote(fmt)
       + '<div class="photobox"><b>'+mediaLabel+'</b><div class="muted">'+mediaHint+'</div><div id="biz-ad-prev">'+prev+'</div>'
-      + '<span style="position:relative;display:inline-block;margin-top:10px"><button type="button" class="btn">'+(fmt==='video' ? '🎬 ' : '📷 ')+(hasMedia ? 'Cambiar '+(fmt==='video'?'video':'imagen') : 'Subir '+(fmt==='video'?'video':'imagen'))+'</button><input type="file" id="biz-ad-file" accept="'+accept+'" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="'+onch+'"></span></div>'
+      + (fmt==='video'
+        ? '<span style="position:relative;display:inline-block;margin-top:10px"><button type="button" class="btn amber">🎬 '+(hasMedia ? 'Cambiar video' : 'Subir video')+'</button><input type="file" id="biz-ad-file" accept="'+accept+'" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="'+onch+'"></span>'
+        : photoPickButtonsHtml('biz-ad-file', onch, hasMedia ? '📷 Cambiar foto' : '📷 Tomar foto', hasMedia ? '🖼️ Cambiar de galería' : '🖼️ Subir de galería'))
+      + '</div>'
       + '<div class="btnrow"><button class="btn small" onclick="bizAdToText()">Continuar</button><button class="btn ghost small" onclick="bizAdStepBack()">‹ Regresar</button></div></div>';
   }
   // (v1.7.0) Paso 3 · Texto corto (opcional) y publicar.
@@ -10288,14 +10359,14 @@ function renderNbPreview(){
   box.innerHTML = '<h3 class="mt2">Así se verá tu negocio</h3>'
     + '<div class="card white">'
     + (bizPhoto ? '<img src="'+bizPhoto+'" style="width:100%;height:192px;object-fit:cover;border-radius:14px;display:block">'
-      : '<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#9ca3af"><span>Sin foto</span><span style="position:relative;display:inline-block"><button type="button" class="btn" style="background:#f59e0b;width:auto">Subir foto de portada</button><input type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'create\')"></span></div>')
+      : '<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#9ca3af;padding:12px;box-sizing:border-box"><span>Portada del negocio</span><div style="width:100%;max-width:420px">' + photoPickButtonsHtml('nb-cover', "bizCoverStart(this, 'create')", '📷 Tomar portada', '🖼️ Subir portada') + '</div></div>')
     // (v1.6.1) Logo/foto de perfil en la vista previa, como en el perfil
     // del negocio: círculo centrado sobre la portada + botón Subir logo.
     + '<div style="display:flex;justify-content:center;margin-top:-52px"><div style="width:104px;height:104px;border-radius:50%;border:4px solid #fff;background:#e5e7eb;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:#6b7280">'
     + (bizLogo ? '<img src="'+bizLogo+'" style="width:100%;height:100%;object-fit:cover;display:block">' : esc((name||'N')[0]||'N'))
     + '</div></div>'
-    + '<div style="text-align:center"><span style="position:relative;display:inline-block"><button type="button" class="btn ghost small" style="margin-top:8px">'+(bizLogo?'Cambiar logo':'Subir logo')+'</button><input type="file" id="nb-logo-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)"></span></div>'
-    + (bizPhoto ? '<div style="text-align:center"><span style="position:relative;display:inline-block"><button type="button" class="btn ghost small" style="margin-top:8px">Cambiar foto de portada</button><input type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverStart(this, \'create\')"></span></div>' : '')
+    + '<div style="max-width:420px;margin:0 auto">' + photoPickButtonsHtml('nb-logo-input', 'fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)', bizLogo?'📷 Cambiar logo':'📷 Foto del logo', bizLogo?'🖼️ Logo de galería':'🖼️ Logo de galería') + '</div>'
+    + (bizPhoto ? '<div style="max-width:420px;margin:0 auto">' + photoPickButtonsHtml('nb-cover-change', "bizCoverStart(this, 'create')", '📷 Cambiar portada', '🖼️ Portada de galería') + '</div>' : '')
     + '<h2 class="mt">'+esc(name)+'</h2>'
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span class="chip">'+bizTypeLabel(bizCreateType)+'</span>'
     + (bizCategory ? '<span class="chip">'+esc(bizCategory)+'</span>' : '')
@@ -10446,8 +10517,7 @@ async function renderBizManage(){
         + '<label class="mt">¿En qué colonia está tu negocio?</label><select id="be-colony"><option value="">—</option>'+bizZoneOptions(b.colony||'')+'</select>'
         + '<label class="mt">Horario</label><input id="be-schedule" value="'+esc(b.schedule||'')+'" placeholder="Ej. Lunes a sábado, 9 AM a 7 PM">'
         + (b.type==='entrega' ? '<label class="mt">Costo del envío a domicilio</label><input id="be-fee" type="number" min="20" step="5" value="'+(b.delivery_fee!=null?b.delivery_fee:20)+'"><p class="muted mt">De $20 en adelante, de cinco en cinco. El envío es para el mototaxista.</p>' : '')
-        + '<div class="photobox"><b>Foto del negocio</b><div id="be-prev">'+(b.photo?'<img src="'+b.photo+'">':'')+'</div>'
-        + '<input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizPhoto=d; document.getElementById(\'be-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
+        + '<div class="photobox"><b>Foto del negocio</b>' + bizItemPhotoFieldHtml('be-prev', 'bizPhoto', b.photo) + '</div>'
         + '<button class="btn" onclick="bizSaveFicha('+b.id+')">Guardar mi ficha</button><div id="biz-ficha-ok"></div></div>';
       bizPhoto = b.photo || null;
       return;
@@ -10459,17 +10529,18 @@ async function renderBizManage(){
       bizItemPhoto = null; // la foto es por producto/servicio: al repintar la pestaña no queda la del anterior
       tab.innerHTML = '<div class="card white"><h3>'+(isProd?'Productos':'Servicios')+'</h3>'
         + '<p class="muted mt">'+(b.is_premium ? (isProd?'Productos ilimitados · Paquete Premium':'Servicios ilimitados · Paquete Premium') : items.length+' de '+max+' '+(isProd?'productos':'servicios')+' · Versión gratis (con el Paquete Premium son ilimitados)')+'</p>'
-        + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(isProd && it.section?' · '+esc(it.section):'')+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
+        + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(isProd && it.section?' · '+esc(it.section):'')+(isProd && bizSizesOf(it).length?' · Tallas: '+bizSizesOf(it).join(' · '):'')+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
           + '<span><button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+(isProd?'product':'service')+'\','+it.id+')">Editar</button> '
           + '<span id="biz-del-'+(isProd?'product':'service')+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></span></div>'
           + '<div id="biz-del-confirm-'+(isProd?'product':'service')+'-'+it.id+'"></div>'
           + ((bizEditItem && bizEditItem.kind===(isProd?'product':'service') && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '')).join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
         + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd ? (b.style==='bazar' ? 'Ej. Playera' : b.style==='citas' ? 'Ej. Cera para cabello' : 'Ej. Pizza pepperoni') : (b.style==='unas' ? 'Ej. Manicura' : 'Ej. Corte de cabello'))+'">'
         + (isProd ? '<label class="mt">Colección</label>' + bizSectionPickerHtml('bi-section', bizSectionsOf(b, 'product'), '', 'Nombre de la nueva colección… Ej. Gorras') : '')
+        + ((isProd && b.style==='bazar') ? '<label class="mt">Tallas</label>' + bizSizeChipsHtml('bi', b, []) : '')
         + '<label class="mt">Descripción (opcional)</label><input id="bi-desc" placeholder="'+(b.style==='bazar' ? 'Ej. Algodón, talla M' : b.style==='unas' ? 'Ej. Incluye limado y esmaltado' : 'Ej. Con queso y pepperoni')+'">'
         + '<label class="mt">Precio</label><input id="bi-price" type="number" min="1" placeholder="Ej. 120">'
         + (isProd ? '<label class="chk"><input type="checkbox" id="bi-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bi-dur" type="number" min="5" placeholder="30">')
-        + '<div class="photobox"><b>Foto (opcional)</b>' + bizItemPhotoFieldHtml('bi-prev', 'bizItemPhoto', bizItemPhoto) + '</div>'
+        + '<div class="photobox"><b>Foto</b>' + bizItemPhotoFieldHtml('bi-prev', 'bizItemPhoto', bizItemPhoto) + '</div>'
         + '<button class="btn small" onclick="bizAddItem('+b.id+',\''+(isProd?'product':'service')+'\')">Agregar '+(isProd?'producto':'servicio')+'</button></div>';
       return;
     }
@@ -10551,10 +10622,12 @@ async function bizAddItem(id, kind){
   const secEl = document.getElementById('bi-section');
   const section = secEl ? (secEl.value||'').trim() : '';
   if(!name || !price) return toast('Pon el nombre y el precio.');
+  if(!bizItemPhoto) return toast(kind==='product' ? 'Sube una foto del producto para guardarlo.' : 'Sube una foto del servicio para guardarlo.');
   try {
     if(kind==='product'){
       const avail = document.getElementById('bi-avail') ? (document.getElementById('bi-avail').checked ? 1 : 0) : 1;
-      await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizItemPhoto, section });
+      const sizes = (bizManageBiz && bizManageBiz.style==='bazar') ? bizSelectedSizes('bi') : undefined;
+      await api('/api/add-product', { token: store.token, business_id: id, name, price, description: desc, available: avail, image: bizItemPhoto, section, sizes });
     } else {
       const dur = parseInt(($('#bi-dur')||{}).value || '', 10);
       await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizItemPhoto });
@@ -10636,7 +10709,7 @@ function bizEditItemStart(kind, id){
   const src = (bizScreen==='manage' ? bizManageBiz : bizDetailBiz);
   const list = src ? (kind==='product' ? (src.products||[]) : (src.services||[])) : [];
   const it = list.find(x=>x.id===id); if(!it || !src) return toast('No se encontró.');
-  bizEditItem = { kind, id, bizId: src.id, name: it.name, price: it.price, description: it.description||'', section: it.section||'', sections: bizSectionsOf(src, 'product'), duration: it.duration_minutes||'', image: it.image||null, available: (it.available == null ? 1 : it.available) };
+  bizEditItem = { kind, id, bizId: src.id, style: src.style || '', sizes: bizSizesOf(it), name: it.name, price: it.price, description: it.description||'', section: it.section||'', sections: bizSectionsOf(src, 'product'), duration: it.duration_minutes||'', image: it.image||null, available: (it.available == null ? 1 : it.available) };
   bizEditItemPhoto = it.image || null;
   renderNegocios();
 }
@@ -10646,6 +10719,7 @@ function bizEditItemFormHtml(){
   return '<div class="card white" style="margin-top:8px"><h3>Editar '+(isProd?'producto':'servicio')+'</h3>'
     + '<label class="mt">Nombre</label><input id="be2-name" value="'+esc(e.name)+'">'
     + '<label class="mt">Colección</label>' + bizSectionPickerHtml('be2-section', e.sections || [], e.section || '', 'Nombre de la nueva colección… Ej. Gorras')
+    + ((isProd && e.style==='bazar') ? '<label class="mt">Tallas</label>' + bizSizeChipsHtml('be2', (typeof bizDetailBiz!=='undefined' && bizDetailBiz && bizDetailBiz.id===e.bizId) ? bizDetailBiz : ((typeof bizManageBiz!=='undefined' && bizManageBiz && bizManageBiz.id===e.bizId) ? bizManageBiz : { style:'bazar' }), e.sizes || []) : '')
     + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'">'
     + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'">'
     + (isProd ? '' : '<label class="mt">Duración (min, opcional)</label><input id="be2-dur" type="number" min="5" value="'+(e.duration||'')+'">')
@@ -10661,10 +10735,13 @@ async function bizEditItemSave(){
   const secEl = document.getElementById('be2-section');
   const section = secEl ? (secEl.value||'').trim() : '';
   if(!name || !price) return toast('Pon el nombre y el precio.');
+  // (v1.9.4) Foto obligatoria: la que ya tenía cuenta (bizEditItemPhoto
+  // arranca con ella); sin foto no se guarda hasta subir una.
+  if(!bizEditItemPhoto) return toast(e.kind==='product' ? 'Sube una foto del producto para guardarlo.' : 'Sube una foto del servicio para guardarlo.');
   try {
     let updated = null;
     const avail = document.getElementById('be2-avail') ? (document.getElementById('be2-avail').checked ? 1 : 0) : 1;
-    if(e.kind==='product'){ const r = await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, available: avail }); updated = r.product; }
+    if(e.kind==='product'){ const sizes = e.style==='bazar' ? bizSelectedSizes('be2') : undefined; const r = await api('/api/update-product', { token: store.token, product_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, available: avail, sizes }); updated = r.product; }
     else { const dur = parseInt((($('#be2-dur')||{}).value || ''), 10); const r = await api('/api/update-service', { token: store.token, service_id: e.id, name, price, description: desc, section, image: bizEditItemPhoto, duration_minutes: dur || null, available: avail }); updated = r.service; }
     // (v1.7.9) La ficha repinta desde el caché (v1.7.0) y sin esto la foto
     // nueva no se veía hasta recargar ("Sin foto" tras Guardado): se
