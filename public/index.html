@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.7'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.8'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7882,7 +7882,10 @@ const BIZ_STYLES = [
 const BIZ_STYLE_TABS = {
   restaurante: [ { id:'menu', label:'Menú', view:'menu' }, { id:'resenas', label:'Reseñas', view:'reviews' }, { id:'fotos', label:'Fotos', view:'gallery' }, { id:'info', label:'Info', view:'info' } ],
   bazar: [ { id:'catalogo', label:'Catálogo', view:'grid' }, { id:'colecciones', label:'Colecciones', view:'menu' }, { id:'sobre', label:'Sobre nosotros', view:'info' }, { id:'opiniones', label:'Opiniones', view:'reviews' } ],
-  citas: [ { id:'servicios', label:'Servicios', view:'services' }, { id:'cortes', label:'Cortes', view:'services' }, { id:'resenas', label:'Reseñas', view:'reviews' }, { id:'galeria', label:'Galería', view:'gallery' } ],
+  // (v1.8.8) Barbería: Cortes primero (la pestaña Servicios duplicaba
+  // Cortes y se quitó), luego Productos (las barberías venden cera,
+  // aceites, etc.), Galería y al último Reseñas.
+  citas: [ { id:'cortes', label:'Cortes', view:'services' }, { id:'productos', label:'Productos', view:'products' }, { id:'galeria', label:'Galería', view:'gallery' }, { id:'resenas', label:'Reseñas', view:'reviews' } ],
   unas: [ { id:'servicios', label:'Servicios', view:'services-trabajos' }, { id:'galeria', label:'Galería', view:'gallery' }, { id:'opiniones', label:'Opiniones', view:'reviews' } ]
 };
 let bizCreateStyle = 'restaurante'; // estilo elegido en el registro (preseleccionado)
@@ -8115,7 +8118,10 @@ function bizStyledProfileHtml(b, isOwner){
     h += bizBazarGridHtml(b, isOwner);
   } else if(view === 'services'){
     h += bizStyleServiceRowsHtml(b, st, isOwner, tab.id === 'cortes' ? 'Cortes' : 'Servicios');
-    if(st === 'citas') h += bizProfileReviewsHtml(b, true, true);
+    // (v1.8.8) La tarjeta "Calificación y reseñas" ya no va en el
+    // cuerpo del perfil de barbería: vive en la pestaña Reseñas.
+  } else if(view === 'products'){
+    h += bizBarberProductsHtml(b, isOwner);
   } else if(view === 'services-trabajos'){
     h += bizStyleServiceRowsHtml(b, st, isOwner, 'Servicios Populares');
     h += bizProfileTrabajosHtml(b, isOwner);
@@ -8210,8 +8216,33 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
       }).join('') + '</div>';
   }
   if(isOwner){
-    h += '<div onclick="bizProfileShowAdd=\'service\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar servicio</div></div>';
-    if(bizProfileShowAdd) h += bizProfileAddFormHtml(b, 'service');
+    // (v1.8.8) En la pestaña Cortes de barbería la casilla dice
+    // "+ Agregar corte"; en uñas sigue "+ Agregar servicio".
+    const addLabel = title === 'Cortes' ? 'Agregar corte' : 'Agregar servicio';
+    h += '<div onclick="bizProfileShowAdd=\'service\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+addLabel+'</div></div>';
+    if(bizProfileShowAdd==='service') h += bizProfileAddFormHtml(b, 'service');
+  }
+  return h;
+}
+// (v1.8.8) Pestaña Productos de la barbería: cuadrícula con las
+// tarjetas de producto de siempre y, para la dueña, la casilla
+// punteada "+ Agregar producto" con el tono del negocio (misma
+// subida/edición/borrado que en el bazar). El cliente pregunta por
+// WhatsApp, como en el catálogo: el pedido a domicilio sigue siendo
+// solo de negocios de entrega.
+function bizBarberProductsHtml(b, isOwner){
+  const items = b.products||[];
+  const tone = bizToneOf(b);
+  let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Productos</h3>';
+  if(!items.length){
+    h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
+  } else {
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+      + items.map(it=>bizBazarGridCard(b, it, true, isOwner, tone.dark)).join('') + '</div>';
+  }
+  if(isOwner){
+    h += '<div onclick="bizProfileShowAdd=\'product\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar producto</div></div>';
+    if(bizProfileShowAdd==='product') h += bizProfileAddFormHtml(b, 'product');
   }
   return h;
 }
@@ -8253,7 +8284,9 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
         : '<button class="btn small" style="margin-top:8px" onclick="bizCartSet('+it.id+',1)">Agregar</button>';
     } else if(!isProd && b.type==='citas' && it.available!==0){
       h += '<button class="btn small" style="margin-top:8px" onclick="bizWizOpen('+it.id+')">Reservar cita</button>';
-    } else if(b.type==='catalogo'){
+    } else if(b.type==='catalogo' || (isProd && bizStyleOf(b)==='citas')){
+      // (v1.8.8) Productos de barbería: el cliente pregunta por
+      // WhatsApp, igual que en el catálogo del bazar.
       h += '<a class="btn ghost small" style="text-decoration:none;text-align:center;margin-top:8px" href="https://wa.me/'+encodeURIComponent((b.whatsapp||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Hola, vi «'+it.name+'» ('+fmt$(it.price)+') en SanFerGo y me interesa. ¿Me das más información?')+'">Preguntar por WhatsApp</a>';
     }
   }
@@ -8262,17 +8295,19 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
 }
 // (v1.7.4) Pestaña de reseñas: SanFerGo no guarda reseñas escritas,
 // así que se muestra el estado real (seguidores y me gusta) sin
-// inventar calificaciones ni comentarios. Aquí viven ahora los conteos
-// de seguidores/me gusta (v1.7.5: ya no van en la cabecera).
-// (v1.7.5) En citas, la tarjeta compacta lleva dentro el botón
-// degradado "Reservar Turno", como el modelo.
-function bizProfileReviewsHtml(b, compact, withCta){
+// inventar calificaciones ni comentarios. Aquí viven los conteos de
+// seguidores/me gusta (v1.7.5: ya no van en la cabecera).
+// (v1.8.8) En barbería, la tarjeta "Calificación y reseñas" que antes
+// salía en el cuerpo del perfil vive SOLO aquí, en la pestaña
+// Reseñas, con su resumen de estrellas y los seguidores/me gusta.
+function bizProfileReviewsHtml(b, compact){
+  const isBarber = !!(b && b.style === 'citas');
   let h = '';
   if(!compact) h += '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+'>Reseñas</h3>';
-  h += '<div class="card white"><h3>'+(compact ? 'Calificación y reseñas' : 'Reseñas de clientes')+'</h3>'
+  h += '<div class="card white"><h3>'+((compact || isBarber) ? 'Calificación y reseñas' : 'Reseñas de clientes')+'</h3>'
+    + (isBarber && !compact ? '<p class="mt" style="font-size:14px">'+bizRatingParts(b).stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></p>' : '')
     + '<p class="muted mt">Aún no hay reseñas escritas.</p>'
     + '<p class="mt">'+(b.followers||0)+' seguidores · '+(b.likes||0)+' me gusta</p>'
-    + (withCta ? '<button type="button" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})" style="width:100%;margin-top:12px;background:linear-gradient(90deg,#f43f5e,#f97316);color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Reservar Turno</button>' : '')
     + '</div>';
   return h;
 }
@@ -8684,17 +8719,21 @@ async function bizSetItemSection(kind, id, section){
 // productos; los servicios se dan de alta sin apartado.
 function bizProfileAddFormHtml(b, kind){
   const isProd = kind==='product';
+  // (v1.8.8) En barbería el alta de servicio se llama "corte" y los
+  // ejemplos de producto son de barbería (cera, aceites…).
+  const isBarber = !!(b && b.style === 'citas');
+  const itemLabel = isProd ? 'producto' : (isBarber ? 'corte' : 'servicio');
   const sections = bizSectionsOf(b, kind);
-  return '<div class="card white"><h3>Agregar '+(isProd?'producto':'servicio')+'</h3>'
-    + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
-    + (isProd ? '<label class="mt">Apartado</label><input id="bp-section" list="bp-sections" placeholder="Ej. Tacos">'
+  return '<div class="card white"><h3>Agregar '+itemLabel+'</h3>'
+    + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+(isProd ? (isBarber ? 'Ej. Cera para cabello' : 'Ej. Pizza pepperoni') : 'Ej. Corte de cabello')+'">'
+    + (isProd ? '<label class="mt">Apartado</label><input id="bp-section" list="bp-sections" placeholder="'+(isBarber ? 'Ej. Cuidado personal' : 'Ej. Tacos')+'">'
     + '<datalist id="bp-sections">'+sections.map(s=>'<option value="'+esc(s)+'">').join('')+'</datalist>'
-    + '<p class="muted">Escribe un apartado nuevo (Ej. Tacos, Bebidas) o elige uno que ya tengas.</p>' : '')
-    + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="Ej. Con queso y pepperoni">'
+    + '<p class="muted">Escribe un apartado nuevo ('+(isBarber ? 'Ej. Cuidado personal, Barba' : 'Ej. Tacos, Bebidas')+') o elige uno que ya tengas.</p>' : '')
+    + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="'+(isBarber ? (isProd ? 'Ej. Fijación fuerte, 100 g' : 'Ej. Con navaja y toalla caliente') : 'Ej. Con queso y pepperoni')+'">'
     + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="120">'
     + (isProd ? '<label class="chk"><input type="checkbox" id="bp-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bp-dur" type="number" min="5" placeholder="30">')
     + '<div class="photobox"><b>Foto (opcional)</b><div id="bp-prev"></div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizProfileItemPhoto=d; document.getElementById(\'bp-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
-    + '<button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">Agregar '+(isProd?'producto':'servicio')+'</button></div>';
+    + '<button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">Agregar '+itemLabel+'</button></div>';
 }
 async function bizProfileAddItem(id, kind){
   const name = ($('#bp-name').value||'').trim(), desc = ($('#bp-desc').value||'').trim(), price = parseFloat($('#bp-price').value);
@@ -8713,7 +8752,7 @@ async function bizProfileAddItem(id, kind){
       await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizProfileItemPhoto });
     }
     bizProfileItemPhoto = null; bizProfileShowAdd = null;
-    toast(kind==='product' ? 'Producto agregado.' : 'Servicio agregado.');
+    toast(kind==='product' ? 'Producto agregado.' : (bizDetailBiz && bizDetailBiz.style==='citas' ? 'Corte agregado.' : 'Servicio agregado.'));
     renderBizDetail(true);
   } catch(e){ toast(e.message); }
 }
