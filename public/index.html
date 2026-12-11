@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.9.8'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.9'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7524,6 +7524,7 @@ async function adminViewBizCatalog(id){
    publicidad gratis. Topes gratis: 10 productos, 10 servicios,
    30 pedidos/citas al mes. */
 let bizScreen = 'main', bizCurrent = null, bizCreateType = 'entrega', bizCategory = 'Panadería', bizCart = {}, bizPhoto = null, bizLogo = null, bizItemPhoto = null, bizFromAdmin = false, bizStep = 0;
+let nbPhotoPick = null; // (v1.9.9) apartado de foto abierto en la vista previa del registro: null | 'cover' | 'logo' (Cámara/Galería solo tras tocar Agregar portada/logo, usuario 2026-12-11)
 let bizOrderShow = false, bizOrderDone = null;
 let bizWiz = null; // (v1.8.3 wizard) asistente de reserva de citas en 4 pasos, o null fuera de él: {step, serviceIds, date, time, name, phone, showMonth, calYear, calMonth, dayAppts, dayCache, busy}
 function bizTypeLabel(t){ return t==='entrega' ? 'Pedir a domicilio' : t==='catalogo' ? 'Catálogo y contacto' : 'Reservar cita'; }
@@ -9244,6 +9245,7 @@ function bizCoverBack(){
   bizScreen = 'detail'; renderBizDetail();
 }
 function bizCoverBackToCreate(){
+  nbPhotoPick = null;
   const d = bizCoverDraft || {};
   bizCoverDraft = null;
   bizScreen = 'create';
@@ -10282,7 +10284,7 @@ function renderBizCreateForm(){
   // el tipo y el estilo se asignan solos según la categoría. Sin
   // secciones al crear: se crean después desde el
   // perfil de cada tipo de negocio, como ya se podía.
-  bizPhoto = null; bizLogo = null; nbDays = [0,1,2,3,4,5]; nbOpenMin = 540; nbCloseMin = 1140;
+  bizPhoto = null; bizLogo = null; nbPhotoPick = null; nbDays = [0,1,2,3,4,5]; nbOpenMin = 540; nbCloseMin = 1140;
   if(!BIZ_CATEGORIES.includes(bizCategory)) bizCategory = 'Panadería';
   bizCreateType = bizTypeForCat(bizCategory);
   bizCreateStyle = bizStyleForCat(bizCategory);
@@ -10396,14 +10398,27 @@ function renderNbPreview(){
   box.innerHTML = '<h3 class="mt2">Así se verá tu negocio</h3>'
     + '<div class="card white">'
     + (bizPhoto ? '<img src="'+bizPhoto+'" style="width:100%;height:192px;object-fit:cover;border-radius:14px;display:block">'
-      : '<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#9ca3af;padding:12px;box-sizing:border-box"><span>Portada del negocio</span><div style="width:100%;max-width:420px">' + photoPickButtonsHtml('nb-cover', "bizCoverStart(this, 'create')", '📷 Tomar portada', '🖼️ Subir portada') + '</div></div>')
+      : '<div style="height:192px;background:#f3f4f6;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#9ca3af;padding:12px;box-sizing:border-box"><span>Portada del negocio</span></div>')
     // (v1.6.1) Logo/foto de perfil en la vista previa, como en el perfil
     // del negocio: círculo centrado sobre la portada + botón Subir logo.
     + '<div style="display:flex;justify-content:center;margin-top:-52px"><div style="width:104px;height:104px;border-radius:50%;border:4px solid #fff;background:#e5e7eb;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:#6b7280">'
     + (bizLogo ? '<img src="'+bizLogo+'" style="width:100%;height:100%;object-fit:cover;display:block">' : esc((name||'N')[0]||'N'))
     + '</div></div>'
-    + '<div style="max-width:420px;margin:0 auto">' + photoPickButtonsHtml('nb-logo-input', 'fileToPhoto(this, d=>{bizLogo=d; renderNbPreview();}, true)', bizLogo?'📷 Cambiar logo':'📷 Foto del logo', bizLogo?'🖼️ Logo de galería':'🖼️ Logo de galería') + '</div>'
-    + (bizPhoto ? '<div style="max-width:420px;margin:0 auto">' + photoPickButtonsHtml('nb-cover-change', "bizCoverStart(this, 'create')", '📷 Cambiar portada', '🖼️ Portada de galería') + '</div>' : '')
+    // (v1.9.9) Botones limpios como en el perfil (Cambiar portada /
+    // logo): dos botones Agregar/Cambiar y Cámara/Galería solo dentro
+    // del apartado abierto al tocar uno (antes cuatro botones grandes
+    // truncados, usuario: "súper feas").
+    + '<div style="display:flex;gap:8px;max-width:420px;margin:8px auto 0">'
+    + '<button type="button" onclick="nbPhotoPick=nbPhotoPick===\'cover\'?null:\'cover\';renderNbPreview()" style="flex:1;min-width:0;border:2px dashed #86c79b;border-radius:14px;background:#fff;color:#0f7a3d;font-weight:700;font-size:13px;padding:12px 6px;cursor:pointer;white-space:nowrap">+ '+(bizPhoto?'Cambiar portada':'Agregar portada')+'</button>'
+    + '<button type="button" onclick="nbPhotoPick=nbPhotoPick===\'logo\'?null:\'logo\';renderNbPreview()" style="flex:1;min-width:0;border:2px dashed #86c79b;border-radius:14px;background:#fff;color:#0f7a3d;font-weight:700;font-size:13px;padding:12px 6px;cursor:pointer;white-space:nowrap">+ '+(bizLogo?'Cambiar logo':'Agregar logo')+'</button>'
+    + '</div>'
+    + (nbPhotoPick ? '<div class="card white" style="margin-top:10px"><h3>'+(nbPhotoPick==='cover'?(bizPhoto?'Cambiar portada':'Agregar portada'):(bizLogo?'Cambiar logo':'Agregar logo'))+'</h3>'
+      + '<div class="photobox"><b>Foto</b>'
+      + (nbPhotoPick==='cover'
+        ? photoPickButtonsHtml('nb-cover', "bizCoverStart(this, 'create')", '📷 Cámara', '🖼️ Galería')
+        : photoPickButtonsHtml('nb-logo-input', 'fileToPhoto(this, d=>{bizLogo=d; nbPhotoPick=null; renderNbPreview();}, true)', '📷 Cámara', '🖼️ Galería'))
+      + '</div>'
+      + '<div class="btnrow"><button class="btn ghost small" onclick="nbPhotoPick=null;renderNbPreview()">Cancelar</button></div></div>' : '')
     + '<h2 class="mt">'+esc(name)+'</h2>'
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span class="chip">'+bizTypeLabel(bizCreateType)+'</span>'
     + (bizCategory ? '<span class="chip">'+esc(bizCategory)+'</span>' : '')
