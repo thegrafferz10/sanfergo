@@ -1282,7 +1282,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.7' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.8' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2183,7 +2183,9 @@ async function api(req, res, pathname) {
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden agregar productos.' });
-    if (b.type === 'citas') return send(res, 400, { ok: false, error: 'Un negocio de citas vende servicios, no productos.' });
+    // (v1.8.8) La barbería (tipo citas + estilo citas) sí vende
+    // productos en su pestaña Productos; uñas sigue solo con servicios.
+    if (b.type === 'citas' && b.style !== 'citas') return send(res, 400, { ok: false, error: 'Un negocio de citas vende servicios, no productos.' });
     if (!businessIsPremium(b) && businessProducts(b.id).length >= FREE_BIZ_MAX_PRODUCTS) return send(res, 400, { ok: false, error: `La versión gratis permite hasta ${FREE_BIZ_MAX_PRODUCTS} productos por negocio. Activa el paquete Premium ($100 al mes) para productos ilimitados.` });
     const name = String(body.name || '').trim();
     const price = Number(body.price);
