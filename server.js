@@ -685,6 +685,14 @@ const FREE_BIZ_MAX_MONTHLY = 30;
 // SIEMPRE separados; la entrega es un mandado normal que pide el negocio.
 const BIZ_DELIVERY_FEE = 20;
 const BIZ_TYPES = ['entrega', 'catalogo', 'citas'];
+// (v1.9.7) Registro sin paso de tipo: 21 categorías y el tipo/estilo se
+// derivan de la categoría (mismo mapa que el cliente). Un cliente viejo
+// que mande type válido no se rompe: si la categoría es conocida manda
+// el mapa; si no, se respeta el type recibido.
+const BIZ_CAT_TYPE = {'Panadería':'entrega','Comida':'entrega','Tienda / Abarrotes':'entrega','Carnicería':'entrega','Frutas y Verduras':'entrega','Farmacia':'entrega','Uñas':'citas','Pestañas':'citas','Peluquería / Barbería':'citas','Belleza':'citas','Taller / Mecánico':'citas','Gimnasio':'citas','Bazar / Ropa':'catalogo','Ferretería':'catalogo','Papelería':'catalogo','Lavandería':'catalogo','Florería y Regalos':'catalogo','Mascotas':'catalogo','Celulares':'catalogo','Servicios y Oficios':'catalogo','Otro':'catalogo'};
+const BIZ_CAT_STYLE = {'Uñas':'unas','Pestañas':'unas','Belleza':'unas','Peluquería / Barbería':'citas','Taller / Mecánico':'citas','Gimnasio':'citas'};
+function bizTypeForCatSrv(c){ return BIZ_CAT_TYPE[c] || null; }
+function bizStyleForCatSrv(c){ const t = bizTypeForCatSrv(c); return BIZ_CAT_STYLE[c] || (t==='entrega' ? 'restaurante' : t==='citas' ? 'citas' : 'bazar'); }
 const BIZ_STYLES = ['restaurante', 'bazar', 'citas', 'unas']; // v1.7.4: estilos del perfil (NULL = diseño genérico actual)
 function bizStyleOrNull(v){ const s = String(v || '').trim(); return BIZ_STYLES.includes(s) ? s : null; }
 const BIZ_TONES = ['rosa', 'verde', 'azul', 'morado', 'naranja', 'rojo', 'dorado', 'negro']; // v1.8.6: tonos elegibles del perfil de citas/uñas
@@ -1348,7 +1356,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.6' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.7' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2106,27 +2114,28 @@ async function api(req, res, pathname) {
     out.active_ad_formats = db.prepare(`SELECT DISTINCT format FROM business_ads WHERE business_id=? AND status='aprobado'`).all(b.id).map(r => r.format);
     return send(res, 200, { ok: true, business: out });
   }
-  // Crear un negocio = mandar solicitud: al crear se pregunta de qué tipo
-  // es (entrega, catalogo o citas). Gratis: SOLO un negocio por cuenta.
+  // Crear un negocio = mandar solicitud. (v1.9.7) Ya no se pregunta el
+  // tipo: se deriva de la categoría. Gratis: SOLO un negocio por cuenta.
   if (pathname === '/api/request-business') {
     const a = accountFromToken(body.token);
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     const name = String(body.name || '').trim();
-    const type = String(body.type || '').trim();
-    if (!BIZ_TYPES.includes(type)) return send(res, 400, { ok: false, error: 'Elige el tipo de negocio: entrega, catálogo o citas.' });
+    const categoryIn = String(body.category || '').trim().slice(0, 60) || null;
+    const type = bizTypeForCatSrv(categoryIn) || String(body.type || '').trim();
+    if (!BIZ_TYPES.includes(type)) return send(res, 400, { ok: false, error: 'Elige la categoría de tu negocio.' });
     if (name.length < 2 || name.length > 80) return send(res, 400, { ok: false, error: 'Pon el nombre del negocio.' });
     const whatsapp = String(body.whatsapp || '').trim();
     if (!whatsapp) return send(res, 400, { ok: false, error: 'Pon el WhatsApp del negocio.' });
     if (!businessIsPremium({ premium_until: (db.prepare('SELECT premium_until FROM businesses WHERE owner_account_id=? AND premium_until IS NOT NULL ORDER BY premium_until DESC LIMIT 1').get(a.id) || {}).premium_until }) && ownerBusinessCount(a.id) >= FREE_BIZ_LIMIT) {
       return send(res, 400, { ok: false, error: 'La versión gratis permite crear solo un negocio por cuenta. Activa el paquete Premium ($100 al mes) para crear más negocios.' });
     }
-    const category = String(body.category || '').trim().slice(0, 60) || null;
+    const category = categoryIn;
     const colony = String(body.colony || '').trim().slice(0, 60) || null;
     const schedule = String(body.schedule || '').trim().slice(0, 120) || null;
     let deliveryFee = Number(body.delivery_fee);
     if (!Number.isFinite(deliveryFee)) deliveryFee = BIZ_DELIVERY_FEE;
     deliveryFee = Math.max(20, Math.round(deliveryFee / 5) * 5); // de $20 en adelante, de cinco en cinco
-    const style = bizStyleOrNull(body.style) || 'restaurante'; // v1.7.5: estilo elegido en el registro; por defecto 'restaurante' (ningún negocio nace con el diseño genérico viejo)
+    const style = bizStyleOrNull(body.style) || bizStyleForCatSrv(category); // v1.9.7: estilo preseleccionado según la categoría si el cliente no manda uno válido
     const r = db.prepare(`INSERT INTO businesses (owner_account_id, name, type, description, whatsapp, photo, logo, status, open, category, colony, schedule, delivery_fee, style)
       VALUES (?,?,?,?,?,?,?, 'pendiente', 1, ?,?,?,?,?)`).run(a.id, name, type, String(body.description || '').trim() || null, whatsapp, body.photo || null, body.logo || null, category, colony, schedule, deliveryFee, style);
     return send(res, 200, { ok: true, pending: true, message: 'Tu solicitud se mandó al administrador. Cuando la active, tu negocio aparecerá en Negocios.', business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(r.lastInsertRowid)) });
@@ -3907,6 +3916,65 @@ function sendBizItemPage(res, kind, id){
   return res.end(html);
 }
 
+// ---- Enlace directo a negocio (v1.9.7) ----
+// El botón de contacto del perfil manda /negocio/:id en el mensaje:
+// abre la ficha del negocio (foto, nombre, categoría) con og:image de
+// su portada/logo para la vista previa de WhatsApp, y «Ver en
+// SanFerGo» entra a la app abriendo su perfil (/?negocio=:id).
+function bizForLink(id){
+  const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(id);
+  if (!b || b.status !== 'activo') return null;
+  return b;
+}
+function sendBizPhoto(res, id){
+  const b = bizForLink(id);
+  const img = b ? String(b.photo || b.logo || '') : '';
+  const m = img.match(/^data:([^;,]+);base64,(.+)$/s);
+  if (!m) {
+    const file = path.join(PUBLIC_DIR, 'og-image.jpg');
+    if (fs.existsSync(file)) {
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' });
+      return fs.createReadStream(file).pipe(res);
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('No encontrado');
+  }
+  const buf = Buffer.from(m[2], 'base64');
+  res.writeHead(200, { 'Content-Type': m[1], 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=3600' });
+  return res.end(buf);
+}
+function sendBizPage(res, id){
+  const b = bizForLink(id);
+  if (!b) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>SanFerGo</title></head><body><p>Este negocio ya no está disponible en SanFerGo.</p><p><a href="https://sanfernandogo.com">Ir a SanFerGo</a></p></body></html>'); }
+  const pageUrl = 'https://sanfernandogo.com/negocio/' + b.id;
+  const imgUrl = pageUrl + '/foto';
+  const title = b.name + ' en SanFerGo';
+  const desc = (b.category ? b.category + ' · ' : '') + b.name + ' en SanFerGo (San Fernando, Chiapas).';
+  const msg = 'Hola, vi tu negocio en SanFerGo 👀\n🏪 ' + b.name + '\nQuiero más información, ¿me ayudas?\n👉 ' + pageUrl;
+  const wa = 'https://wa.me/' + waPhoneSrv(b.whatsapp) + '?text=' + encodeURIComponent(msg);
+  const html = '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<title>' + escHtmlSrv(title) + '</title>'
+    + '<meta name="description" content="' + escHtmlSrv(desc) + '">'
+    + '<meta property="og:title" content="' + escHtmlSrv(title) + '">'
+    + '<meta property="og:description" content="' + escHtmlSrv(desc) + '">'
+    + '<meta property="og:image" content="' + imgUrl + '">'
+    + '<meta property="og:url" content="' + pageUrl + '">'
+    + '<meta property="og:type" content="website">'
+    + '<meta name="twitter:card" content="summary_large_image">'
+    + '</head><body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;margin:0;background:#fff;color:#111827">'
+    + '<main style="max-width:560px;margin:0 auto;padding:16px">'
+    + '<p style="font-weight:800;color:#0f7a3d;margin:4px 0 12px">SanFerGo · ' + escHtmlSrv(b.name) + '</p>'
+    + '<img src="/negocio/' + b.id + '/foto" alt="' + escHtmlSrv(b.name) + '" style="width:100%;max-height:420px;object-fit:cover;border-radius:16px;display:block;background:#f3f4f6">'
+    + '<h1 style="font-size:26px;margin:16px 0 4px">' + escHtmlSrv(b.name) + '</h1>'
+    + (b.category ? '<p style="color:#6b7280;margin:4px 0">' + escHtmlSrv(b.category) + ' · San Fernando, Chiapas</p>' : '<p style="color:#6b7280">San Fernando, Chiapas</p>')
+    + (b.description ? '<p style="color:#6b7280;line-height:1.45">' + escHtmlSrv(b.description) + '</p>' : '')
+    + '<a href="' + wa + '" style="display:block;text-align:center;background:#25D366;color:#fff;font-weight:800;text-decoration:none;border-radius:14px;padding:16px;margin-top:16px;font-size:17px">Contactar por WhatsApp</a>'
+    + '<a href="https://sanfernandogo.com/?negocio=' + b.id + '" style="display:block;text-align:center;color:#0f7a3d;font-weight:700;text-decoration:none;padding:14px">Ver en SanFerGo</a>'
+    + '</main></body></html>';
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  return res.end(html);
+}
+
 // ---- Archivos estáticos ----
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const server = http.createServer(async (req, res) => {
@@ -3919,6 +3987,11 @@ const server = http.createServer(async (req, res) => {
     if (itemLink && req.method === 'GET') {
       if (itemLink[3]) return sendBizItemPhoto(res, itemLink[1], parseInt(itemLink[2], 10));
       return sendBizItemPage(res, itemLink[1], parseInt(itemLink[2], 10));
+    }
+    const bizLink = pathname.match(/^\/negocio\/(\d+)(\/foto)?$/);
+    if (bizLink && req.method === 'GET') {
+      if (bizLink[2]) return sendBizPhoto(res, parseInt(bizLink[1], 10));
+      return sendBizPage(res, parseInt(bizLink[1], 10));
     }
     if (pathname === '/') pathname = '/index.html';
     if (pathname === '/privacidad') pathname = '/privacidad.html';
