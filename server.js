@@ -353,6 +353,16 @@ CREATE TABLE IF NOT EXISTS payment_claims (
   status TEXT DEFAULT 'pendiente',
   created_at TEXT DEFAULT (datetime('now')), resolved_at TEXT
 );
+-- Colecciones de productos (v1.9.3): entidades REALES y persistentes.
+-- Una colección existe si la dueña la creó directo en Colecciones o
+-- al subir/editar un producto con un nombre nuevo; aunque quede vacía
+-- sigue existiendo (encabezado en Colecciones + opción en el alta).
+CREATE TABLE IF NOT EXISTS business_collections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  business_id INTEGER NOT NULL, name TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(business_id, name)
+);
 CREATE TABLE IF NOT EXISTS business_ads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   business_id INTEGER NOT NULL, image TEXT NOT NULL, text TEXT,
@@ -436,6 +446,13 @@ addCol('business_products', 'available', 'INTEGER DEFAULT 1');
 addCol('business_products', 'description', 'TEXT');
 addCol('business_services', 'available', 'INTEGER DEFAULT 1');
 addCol('business_services', 'description', 'TEXT');
+// (v1.9.3) Los apartados que los productos ya traían se vuelven
+// colecciones persistentes (si se borra el último producto, la
+// colección no desaparece).
+try { db.exec(`INSERT OR IGNORE INTO business_collections (business_id, name)
+  SELECT business_id, TRIM(section) FROM business_products
+  WHERE section IS NOT NULL AND TRIM(section) <> ''
+  GROUP BY business_id, TRIM(section)`); } catch (e) { /* tabla nueva en bases viejas */ }
 addCol('business_orders', 'delivery_zone', 'TEXT');
 addCol('business_orders', 'delivery_address', 'TEXT');
 addCol('business_orders', 'payment_method', 'TEXT');
@@ -891,6 +908,14 @@ function resolvePaymentClaims(kind, id){
   db.prepare(`UPDATE payment_claims SET status='activado', resolved_at=? WHERE kind=? AND ${col}=? AND status='pendiente'`).run(new Date().toISOString(), kind, id);
 }
 function businessProducts(bid) { return db.prepare('SELECT * FROM business_products WHERE business_id=? ORDER BY id ASC').all(bid); }
+// (v1.9.3) Colecciones persistentes del negocio (nombres, en orden de creación).
+function businessCollections(bid) { return db.prepare('SELECT name FROM business_collections WHERE business_id=? ORDER BY id ASC').all(bid).map(r => r.name); }
+function ensureBusinessCollection(bid, name) {
+  const n = String(name || '').trim().slice(0, 60);
+  if (!n) return null;
+  db.prepare('INSERT OR IGNORE INTO business_collections (business_id, name) VALUES (?,?)').run(bid, n);
+  return n;
+}
 function businessServices(bid) { return db.prepare('SELECT * FROM business_services WHERE business_id=? ORDER BY id ASC').all(bid); }
 // v1.6.0: seguidores, me gusta y fotos del perfil del negocio.
 function businessFollowers(bid) { const r = db.prepare('SELECT COUNT(*) c FROM business_follows WHERE business_id=?').get(bid); return r ? r.c : 0; }
@@ -909,6 +934,7 @@ function publicBusiness(b) {
     open: effectiveOpen, open_manual: effectiveOpen, is_premium: premium ? 1 : 0,
     premium_badge: premium ? '★ Premium · Verificado' : null,
     products: businessProducts(b.id), services: businessServices(b.id),
+    collections: businessCollections(b.id),
     followers: businessFollowers(b.id), likes: businessLikes(b.id),
     photos: businessPhotos(b.id) };
 }
@@ -1318,7 +1344,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.2' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.3' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2252,7 +2278,24 @@ async function api(req, res, pathname) {
     if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del producto.' });
     const section = String(body.section || '').trim().slice(0, 60) || null; // v1.6.0: apartado del menú
     const r = db.prepare('INSERT INTO business_products (business_id, name, price, image, available, description, section) VALUES (?,?,?,?,?,?,?)').run(b.id, name, price, body.image || null, body.available === 0 ? 0 : 1, String(body.description || '').trim() || null, section);
-    return send(res, 200, { ok: true, product: db.prepare('SELECT * FROM business_products WHERE id=?').get(r.lastInsertRowid) });
+    if (section) ensureBusinessCollection(b.id, section); // v1.9.3: nombre nuevo = colección creada
+    return send(res, 200, { ok: true, product: db.prepare('SELECT * FROM business_products WHERE id=?').get(r.lastInsertRowid), collections: businessCollections(b.id) });
+  }
+  // (v1.9.3) Crear una colección SOLO la colección (sin producto):
+  // queda persistente aunque esté vacía. Duplicada = no-op amable.
+  if (pathname === '/api/add-collection') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden crear colecciones.' });
+    const name = String(body.name || '').trim().slice(0, 60);
+    if (!name) return send(res, 400, { ok: false, error: 'Pon el nombre de la colección.' });
+    const existed = businessCollections(b.id).includes(name);
+    ensureBusinessCollection(b.id, name);
+    return send(res, 200, { ok: true, created: !existed, existed, name, collections: businessCollections(b.id),
+      message: existed ? 'Esa colección ya existe.' : 'Colección creada.' });
   }
   if (pathname === '/api/set-product-available') {
     const a = accountFromToken(body.token);
@@ -2311,7 +2354,8 @@ async function api(req, res, pathname) {
       body.section != null ? (String(body.section).trim().slice(0, 60) || null) : pr.section,
       body.available != null ? (body.available ? 1 : 0) : pr.available,
       body.product_id);
-    return send(res, 200, { ok: true, product: db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id) });
+    if (body.section != null) ensureBusinessCollection(pr.business_id, body.section); // v1.9.3
+    return send(res, 200, { ok: true, product: db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id), collections: businessCollections(pr.business_id) });
   }
   if (pathname === '/api/add-service') {
     const a = accountFromToken(body.token);
@@ -2574,6 +2618,7 @@ async function api(req, res, pathname) {
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden cambiarlo.' });
     const section = String(body.section || '').trim().slice(0, 60) || null;
     db.prepare('UPDATE business_products SET section=? WHERE id=?').run(section, pr.id);
+    if (section) ensureBusinessCollection(pr.business_id, section); // v1.9.3
     return send(res, 200, { ok: true, product: db.prepare('SELECT * FROM business_products WHERE id=?').get(pr.id) });
   }
   if (pathname === '/api/set-service-section') {
