@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.1'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7604,24 +7604,22 @@ function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail
   closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
-  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; bizAskCollection = false; bizPresetCollection = null; bizProfileShowAddPhoto = null; bizDetailStale = true; go('negocios'); }
+  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; bizAskCollection = false; bizPresetCollection = null; bizProfileShowAddPhoto = null; bizProductScreen = null; bizDetailStale = true; go('negocios'); }
 // (v1.6.2) "Administrar" va directo al perfil del negocio, sin la pantalla
 // intermedia: con 1 negocio abre su perfil; sin negocio abre el registro;
-// con varios muestra la lista para elegir.
-// (v1.7.6) Con 1 negocio Y posibilidad de crear más (Premium o admin), ir
-// a la lista "Administrar negocio" donde vive "+ Crear otro negocio": con
-// 1 negocio ese botón no tenía camino para llegar. Con 1 negocio gratis se
-// sigue abriendo el perfil directo.
+// con varios muestra la lista para elegir (y ahí "Administrar" también
+// abre el perfil directo, no el panel de Pedidos).
+// (v1.10.2, usuario 2026-12-11) Con 1 negocio SIEMPRE al perfil, también
+// Premium/admin (antes caían en la lista y de ahí al panel de Pedidos:
+// "quiero que se vaya directo al perfil"). Pedidos/Productos/
+// Estadísticas/Premium y "+ Crear otro negocio" viven en Configuración
+// del perfil.
 async function openMyBusiness(){
   if(!myAccount){ toast('Primero inicia sesión.'); openLogin('login'); return; }
   try {
     const j = await api('/api/my-businesses?token=' + encodeURIComponent(store.token));
     const list = j.businesses || [];
-    if(list.length === 1){
-      const canCreateMore = (myAccount && myAccount.role==='admin') || !!list[0].is_premium;
-      if(canCreateMore){ bizScreen='mine'; renderNegocios(); return; }
-      openBusiness(list[0].id); return;
-    }
+    if(list.length === 1){ openBusiness(list[0].id); return; }
     if(!list.length){ bizScreen='create'; renderNegocios(); return; }
     bizScreen='mine'; renderNegocios();
   } catch(e){ toast(e.message); }
@@ -8129,7 +8127,11 @@ function bizSecStyle(b, extra){ return ' style="'+(extra||'')+((bizIsCitasStyle(
 // restaurante y bazar: mismo flujo de alta, tono del negocio.
 function bizAddTileHtml(b, kind, label, inGrid){
   const tone = bizToneOf(b);
-  return '<div onclick="bizPresetCollection=null;bizAskCollection=false;bizProfileShowAddPhoto=null;bizProfileShowAdd=\''+kind+'\';renderBizDetail()" style="'+(inGrid?'':'margin-top:10px;')+'border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+label+'</div></div>';
+  // (v1.10.2) Agregar PRODUCTO abre su pantalla propia (con vista
+  // previa arriba), ya no el formulario abajo en el perfil. Agregar
+  // servicio sigue como estaba (apartado en el perfil).
+  const fn = kind==='product' ? 'bizOpenAddProduct()' : 'bizPresetCollection=null;bizAskCollection=false;bizProfileShowAddPhoto=null;bizProfileShowAdd=\''+kind+'\';renderBizDetail()';
+  return '<div onclick="'+fn+'" style="'+(inGrid?'':'margin-top:10px;')+'border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+label+'</div></div>';
 }
 // (v1.7.5) Saca la hora de cierre del horario en texto ("Martes y
 // Jueves, 9 AM a 7 PM" → "19:00"; "Cierra a las 20:00" → "20:00").
@@ -8253,6 +8255,13 @@ function bizPickAdPopup(b){
   if(!arr.length) return null;
   return arr[Math.floor(Math.random() * arr.length)];
 }
+// (v1.10.2) Pantalla propia de Agregar/Editar producto (usuario
+// 2026-12-11: el formulario ya no va abajo en el perfil). `var` y no
+// `let`: las pruebas vm cortan esta zona y `let` duplicado rompería.
+var bizProductScreen = null; // null | 'add' | 'edit'
+var bizProductFrom = 'detail'; // 'detail' (perfil) | 'manage' (panel)
+var bizProductScrollY = 0; // scroll del perfil al abrir la pantalla
+var bizProductScrollRestore = null; // scroll a restaurar al volver
 // (v1.7.0) Pinta la ficha del negocio con los datos ya cargados, sin
 // pedir nada ni borrar la página: la usan el primer render y todos los
 // repintados desde el caché (engranaje, Seguir/Me gusta, editores).
@@ -8260,6 +8269,14 @@ function paintBizDetail(b){
   const box = $('#biz-detail'); if(!box) return;
     const isMine = !!(myAccount && b.owner_account_id === myAccount.id);
     const isOwner = !!b.is_owner;
+    // (v1.10.2) Agregar/Editar producto es pantalla completa: SOLO el
+    // formulario con su vista previa (sin cabecera del perfil ni barra
+    // fija "Ver Menú y Ordenar" encima). Si ya está pintada no se
+    // repinta: un refetch o el sondeo no borra lo que la dueña escribe.
+    if(bizProductScreen && isOwner){
+      if(!document.getElementById('biz-product-screen')) box.innerHTML = bizProductScreenHtml(b);
+      return;
+    }
     const waMsg = bizContactWaMsg(b); // (v1.9.7) mensaje de contacto con enlace directo al negocio (antes era muy simple y sin enlace)
     const waLink = bizWaLink(b, waMsg);
     const mapsUrl = bizMapsUrl(b); // (v1.8.9) pin exacto si existe; si no, la colonia como antes
@@ -8296,6 +8313,9 @@ function paintBizDetail(b){
     box.innerHTML = html;
     if(b.type==='entrega') renderBizCart(b);
     scrollBizMenu();
+    // (v1.10.2) Al volver de Agregar/Editar producto el perfil queda
+    // donde estaba (scroll guardado al abrir la pantalla).
+    if(bizProductScrollRestore != null){ const y = bizProductScrollRestore; bizProductScrollRestore = null; window.scrollTo(0, y); }
     // (v1.8.4) Dueña de citas: trae cuántas citas hay por confirmar y
     // prende la bolita del botón "Ver citas" (si falla, no se ve bolita
     // y el perfil sigue normal).
@@ -8407,30 +8427,44 @@ function bizStyleMenuGridHtml(b, isOwner){
     if(name && !groups.some(g=>g.section===name)) groups.push({ section:name, items:[] });
   }
   const priceColor = b.accent_color ? bizToneOf(b).dark : '#16a34a';
+  // (v1.10.2) Apartado vacío: la DUEÑA lo ve como encabezado con su
+  // casilla "+ Agregar producto" (usuario: creó "Extras" y no se veía
+  // en su Menú); el CLIENTE no ve apartados vacíos. Y el Menú general
+  // (Sin apartado) SIEMPRE tiene su propia casilla para la dueña,
+  // aunque ya existan apartados: productos al menú general Y productos
+  // dentro de cada apartado (usuario 2026-12-11).
+  const plain = groups.find(g=>!g.section) || { section:'', items:[] };
+  const secs = groups.filter(g=>g.section && (isOwner || g.items.length));
   let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Menú</h3>';
-  if(!groups.length){
+  if(!items.length && !secs.length){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
-    if(isOwner) h += bizAddTileHtml(b, 'product', 'Agregar producto');
-  } else {
-    h += groups.map((g,gi)=>{
-      const title = g.section || (gi===0 ? 'Platos Populares' : '');
-      let s = title ? '<h4 class="mt2">'+esc(title)+'</h4>' : '';
-      if(g.items.length){
-        s += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
-          + g.items.map(it=>bizBazarGridCard(b, it, true, isOwner, priceColor)).join('')
-          + ((isOwner && gi===groups.length-1) ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '') + '</div>';
-      } else if(isOwner){
-        s += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
-          + bizAddToCollectionTileHtml(b, g.section) + '</div>';
-      } else {
-        s += '<p class="muted" style="margin-top:6px">Aún no hay productos en este apartado.</p>';
-      }
-      return s;
-    }).join('');
   }
+  if(plain.items.length){
+    h += '<h4 class="mt2">Platos Populares</h4>'
+      + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+      + plain.items.map(it=>bizBazarGridCard(b, it, true, isOwner, priceColor)).join('')
+      + (isOwner ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '') + '</div>';
+  } else if(isOwner){
+    // Menú general vacío (puede haber apartados): su casilla sigue ahí.
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+      + bizAddTileHtml(b, 'product', 'Agregar producto', true) + '</div>';
+  }
+  h += secs.map(g=>{
+    let s = '<h4 class="mt2" data-biz-section="'+esc(g.section)+'">'+esc(g.section)+'</h4>';
+    if(g.items.length){
+      s += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+        + g.items.map(it=>bizBazarGridCard(b, it, true, isOwner, priceColor)).join('')
+        + (isOwner ? bizAddToCollectionTileHtml(b, g.section) : '') + '</div>';
+    } else if(isOwner){
+      s += '<p class="muted" style="margin-top:6px">Aún no hay productos en este apartado.</p>'
+        + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+        + bizAddToCollectionTileHtml(b, g.section) + '</div>';
+    }
+    return s;
+  }).join('');
   if(isOwner) h += bizCreateCollectionTileHtml(b, 'Agregar apartado');
   if(isOwner && bizAskCollection) h += bizAskCollectionFormHtml(b);
-  if(isOwner && bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
+  if(isOwner && bizProfileShowAdd==='service') h += bizProfileAddFormHtml(b, 'service');
   return h;
 }
 // (v1.7.5) Servicios de citas/uñas en filas compactas, como el modelo.
@@ -8510,8 +8544,8 @@ function bizBarberProductsHtml(b, isOwner){
       + items.map(it=>bizBazarGridCard(b, it, true, isOwner, tone.dark)).join('') + '</div>';
   }
   if(isOwner){
-    h += '<div onclick="bizProfileShowAddPhoto=null;bizProfileShowAdd=\'product\';renderBizDetail()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar producto</div></div>';
-    if(bizProfileShowAdd==='product') h += bizProfileAddFormHtml(b, 'product');
+    // (v1.10.2) A la pantalla propia de Agregar producto.
+    h += '<div onclick="bizOpenAddProduct()" style="margin-top:10px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar producto</div></div>';
   }
   return h;
 }
@@ -8537,7 +8571,7 @@ function bizBazarGridHtml(b, isOwner){
       + '</div>';
   }
   h += '<button type="button" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})" style="width:100%;margin-top:14px;background:'+(b.accent_color ? bizToneGrad(bizToneOf(b)) : 'linear-gradient(90deg,#f43f5e,#f97316)')+';color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Explorar Catálogo / Visitar ›</button>';
-  if(isOwner && bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
+  if(isOwner && bizProfileShowAdd==='service') h += bizProfileAddFormHtml(b, 'service');
   return h;
 }
 // (v1.9.2) Colecciones del bazar: los productos juntos por apartado
@@ -8558,20 +8592,24 @@ function bizBazarCollectionsHtml(b, isOwner){
     const name = String(c||'').trim();
     if(name && !groups.some(g=>g.section===name)) groups.push({ section:name, items:[] });
   }
-  if(!groups.length && !isOwner){
+  // (v1.10.2) Colección vacía: solo la dueña la ve (con su casilla);
+  // el cliente no. Cada colección de la dueña tiene su "+ Agregar
+  // producto" preseleccionado, tenga o no productos.
+  const visible = isOwner ? groups : groups.filter(g=>g.items.length);
+  if(!visible.length && !isOwner){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
   } else {
     const cardOf = it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner, priceColor);
-    h += groups.map(g=>'<h4 class="mt2">'+esc(g.section || 'Otros productos')+'</h4>'
+    h += visible.map(g=>'<h4 class="mt2"'+(g.section?' data-biz-section="'+esc(g.section)+'"':'')+'>'+esc(g.section || 'Otros productos')+'</h4>'
       + (g.items.length
-        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + g.items.map(cardOf).join('') + '</div>'
-        : (isOwner
-          ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + bizAddToCollectionTileHtml(b, g.section) + '</div>'
-          : '<p class="muted" style="margin-top:6px">Aún no hay productos en esta colección.</p>'))).join('');
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + g.items.map(cardOf).join('')
+          + (isOwner ? (g.section ? bizAddToCollectionTileHtml(b, g.section) : bizAddTileHtml(b, 'product', 'Agregar producto', true)) : '') + '</div>'
+        : '<p class="muted" style="margin-top:6px">Aún no hay productos en esta colección.</p>'
+          + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + bizAddToCollectionTileHtml(b, g.section) + '</div>')).join('');
     if(isOwner) h += bizCreateCollectionTileHtml(b);
     if(isOwner && bizAskCollection) h += bizAskCollectionFormHtml(b);
   }
-  if(isOwner && bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
+  if(isOwner && bizProfileShowAdd==='service') h += bizProfileAddFormHtml(b, 'service');
   return h;
 }
 // (v1.9.3) Casilla punteada de Colecciones: crea SOLO la colección.
@@ -8599,19 +8637,37 @@ function bizAskNewCollection(){
   setTimeout(()=>{ const el = document.getElementById('bp-new-collection'); if(el) el.focus(); }, 60);
 }
 async function bizCreateCollection(){
-  const b = bizDetailBiz; if(!b) return;
+  const b = bizDetailBiz;
+  if(!b) return toast('No se encontró tu negocio. Vuelve a abrir tu perfil e inténtalo otra vez.');
   const name = ((document.getElementById('bp-new-collection')||{}).value || '').trim();
   if(!name) return toast(bizStyleOf(b) === 'restaurante' ? 'Pon el nombre del apartado.' : 'Pon el nombre de la colección.');
   try {
     const j = await api('/api/add-collection', { token: store.token, business_id: b.id, name });
     bizAskCollection = false;
+    // (v1.10.2) El apartado SÍ se guardaba, pero no se veía en el Menú
+    // (usuario: creó "Extras", luego "Ese apartado ya existe." y el
+    // Menú seguía sin mostrarlo). La respuesta trae las colecciones:
+    // se parchan en la ficha en caché y se repinta AL INSTANTE, sin
+    // depender de que el refetch llegue; luego se baja hasta el
+    // encabezado del apartado (también si ya existía).
+    if(Array.isArray(j.collections)) b.collections = j.collections;
+    else if(!(b.collections||[]).includes(name)) b.collections = [...(b.collections||[]), name];
+    paintBizDetail(b);
     toast(j.message || (bizStyleOf(b) === 'restaurante' ? 'Apartado creado.' : 'Colección creada.'));
-    renderBizDetail(true);
+    bizScrollToSection(name);
   } catch(e){ toast(e.message); }
 }
+// (v1.10.2) Baja hasta el encabezado de un apartado/colección.
+function bizScrollToSection(name){
+  setTimeout(()=>{
+    const els = document.querySelectorAll('[data-biz-section]');
+    for(const el of els){ if(el.getAttribute('data-biz-section') === name){ el.scrollIntoView({ behavior:'smooth', block:'center' }); return; } }
+  }, 80);
+}
 function bizAddToCollection(name){
-  bizPresetCollection = name; bizAskCollection = false; bizProfileShowAdd = 'product';
-  renderBizDetail();
+  // (v1.10.2) Directo a la pantalla de Agregar producto con el
+  // apartado preseleccionado.
+  bizOpenAddProduct(name);
 }
 function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
   const qty = isProd ? (bizCart[it.id] || 0) : 0;
@@ -8829,12 +8885,20 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
 // botón "Configuración" de la fila de botones
 // (pos trae el anclaje de cada caso).
 function bizGearMenuHtml(pos){
+  const b = bizDetailBiz || {};
+  // (v1.10.2) Administrar entra directo al perfil: Pedidos, Productos,
+  // Estadísticas y Premium se alcanzan desde aquí (Configuración), y
+  // "+ Crear otro negocio" también (Premium/admin), sin pasar por la
+  // lista ni caer en el panel de Pedidos.
+  const canCreateMore = !!((typeof myAccount !== 'undefined' && myAccount && myAccount.role==='admin') || b.is_premium);
   return '<div id="biz-gear-menu" style="position:absolute;'+pos+';z-index:50;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.18);min-width:250px;padding:6px;text-align:left">'
     + bizGearItem('📣','Promoción del negocio',"bizAdStep=1;bizAdText='';bizAdPhoto=null;bizAdVideo=null;bizScreen='ad';bizAdOpen=true;bizGearOpen=false;renderNegocios()")
     + bizGearItem('🎨','Cambiar estilo del perfil',"bizGearOpen=false;bizStylePick=(bizDetailBiz&&bizDetailBiz.style)||'restaurante';bizScreen='style';renderNegocios()")
     + bizGearItem('💳','Administrar suscripción',"bizGearGo('premium')")
     + bizGearItem('📦','Ver pedidos',"bizGearGo(bizDetailBiz.type==='citas'?'citas':'pedidos')")
+    + bizGearItem('🛍️', b.type==='citas' ? 'Servicios' : 'Productos', "bizGearGo(bizDetailBiz.type==='citas'?'servicios':'productos')")
     + bizGearItem('📊','Estadísticas',"bizGearGo('stats')")
+    + (canCreateMore ? bizGearItem('➕','Crear otro negocio',"bizGearOpen=false;bizScreen='create';renderNegocios()") : '')
     + bizGearItem('🔗','Compartir mi negocio',"bizGearOpen=false;renderBizDetail();bizShare()")
     + '</div>';
 }
@@ -9039,7 +9103,7 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor, titleOverride){
   }
   if(isOwner){
     h += bizAddTileHtml(b, kind, isProd ? 'Agregar producto' : 'Agregar servicio');
-    if(bizProfileShowAdd===kind) h += bizProfileAddFormHtml(b, kind);
+    if(kind==='service' && bizProfileShowAdd===kind) h += bizProfileAddFormHtml(b, kind);
   }
   return h;
 }
@@ -9090,7 +9154,9 @@ function bizProfileItemManageHtml(b, kind, it){
     + '<button class="btn ghost small" style="'+ownBtn+'" onclick="bizEditItemStart(\''+kind+'\','+it.id+')">Editar</button>'
     + '<span id="biz-del-'+kind+'-'+it.id+'" style="flex:1;min-width:0;display:flex"><button class="btn ghost small" style="'+ownBtn+'" onclick="bizDelItemAsk(\''+kind+'\','+it.id+')">Borrar</button></span></div>'
     + '<div id="biz-del-confirm-'+kind+'-'+it.id+'"></div>'
-    + ((bizEditItem && bizEditItem.kind===kind && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '');
+    // (v1.10.2) Editar producto va a su pantalla propia; el servicio
+    // sigue editándose en la tarjeta.
+    + ((kind==='service' && bizEditItem && bizEditItem.kind===kind && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '');
 }
 async function bizSetItemSection(kind, id, section){
   try { await api(kind==='product' ? '/api/set-product-section' : '/api/set-service-section', { token: store.token, [kind==='product'?'product_id':'service_id']: id, section }); renderBizDetail(true); }
@@ -9120,7 +9186,7 @@ function bizSectionPickerHtml(inputId, sections, current, placeholder, wording){
     + (isNew ? '<option value="'+esc(cur)+'" selected>'+esc(cur)+'</option>' : '')
     + '<option value="__new__">'+w.create+'</option>'
     + '</select>'
-    + '<input id="'+inputId+'" value="'+esc(cur)+'" placeholder="'+esc(placeholder || 'Nombre de la nueva colección… Ej. Gorras')+'" style="margin-top:8px;display:'+(isNew?'block':'none')+'">';
+    + '<input id="'+inputId+'" value="'+esc(cur)+'" placeholder="'+esc(placeholder || 'Nombre de la nueva colección… Ej. Gorras')+'" oninput="if(typeof bizProductPreviewSync===\'function\')bizProductPreviewSync()" style="margin-top:8px;display:'+(isNew?'block':'none')+'">';
 }
 // (v1.9.5) Cómo se llama la agrupación según el estilo: restaurante
 // "apartado" (usuario, ej. un apartado de Hamburguesas); bazar y los
@@ -9139,13 +9205,102 @@ function bizSectionSelect(sel, inputId){
     input.value = sel.value;
     input.style.display = 'none';
   }
+  if(typeof bizProductPreviewSync==='function') bizProductPreviewSync(); // (v1.10.2) vista previa en vivo
+}
+// (v1.10.2) Vista previa EN VIVO del producto, arriba de la pantalla
+// de Agregar/Editar producto (usuario: "en la parte de hasta arriba
+// sería la previsualización de cómo queda el producto: la foto, el
+// nombre que le van a poner y todo eso"). Es la MISMA tarjeta de la
+// cuadrícula del perfil (bizBazarGridCard): foto, nombre, precio en
+// el color del estilo, descripción y "No disponible"; el apartado va
+// como encabezado encima, igual que en el Menú/Colecciones.
+function bizProductPreviewPriceColor(b){
+  const st = (b && b.style) || 'restaurante';
+  if(st === 'restaurante') return (b && b.accent_color && typeof bizToneOf==='function') ? bizToneOf(b).dark : '#16a34a';
+  if(st === 'bazar') return (b && b.accent_color && typeof bizToneOf==='function') ? bizToneOf(b).dark : '#111827';
+  return (typeof bizToneOf==='function') ? bizToneOf(b || {}).dark : '#111827';
+}
+function bizProductPreviewHtml(b, v){
+  v = v || {};
+  const price = Number(v.price);
+  const priceTxt = (typeof fmt$==='function') ? fmt$(Number.isFinite(price) && price>0 ? price : 0) : '$' + (Number.isFinite(price) && price>0 ? Math.round(price) : 0);
+  return '<p class="muted" style="margin:10px 0 6px">Así se verá en tu negocio:</p>'
+    + '<div id="biz-prod-preview-section" style="max-width:230px;margin:0 auto;' + (v.section ? '' : 'display:none') + '"><h4 class="mt2" style="margin-top:0">' + esc(v.section||'') + '</h4></div>'
+    + '<div class="card white" id="biz-prod-preview" style="margin:0 auto;padding:10px;max-width:230px">'
+    + '<div id="biz-prod-preview-img">' + (v.image ? '<img src="'+v.image+'" style="width:100%;height:130px;object-fit:cover;border-radius:10px;display:block">' : '<div style="width:100%;height:130px;border-radius:10px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>') + '</div>'
+    + '<b id="biz-prod-preview-name" style="display:block;margin-top:6px">' + esc(v.name || 'Nombre del producto') + '</b>'
+    + '<div id="biz-prod-preview-price" style="font-weight:800;color:'+bizProductPreviewPriceColor(b)+'">' + priceTxt + '</div>'
+    + '<div id="biz-prod-preview-desc" class="muted" style="font-size:13px">' + esc(v.description || 'Descripción del producto') + '</div>'
+    + '<div id="biz-prod-preview-avail" style="color:var(--red);font-weight:700;margin-top:4px;font-size:13px;' + (v.available===0 ? '' : 'display:none') + '">No disponible</div>'
+    + '</div>';
+}
+// Lee el formulario abierto (bp-* agregar / be2-* editar) y repinta
+// solo la vista previa. Sin vista previa en pantalla no hace nada
+// (el selector de apartado y la foto se reusan en otras pantallas).
+function bizProductPreviewSync(){
+  const nameEl = document.getElementById('biz-prod-preview-name'); if(!nameEl) return;
+  const isAdd = !!document.getElementById('bp-name');
+  const p = isAdd ? 'bp' : 'be2';
+  const val = id => { const el = document.getElementById(id); return el ? String(el.value||'').trim() : ''; };
+  const name = val(p+'-name'), desc = val(p+'-desc'), section = val(p+'-section');
+  const price = Number(val(p+'-price'));
+  const availEl = document.getElementById(p+'-avail');
+  const img = isAdd ? (typeof bizProfileItemPhoto!=='undefined' ? bizProfileItemPhoto : null)
+    : (typeof bizEditItemPhoto!=='undefined' ? bizEditItemPhoto : null);
+  nameEl.textContent = name || 'Nombre del producto';
+  const priceEl = document.getElementById('biz-prod-preview-price');
+  if(priceEl) priceEl.textContent = (typeof fmt$==='function') ? fmt$(Number.isFinite(price) && price>0 ? price : 0) : '$' + (Number.isFinite(price) && price>0 ? Math.round(price) : 0);
+  const descEl = document.getElementById('biz-prod-preview-desc');
+  if(descEl) descEl.textContent = desc || 'Descripción del producto';
+  const secEl = document.getElementById('biz-prod-preview-section');
+  if(secEl){ secEl.style.display = section ? '' : 'none'; const h = secEl.querySelector('h4'); if(h) h.textContent = section; }
+  const avEl = document.getElementById('biz-prod-preview-avail');
+  if(avEl) avEl.style.display = (availEl && !availEl.checked) ? '' : 'none';
+  const imgEl = document.getElementById('biz-prod-preview-img');
+  if(imgEl) imgEl.innerHTML = img ? '<img src="'+img+'" style="width:100%;height:130px;object-fit:cover;border-radius:10px;display:block">'
+    : '<div style="width:100%;height:130px;border-radius:10px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>';
+}
+// (v1.10.2) Pantalla completa de Agregar/Editar producto: Regresar,
+// título, vista previa arriba y el mismo formulario de siempre abajo.
+function bizProductScreenHtml(b){
+  const isEdit = bizProductScreen === 'edit';
+  const e = (typeof bizEditItem!=='undefined') ? bizEditItem : null;
+  const v = isEdit && e
+    ? { name:e.name, price:e.price, description:e.description, section:e.section, available:e.available, image:(typeof bizEditItemPhoto!=='undefined' ? bizEditItemPhoto : e.image) }
+    : { name:'', price:'', description:'', section:(typeof bizPresetCollection!=='undefined' ? (bizPresetCollection||'') : ''), available:1, image:(typeof bizProfileItemPhoto!=='undefined' ? bizProfileItemPhoto : null) };
+  return '<div id="biz-product-screen">'
+    + backPill('Regresar', 'bizCloseProductScreen()')
+    + '<h2>' + (isEdit ? 'Editar producto' : 'Agregar producto') + '</h2>'
+    + bizProductPreviewHtml(b, v)
+    + (isEdit ? bizEditItemFormHtml() : bizProfileAddFormHtml(b, 'product'))
+    + '</div>';
+}
+function bizOpenAddProduct(preset){
+  bizProductScrollY = window.scrollY || 0;
+  bizProductFrom = 'detail';
+  bizPresetCollection = preset || null;
+  bizAskCollection = false; bizProfileShowAdd = null; bizProfileShowAddPhoto = null;
+  bizProfileItemPhoto = null;
+  bizProductScreen = 'add';
+  renderBizDetail();
+  window.scrollTo(0, 0);
+}
+// Cierra la pantalla sin guardar (Regresar/Cancelar) y vuelve al
+// perfil (o al panel, si de ahí se abrió Editar) donde estaba.
+function bizCloseProductScreen(){
+  const wasEdit = bizProductScreen === 'edit';
+  bizProductScreen = null;
+  bizProfileShowAdd = null; bizPresetCollection = null; bizProfileItemPhoto = null;
+  if(wasEdit && typeof bizEditItem!=='undefined'){ bizEditItem = null; bizEditItemPhoto = null; }
+  if(bizProductFrom === 'manage'){ renderNegocios(); const y = bizProductScrollY; setTimeout(()=>window.scrollTo(0, y), 350); }
+  else { bizProductScrollRestore = bizProductScrollY; renderBizDetail(); }
 }
 // (v1.9.3) Selector de foto con estilo (como choferes/pasajero):
 // botón verde de cámara + botón naranja de galería, inputs ocultos y
 // vista previa. Nada del input crudo del navegador.
 function bizItemPhotoFieldHtml(prevId, varName, existing){
   const cam = prevId+'-cam', gal = prevId+'-gal';
-  const on = 'fileToPhoto(this, d=>{'+varName+'=d; document.getElementById(\''+prevId+'\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)';
+  const on = 'fileToPhoto(this, d=>{'+varName+'=d; document.getElementById(\''+prevId+'\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\'; if(typeof bizProductPreviewSync===\'function\')bizProductPreviewSync();}, true)';
   return '<div id="'+prevId+'">'+(existing?'<img src="'+existing+'">':'')+'</div>'
     + '<div class="btnrow" style="margin-top:8px">'
     + '<button type="button" class="btn small" onclick="document.getElementById(\''+cam+'\').click()">📷 Tomar foto</button>'
@@ -9168,16 +9323,20 @@ function bizProfileAddFormHtml(b, kind){
   const descPh = isBarber ? (isProd ? 'Ej. Fijación fuerte, 100 g' : 'Ej. Con navaja y toalla caliente')
     : isBazar ? 'Ej. Algodón, talla M' : isUnas ? 'Ej. Incluye limado y esmaltado' : 'Ej. Con queso y pepperoni';
   const secW = bizSectionWordingOf(b && b.style);
-  return '<div class="card white"><h3>Agregar '+itemLabel+'</h3>'
-    + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+namePh+'">'
+  // (v1.10.2) El producto vive en su pantalla propia: el título lo
+  // pone la pantalla, los campos alimentan la vista previa en vivo y
+  // Cancelar regresa al perfil. El servicio sigue en el perfil.
+  const sync = isProd ? ' oninput="bizProductPreviewSync()"' : '';
+  return '<div class="card white">' + (isProd ? '' : '<h3>Agregar '+itemLabel+'</h3>')
+    + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+namePh+'"'+sync+'>'
     + (isProd ? '<label class="mt">'+secW.label+'</label>' + bizSectionPickerHtml('bp-section', sections, bizPresetCollection || '', secW.placeholder, secW)
     + '<p class="muted">'+secW.helper+'</p>' : '')
-    + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="'+descPh+'">'
-    + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="Ej. 120">'
-    + (isProd ? '<label class="chk"><input type="checkbox" id="bp-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bp-dur" type="number" min="5" placeholder="30">')
+    + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="'+descPh+'"'+sync+'>'
+    + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="Ej. 120"'+sync+'>'
+    + (isProd ? '<label class="chk"><input type="checkbox" id="bp-avail" checked onchange="bizProductPreviewSync()"> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bp-dur" type="number" min="5" placeholder="30">')
     + '<div class="photobox"><b>'+(isProd?'Foto':'Foto (opcional)')+'</b>' + bizItemPhotoFieldHtml('bp-prev', 'bizProfileItemPhoto', bizProfileItemPhoto) + '</div>'
-    + '<div class="btnrow"><button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">Agregar '+itemLabel+'</button>'
-    + '<button class="btn ghost small" onclick="bizProfileShowAdd=null;bizPresetCollection=null;bizProfileItemPhoto=null;renderBizDetail()">Cancelar</button></div></div>';
+    + '<div class="btnrow"><button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">'+(isProd?'Guardar':'Agregar '+itemLabel)+'</button>'
+    + '<button class="btn ghost small" onclick="'+(isProd?'bizCloseProductScreen()':'bizProfileShowAdd=null;bizPresetCollection=null;bizProfileItemPhoto=null;renderBizDetail()')+'">Cancelar</button></div></div>';
 }
 async function bizProfileAddItem(id, kind){
   const name = ($('#bp-name').value||'').trim(), desc = ($('#bp-desc').value||'').trim(), price = parseFloat($('#bp-price').value);
@@ -9199,6 +9358,9 @@ async function bizProfileAddItem(id, kind){
     }
     bizProfileItemPhoto = null; bizProfileShowAdd = null; bizPresetCollection = null;
     toast(kind==='product' ? 'Producto agregado.' : (bizDetailBiz && bizDetailBiz.style==='citas' ? 'Corte agregado.' : 'Servicio agregado.'));
+    // (v1.10.2) Guardado el producto se cierra su pantalla y el
+    // perfil repinta (con el producto nuevo) donde estaba el scroll.
+    if(kind==='product'){ bizProductScreen = null; bizProductScrollRestore = bizProductScrollY; }
     renderBizDetail(true);
   } catch(e){ toast(e.message); }
 }
@@ -10522,7 +10684,7 @@ function bizPaintMine(){
       + '<div class="flex1"><b>'+esc(b.name)+'</b>'
       + (b.is_premium ? ' <span class="chip amber">★ PREMIUM · VERIFICADO</span>' : '')
       + '<div class="muted">'+bizTypeLabel(b.type)+' · '+(b.status==='activo'?'Activo en la app':b.status==='suspendido'?'Suspendido por el administrador':'Pendiente de aprobación')+'</div></div></div>'
-      + '<button class="btn small" onclick="openBusinessManage('+b.id+', false)">Administrar</button></div>').join('') : '<p class="muted center mt">Todavía no has creado ningún negocio.</p>')
+      + '<button class="btn small" onclick="openBusiness('+b.id+')">Administrar</button></div>').join('') : '<p class="muted center mt">Todavía no has creado ningún negocio.</p>')
     + (list.length>=1 && !hasPremium && !isAdmin ? '<div class="card warn"><b>Versión gratis: solo puedes crear un negocio en SanFerGo, y ya tienes el tuyo. Aquí lo administras: sus productos o servicios, sus pedidos y sus citas. Para crear más negocios, activa el Paquete Premium de la tarjeta de arriba.</b></div>' : '')
     + (canCreateMore ? '<button class="btn" style="border:2px dashed #f59e0b;color:#b45309;background:#fff" onclick="bizScreen=\'create\';renderNegocios()">+ Crear otro negocio</button>' : '');
 }
@@ -10617,7 +10779,7 @@ async function renderBizManage(){
           + '<span><button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+(isProd?'product':'service')+'\','+it.id+')">Editar</button> '
           + '<span id="biz-del-'+(isProd?'product':'service')+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></span></div>'
           + '<div id="biz-del-confirm-'+(isProd?'product':'service')+'-'+it.id+'"></div>'
-          + ((bizEditItem && bizEditItem.kind===(isProd?'product':'service') && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '')).join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
+          + ((!isProd && bizEditItem && bizEditItem.kind==='service' && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '')).join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
         + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd ? (b.style==='bazar' ? 'Ej. Playera' : b.style==='citas' ? 'Ej. Cera para cabello' : 'Ej. Pizza pepperoni') : (b.style==='unas' ? 'Ej. Manicura' : 'Ej. Corte de cabello'))+'">'
         + (isProd ? '<label class="mt">'+bizSectionWordingOf(b.style).label+'</label>' + bizSectionPickerHtml('bi-section', bizSectionsOf(b, 'product'), '', bizSectionWordingOf(b.style).placeholder, bizSectionWordingOf(b.style)) : '')
         + '<label class="mt">Descripción (opcional)</label><input id="bi-desc" placeholder="'+(b.style==='bazar' ? 'Ej. Algodón, talla M' : b.style==='unas' ? 'Ej. Incluye limado y esmaltado' : 'Ej. Con queso y pepperoni')+'">'
@@ -10791,22 +10953,39 @@ function bizEditItemStart(kind, id){
   const src = (bizScreen==='manage' ? bizManageBiz : bizDetailBiz);
   const list = src ? (kind==='product' ? (src.products||[]) : (src.services||[])) : [];
   const it = list.find(x=>x.id===id); if(!it || !src) return toast('No se encontró.');
-  bizEditItem = { kind, id, bizId: src.id, style: src.style || '', name: it.name, price: it.price, description: it.description||'', section: it.section||'', sections: bizSectionsOf(src, 'product'), duration: it.duration_minutes||'', image: it.image||null, available: (it.available == null ? 1 : it.available) };
+  bizEditItem = { kind, id, bizId: src.id, style: src.style || '', accent_color: src.accent_color || null, name: it.name, price: it.price, description: it.description||'', section: it.section||'', sections: bizSectionsOf(src, 'product'), duration: it.duration_minutes||'', image: it.image||null, available: (it.available == null ? 1 : it.available) };
   bizEditItemPhoto = it.image || null;
+  // (v1.10.2) Editar PRODUCTO abre su pantalla propia con vista
+  // previa (desde el perfil o desde el panel); el servicio sigue
+  // editándose en su tarjeta/renglón.
+  if(kind==='product'){
+    bizProductScrollY = window.scrollY || 0;
+    bizProductFrom = (bizScreen==='manage') ? 'manage' : 'detail';
+    bizProductScreen = 'edit';
+    if(bizProductFrom==='manage'){ const page = $('#negocios-page'); if(page) page.innerHTML = bizProductScreenHtml(src); }
+    else renderBizDetail();
+    window.scrollTo(0, 0);
+    return;
+  }
+  bizProductScreen = null;
   renderNegocios();
 }
 function bizEditItemFormHtml(){
   const e = bizEditItem; if(!e) return '';
   const isProd = e.kind==='product';
-  return '<div class="card white" style="margin-top:8px"><h3>Editar '+(isProd?'producto':'servicio')+'</h3>'
-    + '<label class="mt">Nombre</label><input id="be2-name" value="'+esc(e.name)+'">'
+  // (v1.10.2) Producto: pantalla propia (título y vista previa los
+  // pone la pantalla; campos en vivo; Cancelar regresa). Servicio:
+  // como siempre, en su tarjeta.
+  const sync = isProd ? ' oninput="bizProductPreviewSync()"' : '';
+  return '<div class="card white" style="margin-top:8px">' + (isProd ? '' : '<h3>Editar servicio</h3>')
+    + '<label class="mt">Nombre</label><input id="be2-name" value="'+esc(e.name)+'"'+sync+'>'
     + '<label class="mt">'+bizSectionWordingOf(e.style).label+'</label>' + bizSectionPickerHtml('be2-section', e.sections || [], e.section || '', bizSectionWordingOf(e.style).placeholder, bizSectionWordingOf(e.style))
-    + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'">'
-    + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'">'
+    + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'"'+sync+'>'
+    + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'"'+sync+'>'
     + (isProd ? '' : '<label class="mt">Duración (min, opcional)</label><input id="be2-dur" type="number" min="5" value="'+(e.duration||'')+'">')
-    + '<label class="chk"><input type="checkbox" id="be2-avail"'+(e.available!==0?' checked':'')+'> '+(isProd?'Disponible hoy':'Disponible para agendar')+'</label>'
+    + '<label class="chk"><input type="checkbox" id="be2-avail"'+(e.available!==0?' checked':'')+(isProd?' onchange="bizProductPreviewSync()"':'')+'> '+(isProd?'Disponible hoy':'Disponible para agendar')+'</label>'
     + '<div class="photobox"><b>'+(isProd?'Foto':'Foto (opcional)')+'</b>' + bizItemPhotoFieldHtml('be2-prev', 'bizEditItemPhoto', bizEditItemPhoto) + (bizEditItemPhoto?'':'<span class="muted">Sin foto</span>') + '</div>'
-    + '<div class="btnrow"><button class="btn small" onclick="bizEditItemSave()">Guardar cambios</button><button class="btn ghost small" onclick="bizEditItem=null;bizEditItemPhoto=null;renderNegocios()">Cancelar</button></div></div>';
+    + '<div class="btnrow"><button class="btn small" onclick="bizEditItemSave()">Guardar cambios</button><button class="btn ghost small" onclick="'+(isProd?'bizCloseProductScreen()':'bizEditItem=null;bizEditItemPhoto=null;renderNegocios()')+'">Cancelar</button></div></div>';
 }
 async function bizEditItemSave(){
   const e = bizEditItem; if(!e) return;
@@ -10831,6 +11010,14 @@ async function bizEditItemSave(){
     bizPatchCachedItem(e.kind, updated);
     bizEditItem = null; bizEditItemPhoto = null;
     toast('Guardado.');
+    // (v1.10.2) Producto guardado: se cierra su pantalla y se vuelve
+    // al perfil/panel donde estaba el scroll.
+    if(e.kind==='product' && bizProductScreen==='edit'){
+      bizProductScreen = null;
+      if(bizProductFrom==='manage'){ renderNegocios(); const y = bizProductScrollY; setTimeout(()=>window.scrollTo(0, y), 350); }
+      else { bizProductScrollRestore = bizProductScrollY; renderBizDetail(); }
+      return;
+    }
     renderNegocios();
   } catch(err){ toast(err.message); }
 }
@@ -11034,7 +11221,9 @@ async function bizOpenTick(){
   }
   if(bizScreen === 'detail' && bizDetailBiz){
     const s = byId[bizDetailBiz.id];
-    if(s && (s.open !== bizDetailBiz.open || s.open_manual !== bizDetailBiz.open_manual)){ bizDetailBiz.open = s.open; bizDetailBiz.open_manual = s.open_manual; paintBizDetail(bizDetailBiz); }
+    // (v1.10.2) Con la pantalla de producto abierta no se repinta el
+    // perfil (no borrar lo que la dueña escribe).
+    if(s && (s.open !== bizDetailBiz.open || s.open_manual !== bizDetailBiz.open_manual)){ bizDetailBiz.open = s.open; bizDetailBiz.open_manual = s.open_manual; if(typeof bizProductScreen==='undefined' || !bizProductScreen) paintBizDetail(bizDetailBiz); }
   }
 }
 function startPolling(){
