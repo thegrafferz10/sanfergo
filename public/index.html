@@ -735,7 +735,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.8.6'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.8.7'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -10213,12 +10213,13 @@ async function bizSetOrder(oid, status){
   try { await api('/api/set-order-status', { token: store.token, order_id: oid, status }); renderBizManage(); }
   catch(e){ toast(e.message); }
 }
-// (v1.7.8) El botón de abierto/cerrado mueve SOLO el interruptor
-// manual de la dueña; el chip de la lista usa el abierto efectivo
-// (manual Y horario). Si no viene open_manual (datos viejos), usa open.
+// (v1.8.7) El servidor resuelve el abierto efectivo: el override
+// manual de la dueña manda hasta el siguiente límite del horario y
+// después vuelve a mandar el horario. open_manual ya viene resuelto
+// a ese estado vigente; si no viene (datos viejos), se usa open.
 function bizOpenManual(b){ return (b && b.open_manual != null) ? (b.open_manual ? 1 : 0) : (b ? (b.open ? 1 : 0) : 0); }
 async function bizToggleOpen(id, open){
-  try { const j = await api('/api/update-business', { token: store.token, business_id: id, open }); toast(open ? (j.business && !j.business.open ? 'Interruptor en abierto, pero cerrado por horario.' : 'Negocio abierto.') : 'Negocio cerrado.'); renderNegocios(); }
+  try { const j = await api('/api/update-business', { token: store.token, business_id: id, open }); toast(open ? 'Negocio abierto.' : 'Negocio cerrado.'); renderNegocios(); }
   catch(e){ toast(e.message); }
 }
 function bizOrderStatusText(o){
