@@ -342,6 +342,17 @@ CREATE TABLE IF NOT EXISTS business_photos (
 -- texto corto; desde v1.6.8 queda 'aprobado' desde ahorita (sin
 -- revisión) y sale en su propio perfil; si el negocio es Premium,
 -- también en toda la app. ads_id enlaza el anuncio del carrusel.
+-- Reclamos de pago por transferencia (v1.9.2): "Ya hice la
+-- transferencia" SOLO registra el reclamo PENDIENTE; la suscripción
+-- (chofer o Premium de negocio) la activa únicamente el administrador
+-- desde su panel. Nada se activa solo.
+CREATE TABLE IF NOT EXISTS payment_claims (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL, driver_id INTEGER, business_id INTEGER,
+  account_id INTEGER, plan TEXT, price REAL,
+  status TEXT DEFAULT 'pendiente',
+  created_at TEXT DEFAULT (datetime('now')), resolved_at TEXT
+);
 CREATE TABLE IF NOT EXISTS business_ads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   business_id INTEGER NOT NULL, image TEXT NOT NULL, text TEXT,
@@ -857,6 +868,28 @@ function publicDriver(d) {
 function businessIsPremium(b) {
   return !!(b && b.premium_until && new Date(b.premium_until) > new Date());
 }
+// (v1.9.2) Reclamo de pago pendiente: se registra (o se refresca si ya
+// había uno pendiente igual) SIN activar nada. El admin lo ve en su
+// panel y solo él activa; al activar, el reclamo queda 'activado'.
+function recordPaymentClaim(kind, driverId, businessId, accountId, plan, price){
+  const now = new Date().toISOString();
+  const prev = db.prepare(`SELECT * FROM payment_claims WHERE kind=? AND status='pendiente' AND driver_id IS ? AND business_id IS ? ORDER BY id DESC LIMIT 1`).get(kind, driverId || null, businessId || null);
+  if (prev) {
+    db.prepare(`UPDATE payment_claims SET plan=?, price=?, account_id=COALESCE(?, account_id), created_at=? WHERE id=?`).run(plan, price, accountId || null, now, prev.id);
+    return db.prepare('SELECT * FROM payment_claims WHERE id=?').get(prev.id);
+  }
+  const r = db.prepare(`INSERT INTO payment_claims (kind, driver_id, business_id, account_id, plan, price, status, created_at) VALUES (?,?,?,?,?,?,'pendiente',?)`)
+    .run(kind, driverId || null, businessId || null, accountId || null, plan, price, now);
+  return db.prepare('SELECT * FROM payment_claims WHERE id=?').get(r.lastInsertRowid);
+}
+function pendingClaimFor(kind, id){
+  const col = kind === 'driver' ? 'driver_id' : 'business_id';
+  return db.prepare(`SELECT * FROM payment_claims WHERE kind=? AND ${col}=? AND status='pendiente' ORDER BY id DESC LIMIT 1`).get(kind, id) || null;
+}
+function resolvePaymentClaims(kind, id){
+  const col = kind === 'driver' ? 'driver_id' : 'business_id';
+  db.prepare(`UPDATE payment_claims SET status='activado', resolved_at=? WHERE kind=? AND ${col}=? AND status='pendiente'`).run(new Date().toISOString(), kind, id);
+}
 function businessProducts(bid) { return db.prepare('SELECT * FROM business_products WHERE business_id=? ORDER BY id ASC').all(bid); }
 function businessServices(bid) { return db.prepare('SELECT * FROM business_services WHERE business_id=? ORDER BY id ASC').all(bid); }
 // v1.6.0: seguidores, me gusta y fotos del perfil del negocio.
@@ -1285,7 +1318,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.1' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.9.2' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1425,11 +1458,13 @@ async function api(req, res, pathname) {
     const key = plan || 'weekly';
     const p = SUB_PLANS[key];
     if (!p) return send(res, 400, { ok: false, error: 'Plan no válido. Elige semanal ($50), mensual ($150) o anual ($500).' });
-    const base = driverHasSub(d) ? new Date(d.subscription_until) : new Date();
-    base.setDate(base.getDate() + p.days);
-    const until = base.toISOString();
-    db.prepare(`UPDATE drivers SET plan='suscripcion', subscription_until=? WHERE id=?`).run(until, driver_id);
-    return send(res, 200, { ok: true, driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(driver_id)), price: p.price, days: p.days, plan: key });
+    // (v1.9.2) "Ya hice la transferencia" NO activa nada: solo registra
+    // el reclamo pendiente. La suscripción la activa únicamente el
+    // administrador desde Administrar choferes.
+    const acc = accountFromToken(body.token);
+    const claim = recordPaymentClaim('driver', d.id, null, acc ? acc.id : null, key, p.price);
+    return send(res, 200, { ok: true, pending: true, claim, driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(driver_id)), price: p.price, days: p.days, plan: key,
+      message: 'Tu pago quedó registrado y está pendiente de revisión. El administrador de SanFerGo activará tu suscripción ' + p.label + ' cuando confirme tu transferencia.' });
   }
 
   // ---- Activar suscripción de un chofer desde el panel de administrador (v1.4.58) ----
@@ -1451,6 +1486,7 @@ async function api(req, res, pathname) {
     base.setDate(base.getDate() + p.days);
     const start = new Date().toISOString();
     db.prepare(`UPDATE drivers SET plan='suscripcion', subscription_start=?, subscription_until=? WHERE id=?`).run(start, base.toISOString(), d.id);
+    resolvePaymentClaims('driver', d.id); // (v1.9.2) el reclamo pendiente queda activado
     return send(res, 200, { ok: true, driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(d.id)), price: p.price, days: p.days, plan: key });
   }
   // v1.4.64: interruptor del candado de Negocios (solo admin). Sin el
@@ -2085,7 +2121,7 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-businesses') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const list = db.prepare('SELECT * FROM businesses ORDER BY id DESC').all().map(publicBusiness);
+    const list = db.prepare('SELECT * FROM businesses ORDER BY id DESC').all().map(b => ({ ...publicBusiness(b), payment_claim: pendingClaimFor('business', b.id) }));
     return send(res, 200, { ok: true, businesses: list });
   }
   if (pathname === '/api/approve-business') {
@@ -2819,14 +2855,24 @@ async function api(req, res, pathname) {
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
     if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden activar el Premium.' });
+    // (v1.9.2) Solo el ADMINISTRADOR activa el Premium (desde Tiendas).
+    // Si la dueña toca "Ya hice la transferencia", solo se registra el
+    // reclamo pendiente de revisión; nada se activa solo.
+    if (a.role !== 'admin') {
+      const claim = recordPaymentClaim('business', null, b.id, a.id, 'premium', BIZ_PREMIUM_PRICE);
+      return send(res, 200, { ok: true, pending: true, claim, price: BIZ_PREMIUM_PRICE, days: BIZ_PREMIUM_DAYS,
+        message: 'Tu pago quedó registrado y está pendiente de revisión. El administrador de SanFerGo activará tu Paquete Premium cuando confirme tu transferencia.',
+        business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id)) });
+    }
     const base = businessIsPremium(b) ? new Date(b.premium_until) : new Date();
     base.setDate(base.getDate() + BIZ_PREMIUM_DAYS);
     db.prepare(`UPDATE businesses SET premium_until=? WHERE id=?`).run(base.toISOString(), b.id);
-    // v1.6.4: al pagar el Premium, la publicidad app-wide aprobada se
+    resolvePaymentClaims('business', b.id);
+    // v1.6.4: al activar el Premium, la publicidad app-wide aprobada se
     // coloca sola en toda la app, sin que la dueña haga nada más.
     syncBizAppWideAds(b.id);
     return send(res, 200, { ok: true, price: BIZ_PREMIUM_PRICE, days: BIZ_PREMIUM_DAYS,
-      message: 'Paquete Premium activado por 30 días. Paga $100 por transferencia y toca «Ya hice la transferencia» en tu negocio. Pregunta los datos de la transferencia por WhatsApp al administrador de SanFerGo.',
+      message: 'Paquete Premium activado por 30 días.',
       business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id)) });
   }
   // Estadísticas del negocio: beneficio Premium (gratis no las ve).
@@ -2906,8 +2952,18 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-drivers') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const drivers = db.prepare('SELECT * FROM drivers ORDER BY id DESC').all().map(publicDriver);
+    const drivers = db.prepare('SELECT * FROM drivers ORDER BY id DESC').all().map(d => ({ ...publicDriver(d), payment_claim: pendingClaimFor('driver', d.id) }));
     return send(res, 200, { ok: true, drivers });
+  }
+  // (v1.9.2) Reclamos de pago pendientes para el panel del admin:
+  // quién dice que ya transfirió (chofer o negocio), plan y cuándo.
+  if (pathname === '/api/admin/payment-claims') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const claims = db.prepare(`SELECT c.*, d.name AS driver_name, d.phone AS driver_phone, b.name AS business_name
+      FROM payment_claims c LEFT JOIN drivers d ON d.id=c.driver_id LEFT JOIN businesses b ON b.id=c.business_id
+      WHERE c.status='pendiente' ORDER BY c.id DESC`).all();
+    return send(res, 200, { ok: true, claims });
   }
   if (pathname === '/api/block-driver') {
     const a = accountFromToken(body.token);
