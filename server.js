@@ -411,6 +411,7 @@ addCol('business_products', 'section', 'TEXT'); // v1.6.0: apartado del menú (E
 addCol('business_services', 'section', 'TEXT'); // v1.6.0: apartado de servicios
 addCol('businesses', 'style', 'TEXT'); // v1.7.4: estilo del perfil ('restaurante' | 'bazar' | 'citas' | 'unas'; NULL = diseño genérico actual)
 addCol('businesses', 'accent_color', 'TEXT'); // v1.8.6: tono del perfil de citas/uñas (NULL = tono por defecto del estilo)
+addCol('businesses', 'open_manual_at', 'TEXT'); // v1.8.7: cuándo se puso el abierto/cerrado manual (NULL = fila vieja; manda el horario)
 addCol('businesses', 'delivery_fee', 'REAL DEFAULT 20');
 addCol('business_ads', 'format', "TEXT DEFAULT 'horizontal'"); // v1.6.4: 'vertical' | 'horizontal' | 'video'
 addCol('business_ads', 'scope', "TEXT DEFAULT 'app'"); // v1.6.4: 'propio' (solo su perfil, gratis) | 'app' (toda la app, Premium)
@@ -863,10 +864,13 @@ function businessPhotos(bid) { return db.prepare('SELECT * FROM business_photos 
 function publicBusiness(b) {
   if (!b) return null;
   const premium = businessIsPremium(b);
-  // (v1.7.8) `open` es el abierto EFECTIVO (interruptor manual Y
-  // horario); `open_manual` es solo el interruptor de la dueña, que es
-  // lo que mueve el botón "ABIERTO · toca para cerrar tu negocio".
-  return { ...b, open: bizEffectiveOpen(b), open_manual: b.open ? 1 : 0, is_premium: premium ? 1 : 0,
+  // (v1.8.7) `open` es el abierto EFECTIVO. `open_manual` se devuelve
+  // ya resuelto al mismo estado vigente (override manual si sigue
+  // activo; si ya venció en un límite del horario, el estado del
+  // horario), para que el botón de la dueña en clientes viejos diga
+  // ABIERTO/CERRADO correctamente y un solo toque lo voltee.
+  const effectiveOpen = bizEffectiveOpen(b);
+  return { ...b, open: effectiveOpen, open_manual: effectiveOpen, is_premium: premium ? 1 : 0,
     premium_badge: premium ? '★ Premium · Verificado' : null,
     products: businessProducts(b.id), services: businessServices(b.id),
     followers: businessFollowers(b.id), likes: businessLikes(b.id),
@@ -942,19 +946,64 @@ function bizParseSchedule(s) {
 }
 // "Ahora" en hora de Chiapas (UTC-6 todo el año, sin horario de
 // verano): día 0=Lunes..6=Domingo y minutos desde medianoche.
-function bizNowChiapas() {
-  const d = new Date(Date.now() - 6 * 3600 * 1000);
-  return { day: (d.getUTCDay() + 6) % 7, min: d.getUTCHours() * 60 + d.getUTCMinutes() };
+function bizNowChiapas(nowMs) {
+  const d = new Date((nowMs == null ? Date.now() : nowMs) - 6 * 3600 * 1000);
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth(), date: d.getUTCDate(),
+    day: (d.getUTCDay() + 6) % 7, min: d.getUTCHours() * 60 + d.getUTCMinutes() };
 }
-// (v1.7.8) Abierto efectivo: el interruptor manual de la dueña Y el
-// horario. Si el horario no se puede leer, manda el interruptor solo.
-function bizEffectiveOpen(b) {
-  if (!b || !b.open) return 0;
+function bizScheduleOpen(p, nowMs) {
+  const now = bizNowChiapas(nowMs);
+  return (p.days.includes(now.day) && now.min >= p.openMin && now.min < p.closeMin) ? 1 : 0;
+}
+// Último límite del horario (apertura o cierre) que ya pasó, en epoch
+// ms. Los límites son hora de Chiapas; se busca hasta 8 días atrás
+// porque el horario puede abrir un solo día por semana.
+function bizLastScheduleBoundary(p, nowMs) {
+  const now = bizNowChiapas(nowMs);
+  let latest = null;
+  for (let offset = -8; offset <= 0; offset++) {
+    const weekday = ((now.day + offset) % 7 + 7) % 7;
+    if (!p.days.includes(weekday)) continue;
+    for (const minute of [p.openMin, p.closeMin]) {
+      const boundary = Date.UTC(now.year, now.month, now.date + offset, 0, minute) + 6 * 3600 * 1000;
+      if (boundary <= nowMs && (latest == null || boundary > latest)) latest = boundary;
+    }
+  }
+  return latest;
+}
+function bizManualAtMs(b) {
+  const raw = b && b.open_manual_at ? String(b.open_manual_at).trim() : '';
+  if (!raw) return null;
+  // SQLite datetime('now') guarda "YYYY-MM-DD HH:MM:SS" en UTC; sin
+  // esta conversión Date.parse podría leerlo como hora local.
+  const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+// (v1.8.7) El abierto/cerrado manual es un override TEMPORAL: manda
+// solo hasta el siguiente límite del horario (la próxima apertura o
+// el próximo cierre). Si se puso antes del límite más reciente, ya
+// venció y vuelve a mandar el horario. Las filas viejas sin sello
+// (open_manual_at NULL) se tratan como puestas hace mucho: manda el
+// horario desde el despliegue, sin que la dueña toque nada. Sin
+// horario legible no hay límites y el interruptor manual se queda.
+function bizManualOverrideActive(b, p, nowMs) {
+  if (!p) return true;
+  const at = bizManualAtMs(b);
+  if (at == null) return false;
+  const boundary = bizLastScheduleBoundary(p, nowMs);
+  return boundary == null || at >= boundary;
+}
+// Abierto efectivo: si el override manual sigue vigente manda él
+// (abrir fuera de horario o cerrar dentro); si ya venció, manda el
+// horario. Sin horario legible, manda el interruptor manual.
+function bizEffectiveOpen(b, nowMs) {
+  if (!b) return 0;
   const p = bizParseSchedule(b.schedule);
-  if (!p) return 1;
-  const now = bizNowChiapas();
-  if (!p.days.includes(now.day)) return 0;
-  return (now.min >= p.openMin && now.min < p.closeMin) ? 1 : 0;
+  if (!p) return b.open ? 1 : 0;
+  const at = nowMs == null ? Date.now() : nowMs;
+  if (bizManualOverrideActive(b, p, at)) return b.open ? 1 : 0;
+  return bizScheduleOpen(p, at);
 }
 // Confirmar una solicitud con un conductor (v1.3.0: la aceptación del
 // chofer confirma al instante; la forma de pago es la elegida al publicar
@@ -1233,7 +1282,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.6' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.8.7' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1904,7 +1953,7 @@ async function api(req, res, pathname) {
   // Negocios activos y visibles para todos. (v1.7.8) Orden: primero
   // los ABIERTOS (Premium antes que gratis) y luego los CERRADOS
   // (también Premium antes que gratis), con sus productos: el abierto
-  // es el efectivo (interruptor manual Y horario), así un negocio
+  // es el efectivo (override manual vigente u horario), así un negocio
   // cerrado se va hasta abajo junto con todo lo que vende.
   if (pathname === '/api/businesses') {
     const a = accountFromToken(q.get('token') || body.token);
@@ -1919,8 +1968,8 @@ async function api(req, res, pathname) {
   // para voltear el chip ABIERTO/CERRADO con la app ya abierta, sin
   // bajar la lista completa (que pesa megabytes por las fotos base64).
   if (pathname === '/api/business-open') {
-    const list = db.prepare(`SELECT id, open, schedule FROM businesses WHERE status='activo' ORDER BY id ASC`).all()
-      .map(b => ({ id: b.id, open: bizEffectiveOpen(b), open_manual: b.open ? 1 : 0 }));
+    const list = db.prepare(`SELECT id, open, open_manual_at, schedule FROM businesses WHERE status='activo' ORDER BY id ASC`).all()
+      .map(b => { const effectiveOpen = bizEffectiveOpen(b); return { id: b.id, open: effectiveOpen, open_manual: effectiveOpen }; });
     return send(res, 200, { ok: true, businesses: list });
   }
   // (v1.8.1) Fotos perezosas de la lista: SOLO las fotos (portada,
@@ -2105,12 +2154,20 @@ async function api(req, res, pathname) {
     // inválido deja el tono que ya tenía). Viaja en publicBusiness
     // (spread de la fila), así la lista y la ficha lo traen.
     const accentColor = body.accent_color != null ? (bizToneOrNull(body.accent_color) || b.accent_color) : b.accent_color;
-    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, category=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=? WHERE id=?`).run(
+    // (v1.8.7) Sello del override manual: se pone cuando la dueña
+    // cambia el estado vigente (o el interruptor guardado, en filas
+    // viejas cuyo override ya venció). Editar otra cosa —o mandar el
+    // mismo estado que ya rige— no refresca el sello, así el override
+    // vence en el siguiente límite del horario como se pidió.
+    const nextOpen = body.open != null ? (body.open ? 1 : 0) : (b.open ? 1 : 0);
+    const openManualAt = (body.open != null && (nextOpen !== (b.open ? 1 : 0) || nextOpen !== bizEffectiveOpen(b)))
+      ? new Date().toISOString() : (b.open_manual_at || null);
+    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, open_manual_at=?, category=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=? WHERE id=?`).run(
       String(body.name || b.name).trim(), body.description != null ? String(body.description).trim() : b.description,
       body.whatsapp != null ? String(body.whatsapp).trim() : b.whatsapp,
       body.photo != null ? body.photo : b.photo,
       body.logo != null ? body.logo : b.logo,
-      body.open != null ? (body.open ? 1 : 0) : b.open,
+      nextOpen, openManualAt,
       body.category != null ? String(body.category).trim() : b.category,
       body.colony != null ? String(body.colony).trim() : b.colony,
       body.schedule != null ? String(body.schedule).trim() : b.schedule,
