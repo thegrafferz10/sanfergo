@@ -738,7 +738,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.9.2'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.9.3'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1321,7 +1321,7 @@ function go(view){
   if(view==='home'){ bizOfertasNonce++; /* (v1.8.0) al volver al inicio rota la fila de Ofertas del día (se ve la próxima vez que se abra Negocios) */ renderHome(); }
   if(view==='viajes'){ renderViajes(); showEntryAd('viajes'); }
   if(view==='mandados'){ renderMandados(); showEntryAd('mandados'); }
-  if(view==='negocios'){ renderNegocios(); /* (v1.6.4) En Administrar y en el perfil NO sale el flotante de entrada: en Administrar no hay anuncios, y en el perfil sale el popup propio del negocio (sin dos popups a la vez). (v1.6.7) Tampoco sale en la pantalla propia de subir anuncios. */ if(bizScreen!=='manage' && bizScreen!=='detail' && bizScreen!=='ad') showEntryAd('negocios'); }
+  if(view==='negocios'){ if(bizScreen==='detail') bizDetailStale = true; renderNegocios(); /* (v1.6.4) En Administrar y en el perfil NO sale el flotante de entrada: en Administrar no hay anuncios, y en el perfil sale el popup propio del negocio (sin dos popups a la vez). (v1.6.7) Tampoco sale en la pantalla propia de subir anuncios. */ if(bizScreen!=='manage' && bizScreen!=='detail' && bizScreen!=='ad') showEntryAd('negocios'); }
   if(view==='perdidos') renderPerdidos();
   if(view==='historia') renderHistoria();
   if(view==='taxihist') renderTaxiHist();
@@ -6730,7 +6730,7 @@ async function renderAdmin(){
   if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }
   if(adminPoll){ clearInterval(adminPoll); adminPoll = null; }
   if(adminScreen==='sol-choferes') return renderAdminDriverRequests();
-  if(adminScreen==='sol-negocios') return renderAdminBusinessRequests();
+  if(adminScreen==='sol-negocios'){ adminScreen='tiendas'; return renderAdminStores(); } // v1.9.3: las solicitudes viven dentro de Administrar negocios
   if(adminScreen==='choferes') return renderAdminDrivers();
   if(adminScreen==='pasajeros') return renderAdminPassengers();
   if(adminScreen==='cuentas') return renderAdminAccounts();
@@ -6770,13 +6770,12 @@ function renderAdminGrid(){
     + '<div id="admin-notice"></div>'
     + '<div class="admingrid">'
     + card('sol-choferes','🛺','Solicitudes de choferes','Choferes nuevos por revisar y aceptar.','cnt-sol-choferes','green')
-    + card('sol-negocios','🏪','Solicitudes de negocio','Negocios nuevos por revisar y activar.','cnt-sol-negocios','amber')
-    + card('choferes','👤','Administrar choferes','Su ficha: viajes, suscripción, bloquear o eliminar.','','green')
-    + card('pasajeros','🧑‍🤝‍🧑','Administrar pasajeros','Pasajeros registrados en SanFerGo.','cnt-pasajeros','amber')
-    + card('cuentas','🔑','Cuentas','Cuentas de acceso de la app.','','green')
-    + card('anuncios','📣','Anuncios','El flotante que sale al entrar a Viajes, Negocios o Mandados.','','amber')
-    + card('tiendas','🛒','Tiendas','El catálogo de tiendas de SanFerGo.','','green')
-    + card('viajes','📊','Viajes','Cuántos viajes se pidieron y cuántos aceptó un chofer.','','amber')
+    + card('choferes','👤','Administrar choferes','Su ficha: viajes, suscripción, bloquear o eliminar.','','amber')
+    + card('pasajeros','🧑‍🤝‍🧑','Administrar pasajeros','Pasajeros registrados en SanFerGo.','cnt-pasajeros','green')
+    + card('cuentas','🔑','Cuentas','Cuentas de acceso de la app.','','amber')
+    + card('anuncios','📣','Anuncios','El flotante que sale al entrar a Viajes, Negocios o Mandados.','','green')
+    + card('tiendas','🏪','Administrar negocios','Negocios de SanFerGo: solicitudes, Premium y catálogo.','cnt-sol-negocios','amber')
+    + card('viajes','📊','Viajes','Cuántos viajes se pidieron y cuántos aceptó un chofer.','','green')
     + '</div>'
     // v1.4.67: interruptor de la promo de viajes gratis por recomendación + estadísticas (recomendaciones, pendientes, ganados, usados, por usar).
     // v1.4.70: la tarjeta se movió abajo de la retícula y se apiló en vertical (título y estadísticas arriba, botón a lo ancho abajo): en la fila flex el botón se salía y se cortaba por la derecha.
@@ -6872,7 +6871,7 @@ async function loadAdminOverview(){
       // v1.4.75: con las tarjetas verdes/naranjas, el cuadrito del icono
       // se pone blanco sólido cuando hay algo por revisar (antes era
       // verde y se ponía naranja); sin pendientes vuelve al translúcido.
-      const ic = document.getElementById('ic-'+(id==='cnt-sol-choferes'?'sol-choferes':(id==='cnt-pasajeros'?'pasajeros':'sol-negocios')));
+      const ic = document.getElementById('ic-'+(id==='cnt-sol-choferes'?'sol-choferes':(id==='cnt-pasajeros'?'pasajeros':'tiendas'))); // v1.9.3: el conteo de solicitudes de negocio vive en Administrar negocios
       if(ic) ic.style.background = v ? '#fff' : '';
     };
     setCnt('cnt-sol-choferes', j.pending_drivers);
@@ -6882,7 +6881,7 @@ async function loadAdminOverview(){
     let html = '';
     if(n){ html += '<div class="card warn"><b>Tienes '+n+' solicitud'+(n>1?'es':'')+' nueva'+(n>1?'s':'')+' por revisar</b>'
       + '<div class="btnrow"><button class="btn small" style="background:#78350f;color:#fff" onclick="adminScreen=\'sol-choferes\';renderAdmin()">Revisar solicitudes de choferes ('+j.pending_drivers+')</button>'
-      + '<button class="btn small" style="background:#78350f;color:#fff" onclick="adminScreen=\'sol-negocios\';renderAdmin()">Revisar solicitudes de negocio ('+j.pending_businesses+')</button></div></div>'; }
+      + '<button class="btn small" style="background:#78350f;color:#fff" onclick="adminScreen=\'tiendas\';renderAdmin()">Revisar solicitudes de negocio ('+j.pending_businesses+')</button></div></div>'; }
     if(u){ html += '<div class="card warn"><b>Se registraron '+u+' usuario'+(u>1?'s':'')+' nuevo'+(u>1?'s':'')+'</b>'
       + '<div class="btnrow"><button class="btn small" style="background:#78350f;color:#fff" onclick="adminScreen=\'pasajeros\';renderAdmin()">Ver pasajeros ('+u+')</button></div></div>'; }
     box.innerHTML = html;
@@ -6954,24 +6953,23 @@ async function adminRejectDriverDetail(did){
   try { await api('/api/reject-driver', { token: store.token, driver_id: did, reason }); toast('Solicitud rechazada. Se le avisó al chofer qué le falta.'); adminRejectStep=false; adminDetail=null; renderAdminDrivers(); }
   catch(e){ toast(e.message); }
 }
-/* --- Solicitudes de negocio: el negocio nuevo pide entrar; el admin lo activa (v1.4.99: solo la cola de solicitudes; los negocios ya aprobados se gestionan en Tiendas) --- */
+/* --- Solicitudes de negocio (v1.9.3: dentro de Administrar negocios,
+   arriba de los aprobados; ya no es tarjeta aparte del panel) --- */
 async function renderAdminBusinessRequests(){
-  const page = $('#admin-page');
-  page.innerHTML = adminBack('Solicitudes de negocio') + '<div id="admin-body"><p class="muted mt">Cargando…</p></div>';
-  const body = $('#admin-body'); if(!body) return;
   try {
     const j = await api('/api/admin-business-requests?token=' + encodeURIComponent(store.token));
     const list = j.businesses || [];
-    body.innerHTML = (list.length
-      ? '<p class="muted mt">'+list.length+' negocio(s) esperando activación. Solo al activarlos aparecen en Negocios.</p>'
-        + list.map(b=>'<div class="card white"><div class="flex">'
-          + (b.photo?'<img class="avatar" src="'+b.photo+'">':'<div class="avatar"></div>')
-          + '<div class="flex1"><b>'+esc(b.name)+'</b><div class="muted">'+bizTypeLabel(b.type)+' · '+(b.description?esc(b.description):'Sin descripción')+'</div><div class="muted">WhatsApp: '+esc(b.whatsapp||'—')+'</div></div>'
-          + '<span class="chip amber">Pendiente</span></div>'
-          + '<div class="btnrow"><button class="btn small" onclick="adminApproveBusiness('+b.id+')">Activar</button>'
-          + '<button class="btn danger small" onclick="adminRejectBusiness('+b.id+')">Rechazar</button></div></div>').join('')
-      : '<p class="muted center mt">No hay solicitudes de negocio pendientes.</p>');
-  } catch(e){ body.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
+    return '<h3 class="mt2">Solicitudes de negocio'+(list.length?' ('+list.length+')':'')+'</h3>'
+      + (list.length
+        ? '<p class="muted mt">'+list.length+' negocio(s) esperando activación. Solo al activarlos aparecen en Negocios.</p>'
+          + list.map(b=>'<div class="card white"><div class="flex">'
+            + (b.photo?'<img class="avatar" src="'+b.photo+'">':'<div class="avatar"></div>')
+            + '<div class="flex1"><b>'+esc(b.name)+'</b><div class="muted">'+bizTypeLabel(b.type)+' · '+(b.description?esc(b.description):'Sin descripción')+'</div><div class="muted">WhatsApp: '+esc(b.whatsapp||'—')+'</div></div>'
+            + '<span class="chip amber">Pendiente</span></div>'
+            + '<div class="btnrow"><button class="btn small" onclick="adminApproveBusiness('+b.id+')">Activar</button>'
+            + '<button class="btn danger small" onclick="adminRejectBusiness('+b.id+')">Rechazar</button></div></div>').join('')
+        : '<p class="muted mt">No hay solicitudes de negocio pendientes.</p>');
+  } catch(e){ return '<h3 class="mt2">Solicitudes de negocio</h3><p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
 async function adminApproveBusiness(id){
   try { await api('/api/approve-business', { token: store.token, business_id: id }); toast('Negocio activado. Ya aparece en Negocios.'); renderAdmin(); }
@@ -7393,10 +7391,10 @@ async function deleteAd(id){
   try { await api('/api/delete-ad', { token: store.token, ad_id: id }); toast('Anuncio borrado.'); renderAdminAds(); }
   catch(e){ toast(e.message); }
 }
-/* --- Tiendas: negocios ya aprobados (activos y suspendidos), con catálogo, plan, suspender/reactivar y eliminar (v1.4.99; antes leía la tabla vieja de tiendas, siempre vacía) --- */
+/* --- Administrar negocios (v1.9.3; antes "Tiendas"): solicitudes pendientes arriba y luego los negocios ya aprobados (activos y suspendidos), con catálogo, Premium, suspender/reactivar y eliminar --- */
 async function renderAdminStores(){
   const page = $('#admin-page');
-  page.innerHTML = adminBack('Tiendas') + '<div id="admin-body"><p class="muted mt">Cargando…</p></div>';
+  page.innerHTML = adminBack('Administrar negocios') + '<div id="admin-body"><p class="muted mt">Cargando…</p></div>';
   const body = $('#admin-body'); if(!body) return;
   try {
     const j = await api('/api/admin-businesses?token=' + encodeURIComponent(store.token));
@@ -7415,8 +7413,10 @@ async function renderAdminStores(){
       if(pend.length) adsHtml += '<h3 class="mt2">Publicidad por revisar ('+pend.length+')</h3>' + pend.map(bizAdAdminCard).join('');
       if(appr.length) adsHtml += '<h3 class="mt2">Publicidad aprobada ('+appr.length+')</h3>' + appr.map(bizAdAdminCard).join('');
     } catch(e){}
-    body.innerHTML = '<div class="card"><b>Tiendas</b><p class="muted mt">Los negocios ya aprobados en SanFerGo. Pica uno para ver su catálogo de productos y servicios; desde aquí los suspendes, los reactivas, les pones su plan o los eliminas.</p></div>'
-      + adsHtml
+    const requestsHtml = await renderAdminBusinessRequests();
+    body.innerHTML = '<div class="card"><b>Administrar negocios</b><p class="muted mt">Negocios de SanFerGo: solicitudes, Premium y catálogo. Pica uno para ver su catálogo de productos y servicios; desde aquí los suspendes, los reactivas, les pones su plan o los eliminas.</p></div>'
+      + requestsHtml
+      + '<h3 class="mt2">Negocios en SanFerGo</h3>'
       + (list.length ? list.map(b=>'<div class="card white"><div class="flex">'
         + (b.photo?'<img class="avatar" src="'+b.photo+'">':'<div class="avatar"></div>')
         + '<div class="flex1"><b>'+esc(b.name)+'</b>'
@@ -7429,7 +7429,8 @@ async function renderAdminStores(){
         + '<button class="btn amber small" onclick="adminActivateBizPremium('+b.id+')">'+(b.is_premium?'Renovar Premium · $100/mes':'Activar Premium · $100/mes')+'</button></div>'
         + '<div class="btnrow"><button class="btn ghost small" onclick="adminSuspendBusiness('+b.id+')">'+(b.status==='suspendido'?'Reactivar':'Suspender')+'</button>'
         + '<button class="btn danger small" onclick="adminDeleteBusiness('+b.id+', \''+esc(b.name).replace(/'/g,"")+'\')">Eliminar</button></div></div>').join('')
-        : '<p class="muted center mt">Todavía no hay negocios aceptados en la app.</p>');
+        : '<p class="muted center mt">Todavía no hay negocios aceptados en la app.</p>')
+      + adsHtml;
   } catch(e){ body.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
 /* --- Catálogo de un negocio (solo lectura, desde Tiendas) (v1.4.99) --- */
@@ -7545,7 +7546,7 @@ function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail
   closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
-  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; go('negocios'); }
+  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; bizAskCollection = false; bizPresetCollection = null; bizDetailStale = true; go('negocios'); }
 // (v1.6.2) "Administrar" va directo al perfil del negocio, sin la pantalla
 // intermedia: con 1 negocio abre su perfil; sin negocio abre el registro;
 // con varios muestra la lista para elegir.
@@ -7931,6 +7932,10 @@ async function renderBizAdsCarousel(wrapId){
 // (v1.6.0) Estado del perfil del negocio (una sola página estilo
 // Facebook: la dueña edita desde ahí mismo, el cliente solo ve/pide).
 let bizDetailBiz = null, bizProfileEditSchedule = false, bizProfileShowAdd = null, bizProfileItemPhoto = null;
+let bizAskCollection = false; // (v1.9.3) formulario "Crear una colección" abierto en Colecciones
+let bizPresetCollection = null; // (v1.9.3) colección preseleccionada al agregar producto desde una colección vacía
+let bizDetailStale = false; // (v1.9.3) al abrir/volver al perfil se repinta el caché y se refresca en segundo plano: un producto borrado en otra pantalla/dispositivo ya no se queda fantasma
+let bizDetailFetchSeq = 0; // (v1.9.3) solo el refetch más reciente pinta la ficha
 // (v1.6.3) Estado del rediseño del perfil: menú del engranaje, diálogo
 // de publicidad, y editores de descripción y contacto/ubicación.
 let bizGearOpen = false, bizAdOpen = false, bizAdPhoto = null, bizAdFormat = 'vertical', bizAdVideo = null, bizAdPopupShownFor = null, bizProfileEditDesc = false, bizProfileEditContact = false;
@@ -8015,7 +8020,7 @@ function bizSecStyle(b, extra){ return ' style="'+(extra||'')+((bizIsCitasStyle(
 // restaurante y bazar: mismo flujo de alta, tono del negocio.
 function bizAddTileHtml(b, kind, label, inGrid){
   const tone = bizToneOf(b);
-  return '<div onclick="bizProfileShowAdd=\''+kind+'\';renderBizDetail()" style="'+(inGrid?'':'margin-top:10px;')+'border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+label+'</div></div>';
+  return '<div onclick="bizPresetCollection=null;bizAskCollection=false;bizProfileShowAdd=\''+kind+'\';renderBizDetail()" style="'+(inGrid?'':'margin-top:10px;')+'border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">'+label+'</div></div>';
 }
 // (v1.7.5) Saca la hora de cierre del horario en texto ("Martes y
 // Jueves, 9 AM a 7 PM" → "19:00"; "Cierra a las 20:00" → "20:00").
@@ -8061,6 +8066,11 @@ function bizGroupItems(items){
 function bizSectionsOf(b, kind){
   const items = kind==='product' ? (b.products||[]) : (b.services||[]);
   const out = [];
+  // (v1.9.3) Las colecciones persistentes (aunque estén vacías) van
+  // primero; luego cualquier apartado que traigan los productos.
+  if(kind==='product' && b && Array.isArray(b.collections)){
+    for(const c of b.collections){ const s = String(c||'').trim(); if(s && !out.includes(s)) out.push(s); }
+  }
   for(const it of items){ const s = (it.section||'').trim(); if(s && !out.includes(s)) out.push(s); }
   return out;
 }
@@ -8078,7 +8088,7 @@ async function renderBizDetail(force){
   // muestra "Cargando…"; después de guardar algo se fuerza el refetch
   // (force=true), pero la ficha vieja se queda visible mientras llega
   // la nueva, sin parpadeo en blanco.
-  if(!force && cached){
+  if(!force && cached && !bizDetailStale){
     if(bizScreen !== 'detail') return;
     if(!document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"></div>';
     // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
@@ -8088,19 +8098,34 @@ async function renderBizDetail(force){
     paintBizDetail(cached);
     return;
   }
+  // (v1.9.3) Al abrir/volver al perfil (bizDetailStale) la ficha en
+  // caché se pinta al instante —sin parpadeo en blanco— y abajo se
+  // refresca en segundo plano con /api/business (la ficha ligera de
+  // siempre, sin fotos pesadas de la lista): si un producto/servicio
+  // se borró en otra pantalla o dispositivo, desaparece solo.
+  if(cached && bizDetailStale && bizScreen === 'detail'){
+    if(!document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"></div>';
+    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } }
+    paintBizDetail(cached);
+  }
   if(!cached && !document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"><p class="muted mt">Cargando…</p></div>';
+  const fetchSeq = ++bizDetailFetchSeq;
   try {
     const j = await api('/api/business?id=' + id + '&token=' + encodeURIComponent(store.token || ''));
+    if(fetchSeq !== bizDetailFetchSeq) return; // un refetch más nuevo manda
     const b = j.business;
     bizDetailBiz = b;
+    bizDetailStale = false;
     // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
     // Premium): la vertical o el video de inicio salen como popup, una
     // sola vez por cada vez que se abre el perfil (no en cada repintado).
     if(bizAdPopupShownFor !== b.id){ const pop = bizPickAdPopup(b); if(pop){ bizAdPopupShownFor = b.id; bizShowOwnAdPopup(pop, b); } }
-    if(bizScreen !== 'detail') return;
+    if(bizScreen !== 'detail' || bizCurrent !== id) return;
     if(!document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"></div>';
     paintBizDetail(b);
   } catch(e){
+    if(fetchSeq !== bizDetailFetchSeq) return;
+    bizDetailStale = false; // sin red se queda lo pintado; al reabrir el perfil se reintenta
     const box = document.getElementById('biz-detail');
     if(box && box.innerHTML && box.innerHTML.indexOf('Cargando…') < 0){ toast('No se pudo actualizar: '+e.message); }
     else if(box){ box.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()") + '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
@@ -8317,6 +8342,7 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
           r += '<span style="flex:none;display:flex;gap:6px"><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\'service\','+sv.id+')">Editar</button><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\'service\','+sv.id+')">Borrar</button></span>';
         }
         r += '</div>';
+        if(isOwner) r += '<div id="biz-del-confirm-service-'+sv.id+'"></div>';
         if(isOwner && bizEditItem && bizEditItem.kind==='service' && bizEditItem.id===sv.id) r += bizEditItemFormHtml();
         return r;
       }).join('') + '</div>';
@@ -8385,20 +8411,66 @@ function bizBazarCollectionsHtml(b, isOwner){
   const items = [...(b.products||[]), ...(b.services||[])];
   const priceColor = b.accent_color ? bizToneOf(b).dark : null;
   let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Colecciones</h3>';
-  if(!items.length && !isOwner){
+  // (v1.9.3) Las colecciones son entidades persistentes: una vacía
+  // sigue mostrando su encabezado (y a la dueña, cómo meterle un
+  // producto). Aquí la casilla es "+ Crear una colección" (solo crea
+  // la colección, no fuerza un producto); en Catálogo sigue
+  // "+ Agregar producto".
+  const groups = bizGroupItems(items);
+  for(const c of (Array.isArray(b.collections) ? b.collections : [])){
+    const name = String(c||'').trim();
+    if(name && !groups.some(g=>g.section===name)) groups.push({ section:name, items:[] });
+  }
+  if(!groups.length && !isOwner){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
   } else {
-    const groups = bizGroupItems(items);
     const cardOf = it=>bizBazarGridCard(b, it, (b.products||[]).includes(it), isOwner, priceColor);
-    h += groups.map((g,gi)=>'<h4 class="mt2">'+esc(g.section || 'Otros productos')+'</h4>'
-      + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
-      + g.items.map(cardOf).join('')
-      + ((isOwner && gi===groups.length-1) ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '')
-      + '</div>').join('');
-    if(!groups.length && isOwner) h += bizAddTileHtml(b, 'product', 'Agregar producto');
+    h += groups.map(g=>'<h4 class="mt2">'+esc(g.section || 'Otros productos')+'</h4>'
+      + (g.items.length
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + g.items.map(cardOf).join('') + '</div>'
+        : (isOwner
+          ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + bizAddToCollectionTileHtml(b, g.section) + '</div>'
+          : '<p class="muted" style="margin-top:6px">Aún no hay productos en esta colección.</p>'))).join('');
+    if(isOwner) h += bizCreateCollectionTileHtml(b);
+    if(isOwner && bizAskCollection) h += bizAskCollectionFormHtml();
   }
   if(isOwner && bizProfileShowAdd) h += bizProfileAddFormHtml(b, bizProfileShowAdd);
   return h;
+}
+// (v1.9.3) Casilla punteada de Colecciones: crea SOLO la colección.
+function bizCreateCollectionTileHtml(b){
+  const tone = bizToneOf(b);
+  return '<div onclick="bizAskNewCollection()" style="margin-top:14px;border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Crear una colección</div></div>';
+}
+function bizAddToCollectionTileHtml(b, name){
+  const tone = bizToneOf(b);
+  return '<div onclick="bizAddToCollection(decodeURIComponent(\''+encodeURIComponent(name)+'\'))" style="border:2px dashed '+tone.light+';border-radius:14px;padding:14px;text-align:center;color:'+tone.dark+';font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;line-height:1">+</div><div style="font-size:13px;margin-top:2px">Agregar producto</div></div>';
+}
+function bizAskCollectionFormHtml(){
+  return '<div class="card white" style="margin-top:10px"><h3>Crear una colección</h3>'
+    + '<label class="mt">Nombre de la colección</label><input id="bp-new-collection" placeholder="Ej. Gorras">'
+    + '<div class="btnrow"><button class="btn small" onclick="bizCreateCollection()">Crear colección</button>'
+    + '<button class="btn ghost small" onclick="bizAskCollection=false;renderBizDetail()">Cancelar</button></div></div>';
+}
+function bizAskNewCollection(){
+  bizAskCollection = true; bizProfileShowAdd = null; bizPresetCollection = null;
+  renderBizDetail();
+  setTimeout(()=>{ const el = document.getElementById('bp-new-collection'); if(el) el.focus(); }, 60);
+}
+async function bizCreateCollection(){
+  const b = bizDetailBiz; if(!b) return;
+  const name = ((document.getElementById('bp-new-collection')||{}).value || '').trim();
+  if(!name) return toast('Pon el nombre de la colección.');
+  try {
+    const j = await api('/api/add-collection', { token: store.token, business_id: b.id, name });
+    bizAskCollection = false;
+    toast(j.message || 'Colección creada.');
+    renderBizDetail(true);
+  } catch(e){ toast(e.message); }
+}
+function bizAddToCollection(name){
+  bizPresetCollection = name; bizAskCollection = false; bizProfileShowAdd = 'product';
+  renderBizDetail();
 }
 function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
   const qty = isProd ? (bizCart[it.id] || 0) : 0;
@@ -8819,7 +8891,8 @@ function bizProfileItemManageHtml(b, kind, it){
   const ownBtn = 'flex:1;min-width:0;width:auto;margin:0;padding:8px 4px;font-size:14px;white-space:nowrap';
   return '<div style="display:flex;gap:6px;flex-wrap:nowrap;margin-top:8px;align-items:stretch">'
     + '<button class="btn ghost small" style="'+ownBtn+'" onclick="bizEditItemStart(\''+kind+'\','+it.id+')">Editar</button>'
-    + '<span id="biz-del-'+kind+'-'+it.id+'" style="flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center"><button class="btn ghost small" style="'+ownBtn+'" onclick="bizDelItemAsk(\''+kind+'\','+it.id+')">Borrar</button></span></div>'
+    + '<span id="biz-del-'+kind+'-'+it.id+'" style="flex:1;min-width:0;display:flex"><button class="btn ghost small" style="'+ownBtn+'" onclick="bizDelItemAsk(\''+kind+'\','+it.id+')">Borrar</button></span></div>'
+    + '<div id="biz-del-confirm-'+kind+'-'+it.id+'"></div>'
     + ((bizEditItem && bizEditItem.kind===kind && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '');
 }
 async function bizSetItemSection(kind, id, section){
@@ -8831,48 +8904,72 @@ async function bizSetItemSection(kind, id, section){
 // los que el negocio ya tiene. (v1.8.5) Los SERVICIOS ya no llevan
 // apartado (el usuario: "no le veo caso"): el campo solo sale para
 // productos; los servicios se dan de alta sin apartado.
-// (v1.9.2) Selector de colección/apartado: chips con las colecciones
-// que el negocio YA tiene (ej. "Gorras") para meter el producto ahí
-// con un toque, "Sin apartado" para ninguno, y el campo de texto para
-// crear una colección nueva escribiendo su nombre. El input conserva
-// su id de siempre, así el guardado no cambia.
+// (v1.9.3) Selector de colección: dropdown con las colecciones que
+// ya existen (incluidas las vacías) + "Crear nueva colección…".
 function bizSectionPickerHtml(inputId, sections, current, placeholder){
+  // (v1.9.3) Dropdown con las colecciones que ya existen (incluidas
+  // las vacías) + "Crear nueva colección…", que revela el campo de
+  // texto para el nombre nuevo. El input conserva su id de siempre
+  // (ahí queda el valor que se guarda).
   const cur = (current || '').trim();
-  const opts = [''].concat(sections || []);
-  if(cur && !opts.includes(cur)) opts.push(cur);
-  const chip = (val)=>{
-    const sel = val === cur;
-    return '<button type="button" data-sec-chip="'+inputId+'" onclick="bizSectionPick(this,\''+inputId+'\',decodeURIComponent(\''+encodeURIComponent(val)+'\'))" style="border:1.5px solid '+(sel?'#16a34a':'var(--line)')+';background:'+(sel?'#dcfce7':'#fff')+';color:#111827;border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;cursor:pointer">'+esc(val || 'Sin apartado')+'</button>';
-  };
-  return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + opts.map(chip).join('') + '</div>'
-    + '<input id="'+inputId+'" value="'+esc(cur)+'" placeholder="'+esc(placeholder || 'O escribe una nueva colección…')+'" style="margin-top:8px">';
+  const opts = (sections || []).filter(x=>String(x||'').trim());
+  const isNew = !!cur && !opts.includes(cur);
+  return '<select id="'+inputId+'-sel" onchange="bizSectionSelect(this,\''+inputId+'\')" style="margin-top:6px">'
+    + '<option value=""'+(!cur?' selected':'')+'>Sin colección</option>'
+    + opts.map(sec=>'<option value="'+esc(sec)+'"'+(sec===cur?' selected':'')+'>'+esc(sec)+'</option>').join('')
+    + (isNew ? '<option value="'+esc(cur)+'" selected>'+esc(cur)+'</option>' : '')
+    + '<option value="__new__">Crear nueva colección…</option>'
+    + '</select>'
+    + '<input id="'+inputId+'" value="'+esc(cur)+'" placeholder="'+esc(placeholder || 'Nombre de la nueva colección… Ej. Gorras')+'" style="margin-top:8px;display:'+(isNew?'block':'none')+'">';
 }
-function bizSectionPick(el, inputId, val){
-  const input = document.getElementById(inputId);
-  if(input) input.value = val;
-  const box = el && el.parentElement;
-  if(box) box.querySelectorAll('button').forEach(btn=>{
-    const on = btn === el;
-    btn.style.borderColor = on ? '#16a34a' : 'var(--line)';
-    btn.style.background = on ? '#dcfce7' : '#fff';
-  });
+function bizSectionSelect(sel, inputId){
+  const input = document.getElementById(inputId); if(!input) return;
+  if(sel.value === '__new__'){
+    input.value = '';
+    input.style.display = 'block';
+    input.focus();
+  } else {
+    input.value = sel.value;
+    input.style.display = 'none';
+  }
+}
+// (v1.9.3) Selector de foto con estilo (como choferes/pasajero):
+// botón verde de cámara + botón naranja de galería, inputs ocultos y
+// vista previa. Nada del input crudo del navegador.
+function bizItemPhotoFieldHtml(prevId, varName, existing){
+  const cam = prevId+'-cam', gal = prevId+'-gal';
+  const on = 'fileToPhoto(this, d=>{'+varName+'=d; document.getElementById(\''+prevId+'\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)';
+  return '<div id="'+prevId+'">'+(existing?'<img src="'+existing+'">':'')+'</div>'
+    + '<div class="btnrow" style="margin-top:8px">'
+    + '<button type="button" class="btn small" onclick="document.getElementById(\''+cam+'\').click()">📷 Tomar foto</button>'
+    + '<button type="button" class="btn amber small" onclick="document.getElementById(\''+gal+'\').click()">🖼️ Subir de galería</button></div>'
+    + '<input type="file" id="'+cam+'" accept="image/*" capture="environment" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="'+on+'">'
+    + '<input type="file" id="'+gal+'" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" onchange="'+on+'">';
 }
 function bizProfileAddFormHtml(b, kind){
   const isProd = kind==='product';
   // (v1.8.8) En barbería el alta de servicio se llama "corte" y los
   // ejemplos de producto son de barbería (cera, aceites…).
   const isBarber = !!(b && b.style === 'citas');
+  const isBazar = !!(b && b.style === 'bazar');
+  const isUnas = !!(b && b.style === 'unas');
   const itemLabel = isProd ? 'producto' : (isBarber ? 'corte' : 'servicio');
   const sections = bizSectionsOf(b, kind);
+  // (v1.9.3) Ejemplos según el estilo (en bazar ya no sale la pizza).
+  const namePh = isProd ? (isBarber ? 'Ej. Cera para cabello' : isBazar ? 'Ej. Playera' : 'Ej. Pizza pepperoni')
+    : (isBarber ? 'Ej. Corte de cabello' : isUnas ? 'Ej. Manicura' : 'Ej. Corte de cabello');
+  const descPh = isBarber ? (isProd ? 'Ej. Fijación fuerte, 100 g' : 'Ej. Con navaja y toalla caliente')
+    : isBazar ? 'Ej. Algodón, talla M' : isUnas ? 'Ej. Incluye limado y esmaltado' : 'Ej. Con queso y pepperoni';
   return '<div class="card white"><h3>Agregar '+itemLabel+'</h3>'
-    + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+(isProd ? (isBarber ? 'Ej. Cera para cabello' : 'Ej. Pizza pepperoni') : 'Ej. Corte de cabello')+'">'
-    + (isProd ? '<label class="mt">Colección (apartado)</label>' + bizSectionPickerHtml('bp-section', sections, '', isBarber ? 'O escribe una nueva colección…' : 'O escribe una nueva colección… Ej. Gorras')
-    + '<p class="muted">Elige una colección que ya tengas o escribe una nueva.</p>' : '')
-    + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="'+(isBarber ? (isProd ? 'Ej. Fijación fuerte, 100 g' : 'Ej. Con navaja y toalla caliente') : 'Ej. Con queso y pepperoni')+'">'
-    + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="120">'
+    + '<label class="mt">Nombre</label><input id="bp-name" placeholder="'+namePh+'">'
+    + (isProd ? '<label class="mt">Colección</label>' + bizSectionPickerHtml('bp-section', sections, bizPresetCollection || '', 'Nombre de la nueva colección… Ej. Gorras')
+    + '<p class="muted">Elige una colección que ya tengas o crea una nueva.</p>' : '')
+    + '<label class="mt">Descripción (opcional)</label><input id="bp-desc" placeholder="'+descPh+'">'
+    + '<label class="mt">Precio</label><input id="bp-price" type="number" min="1" placeholder="Ej. 120">'
     + (isProd ? '<label class="chk"><input type="checkbox" id="bp-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bp-dur" type="number" min="5" placeholder="30">')
-    + '<div class="photobox"><b>Foto (opcional)</b><div id="bp-prev"></div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizProfileItemPhoto=d; document.getElementById(\'bp-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
-    + '<button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">Agregar '+itemLabel+'</button></div>';
+    + '<div class="photobox"><b>Foto (opcional)</b>' + bizItemPhotoFieldHtml('bp-prev', 'bizProfileItemPhoto', bizProfileItemPhoto) + '</div>'
+    + '<div class="btnrow"><button class="btn small" onclick="bizProfileAddItem('+b.id+',\''+kind+'\')">Agregar '+itemLabel+'</button>'
+    + '<button class="btn ghost small" onclick="bizProfileShowAdd=null;bizPresetCollection=null;bizProfileItemPhoto=null;renderBizDetail()">Cancelar</button></div></div>';
 }
 async function bizProfileAddItem(id, kind){
   const name = ($('#bp-name').value||'').trim(), desc = ($('#bp-desc').value||'').trim(), price = parseFloat($('#bp-price').value);
@@ -8890,7 +8987,7 @@ async function bizProfileAddItem(id, kind){
       const dur = parseInt(($('#bp-dur')||{}).value || '', 10);
       await api('/api/add-service', { token: store.token, business_id: id, name, price, description: desc, duration_minutes: dur || null, image: bizProfileItemPhoto });
     }
-    bizProfileItemPhoto = null; bizProfileShowAdd = null;
+    bizProfileItemPhoto = null; bizProfileShowAdd = null; bizPresetCollection = null;
     toast(kind==='product' ? 'Producto agregado.' : (bizDetailBiz && bizDetailBiz.style==='citas' ? 'Corte agregado.' : 'Servicio agregado.'));
     renderBizDetail(true);
   } catch(e){ toast(e.message); }
@@ -10315,7 +10412,7 @@ async function fetchBizForManage(id){
 async function renderBizManage(){
   const page = $('#negocios-page');
   const id = bizCurrent;
-  page.innerHTML = backPill('Regresar', bizFromAdmin ? "adminScreen='sol-negocios';go('admin')" : "openBusiness("+id+")")
+  page.innerHTML = backPill('Regresar', bizFromAdmin ? "adminScreen='tiendas';go('admin')" : "openBusiness("+id+")")
     + '<div id="biz-manage"><p class="muted mt">Cargando…</p></div>';
   const box = $('#biz-manage'); if(!box) return;
   try {
@@ -10365,13 +10462,14 @@ async function renderBizManage(){
         + (items.length ? items.map(it=>'<div class="kv"><span>'+esc(it.name)+' · '+fmt$(it.price)+(isProd && it.section?' · '+esc(it.section):'')+(isProd?'':(it.duration_minutes?' · '+it.duration_minutes+' min':''))+(it.available===0?' · <b style="color:var(--red)">No disponible</b>':'')+'</span>'
           + '<span><button class="btn ghost small" style="width:auto;margin:0" onclick="bizEditItemStart(\''+(isProd?'product':'service')+'\','+it.id+')">Editar</button> '
           + '<span id="biz-del-'+(isProd?'product':'service')+'-'+it.id+'"><button class="btn ghost small" style="width:auto;margin:0" onclick="bizDelItemAsk(\''+(isProd?'product':'service')+'\','+it.id+')">Borrar</button></span></span></div>'
+          + '<div id="biz-del-confirm-'+(isProd?'product':'service')+'-'+it.id+'"></div>'
           + ((bizEditItem && bizEditItem.kind===(isProd?'product':'service') && bizEditItem.id===it.id) ? bizEditItemFormHtml() : '')).join('') : '<p class="muted mt">Sin '+(isProd?'productos':'servicios')+' todavía.</p>')
-        + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd?'Ej. Pizza pepperoni':'Ej. Corte de cabello')+'">'
-        + (isProd ? '<label class="mt">Colección (apartado, opcional)</label>' + bizSectionPickerHtml('bi-section', bizSectionsOf(b, 'product'), '', 'O escribe una nueva colección… Ej. Gorras') : '')
-        + '<label class="mt">Descripción (opcional)</label><input id="bi-desc" placeholder="Ej. Con queso y pepperoni">'
-        + '<label class="mt">Precio</label><input id="bi-price" type="number" min="1" placeholder="120">'
+        + '<label class="mt">Nombre</label><input id="bi-name" placeholder="'+(isProd ? (b.style==='bazar' ? 'Ej. Playera' : b.style==='citas' ? 'Ej. Cera para cabello' : 'Ej. Pizza pepperoni') : (b.style==='unas' ? 'Ej. Manicura' : 'Ej. Corte de cabello'))+'">'
+        + (isProd ? '<label class="mt">Colección</label>' + bizSectionPickerHtml('bi-section', bizSectionsOf(b, 'product'), '', 'Nombre de la nueva colección… Ej. Gorras') : '')
+        + '<label class="mt">Descripción (opcional)</label><input id="bi-desc" placeholder="'+(b.style==='bazar' ? 'Ej. Algodón, talla M' : b.style==='unas' ? 'Ej. Incluye limado y esmaltado' : 'Ej. Con queso y pepperoni')+'">'
+        + '<label class="mt">Precio</label><input id="bi-price" type="number" min="1" placeholder="Ej. 120">'
         + (isProd ? '<label class="chk"><input type="checkbox" id="bi-avail" checked> Disponible hoy</label>' : '<label class="mt">Duración (min, opcional)</label><input id="bi-dur" type="number" min="5" placeholder="30">')
-        + '<div class="photobox"><b>Foto (opcional)</b><div id="bi-prev"></div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizItemPhoto=d; document.getElementById(\'bi-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
+        + '<div class="photobox"><b>Foto (opcional)</b>' + bizItemPhotoFieldHtml('bi-prev', 'bizItemPhoto', bizItemPhoto) + '</div>'
         + '<button class="btn small" onclick="bizAddItem('+b.id+',\''+(isProd?'product':'service')+'\')">Agregar '+(isProd?'producto':'servicio')+'</button></div>';
       return;
     }
@@ -10478,12 +10576,54 @@ async function bizToggleAvail(kind, id, val){
 // seguía ahí tras recargar). El "Sí" borra de verdad; el "No" repinta
 // la pantalla como estaba.
 function bizDelItemAsk(kind, id){
-  const box = document.getElementById('biz-del-'+kind+'-'+id); if(!box) return;
-  box.innerHTML = '<span class="muted">¿Borrar este '+(kind==='product'?'producto':'servicio')+'?</span> <button class="btn danger small" style="width:auto;margin:0" onclick="bizDelItemDo(\''+kind+'\','+id+')">Sí, borrar</button> <button class="btn ghost small" style="width:auto;margin:0" onclick="renderNegocios()">No</button>';
+  // (v1.9.3) La confirmación va en su propio renglón de ancho completo
+  // debajo de la tarjeta (antes se apretaba en la columnita junto a
+  // Editar y no se leía). El contenedor biz-del-confirm-* vive en las
+  // tarjetas del perfil, las filas de uñas/barbería y Administrar.
+  const box = document.getElementById('biz-del-confirm-'+kind+'-'+id) || document.getElementById('biz-del-'+kind+'-'+id); if(!box) return;
+  box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid #fecaca;background:#fef2f2;border-radius:12px"><span style="flex:1;min-width:0;font-weight:700">¿Borrar este '+(kind==='product'?'producto':'servicio')+'?</span><button class="btn danger small" style="flex:none;width:auto;margin:0;padding:8px 14px;white-space:nowrap" onclick="bizDelItemDo(\''+kind+'\','+id+')">Sí, borrar</button><button class="btn ghost small" style="flex:none;width:auto;margin:0;padding:8px 14px" onclick="renderNegocios()">No</button></div>';
+}
+// (v1.9.3) Quita el producto/servicio de TODOS los cachés del cliente
+// (ficha del perfil, Administrar, lista de Negocios/Ofertas/cuadrícula
+// y carrito) para que la tarjeta desaparezca al instante y no reviva
+// al repintar desde el caché.
+function bizPruneDeletedItem(kind, id){
+  const key = kind==='product' ? 'products' : 'services';
+  const prune = (b)=>{ if(b && Array.isArray(b[key])) b[key] = b[key].filter(x=>x.id!==id); };
+  if(typeof bizDetailBiz !== 'undefined') prune(bizDetailBiz);
+  if(typeof bizManageBiz !== 'undefined') prune(bizManageBiz);
+  if(typeof bizListCache !== 'undefined') (bizListCache||[]).forEach(prune);
+  if(typeof bizMineList !== 'undefined') (bizMineList||[]).forEach(prune);
+  if(typeof bizCart !== 'undefined' && bizCart && kind==='product') delete bizCart[id];
+}
+// (v1.9.3) Tras borrar: en el perfil se repinta ya sin la tarjeta y se
+// refresca la ficha contra el servidor; en Administrar/lista se
+// recarga la pantalla (ambas ya piden datos frescos).
+function bizRefreshAfterDelete(){
+  if(typeof bizScreen !== 'undefined' && bizScreen==='detail'){
+    if(typeof bizDetailBiz !== 'undefined' && bizDetailBiz && typeof paintBizDetail === 'function') paintBizDetail(bizDetailBiz);
+    if(typeof renderBizDetail === 'function'){ renderBizDetail(true); return; }
+  }
+  renderNegocios();
 }
 async function bizDelItemDo(kind, id){
-  try { await api(kind==='product' ? '/api/delete-product' : '/api/delete-service', { token: store.token, [kind==='product'?'product_id':'service_id']: id }); toast('Borrado.'); renderNegocios(); }
-  catch(e){ toast(e.message); }
+  try {
+    await api(kind==='product' ? '/api/delete-product' : '/api/delete-service', { token: store.token, [kind==='product'?'product_id':'service_id']: id });
+    toast('Borrado.');
+    bizPruneDeletedItem(kind, id);
+    bizRefreshAfterDelete();
+  } catch(e){
+    // (v1.9.3) "Producto/Servicio no encontrado": ya estaba borrado
+    // (otra pantalla/dispositivo). Se trata como borrado: la tarjeta
+    // fantasma se quita y se refresca, nunca se queda pegada.
+    if(e && /no encontrado/i.test(e.message || '')){
+      bizPruneDeletedItem(kind, id);
+      toast(kind==='product' ? 'Ese producto ya no estaba.' : 'Ese servicio ya no estaba.');
+      bizRefreshAfterDelete();
+      return;
+    }
+    toast(e.message);
+  }
 }
 // (v1.7.8) Editar producto/servicio con foto: la dueña ya no tiene
 // que borrar y volver a crear para cambiar la foto, el nombre o el
@@ -10505,12 +10645,12 @@ function bizEditItemFormHtml(){
   const isProd = e.kind==='product';
   return '<div class="card white" style="margin-top:8px"><h3>Editar '+(isProd?'producto':'servicio')+'</h3>'
     + '<label class="mt">Nombre</label><input id="be2-name" value="'+esc(e.name)+'">'
-    + '<label class="mt">Colección (apartado)</label>' + bizSectionPickerHtml('be2-section', e.sections || [], e.section || '', 'O escribe una nueva colección… Ej. Gorras')
+    + '<label class="mt">Colección</label>' + bizSectionPickerHtml('be2-section', e.sections || [], e.section || '', 'Nombre de la nueva colección… Ej. Gorras')
     + '<label class="mt">Descripción (opcional)</label><input id="be2-desc" value="'+esc(e.description)+'">'
     + '<label class="mt">Precio</label><input id="be2-price" type="number" min="1" value="'+e.price+'">'
     + (isProd ? '' : '<label class="mt">Duración (min, opcional)</label><input id="be2-dur" type="number" min="5" value="'+(e.duration||'')+'">')
     + '<label class="chk"><input type="checkbox" id="be2-avail"'+(e.available!==0?' checked':'')+'> '+(isProd?'Disponible hoy':'Disponible para agendar')+'</label>'
-    + '<div class="photobox"><b>Foto</b><div id="be2-prev">'+(bizEditItemPhoto?'<img src="'+bizEditItemPhoto+'">':'<span class="muted">Sin foto</span>')+'</div><input type="file" accept="image/*" onchange="fileToPhoto(this, d=>{bizEditItemPhoto=d; document.getElementById(\'be2-prev\').innerHTML=\'<img src=\'+JSON.stringify(d)+\'>\';}, true)"></div>'
+    + '<div class="photobox"><b>Foto</b>' + bizItemPhotoFieldHtml('be2-prev', 'bizEditItemPhoto', bizEditItemPhoto) + (bizEditItemPhoto?'':'<span class="muted">Sin foto</span>') + '</div>'
     + '<div class="btnrow"><button class="btn small" onclick="bizEditItemSave()">Guardar cambios</button><button class="btn ghost small" onclick="bizEditItem=null;bizEditItemPhoto=null;renderNegocios()">Cancelar</button></div></div>';
 }
 async function bizEditItemSave(){
