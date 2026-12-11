@@ -1367,7 +1367,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.2' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.3' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2368,6 +2368,52 @@ async function api(req, res, pathname) {
     ensureBusinessCollection(b.id, name);
     return send(res, 200, { ok: true, created: !existed, existed, name, collections: businessCollections(b.id),
       message: isRes ? (existed ? 'Ese apartado ya existe.' : 'Apartado creado.') : (existed ? 'Esa colección ya existe.' : 'Colección creada.') });
+  }
+  // (v1.10.3) Editar/borrar apartado-colección: renombrar mueve
+  // productos y servicios al nuevo nombre; borrar NO borra productos,
+  // los deja sin apartado (Menú general).
+  if (pathname === '/api/rename-collection' || pathname === '/api/delete-collection') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    const isRes = !b.style || b.style === 'restaurante';
+    const noun = isRes ? 'apartado' : 'colección';
+    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: `Solo la dueña del negocio o el administrador pueden ${pathname.includes('rename') ? 'editar' : 'borrar'} ${isRes ? 'apartados' : 'colecciones'}.` });
+    const oldName = String(body.old_name != null ? body.old_name : body.name || '').trim().slice(0, 60);
+    if (!oldName) return send(res, 400, { ok: false, error: `Pon el nombre del ${noun}.` });
+    const cols = businessCollections(b.id);
+    // Apartados viejos que solo viven en productos/servicios también cuentan.
+    const inItems = db.prepare(`SELECT COUNT(*) c FROM (SELECT section FROM business_products WHERE business_id=? AND section=? UNION ALL SELECT section FROM business_services WHERE business_id=? AND section=?)`).get(b.id, oldName, b.id, oldName).c;
+    if (!cols.includes(oldName) && !inItems) return send(res, 404, { ok: false, error: `Ese ${noun} ya no existe.` });
+    if (pathname === '/api/rename-collection') {
+      const newName = String(body.new_name || '').trim().slice(0, 60);
+      if (!newName) return send(res, 400, { ok: false, error: `Pon el nombre del ${noun}.` });
+      if (newName !== oldName && cols.includes(newName)) return send(res, 409, { ok: false, error: isRes ? 'Ese apartado ya existe.' : 'Esa colección ya existe.' });
+      db.exec('BEGIN');
+      try {
+        if (cols.includes(oldName)) db.prepare('UPDATE business_collections SET name=? WHERE business_id=? AND name=?').run(newName, b.id, oldName);
+        else ensureBusinessCollection(b.id, newName);
+        db.prepare('UPDATE business_products SET section=? WHERE business_id=? AND section=?').run(newName, b.id, oldName);
+        db.prepare('UPDATE business_services SET section=? WHERE business_id=? AND section=?').run(newName, b.id, oldName);
+        db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+      return send(res, 200, { ok: true, old_name: oldName, name: newName, collections: businessCollections(b.id),
+        products: businessProducts(b.id), services: businessServices(b.id),
+        message: isRes ? 'Apartado actualizado.' : 'Colección actualizada.' });
+    }
+    db.exec('BEGIN');
+    let moved = 0;
+    try {
+      moved = db.prepare('UPDATE business_products SET section=NULL WHERE business_id=? AND section=?').run(b.id, oldName).changes
+        + db.prepare('UPDATE business_services SET section=NULL WHERE business_id=? AND section=?').run(b.id, oldName).changes;
+      db.prepare('DELETE FROM business_collections WHERE business_id=? AND name=?').run(b.id, oldName);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return send(res, 200, { ok: true, name: oldName, moved, collections: businessCollections(b.id),
+      products: businessProducts(b.id), services: businessServices(b.id),
+      message: isRes ? 'Apartado borrado.' : 'Colección borrada.' });
   }
   if (pathname === '/api/set-product-available') {
     const a = accountFromToken(body.token);
