@@ -564,6 +564,9 @@ addCol('business_orders', 'delivery_lng', 'REAL');
 addCol('business_orders', 'delivery_km', 'REAL');
 addCol('business_orders', 'request_id', 'INTEGER'); // mandado despachado a choferes
 addCol('requests', 'business_order_id', 'INTEGER');
+addCol('business_orders', 'dispatch_retries', 'INTEGER DEFAULT 0'); // v1.10.28 re-búsquedas de chofer
+addCol('business_orders', 'cancel_reason', 'TEXT'); // sin_respuesta
+addCol('business_orders', 'own_delivery', 'INTEGER DEFAULT 0'); // enviado por cuenta del negocio
 // Correo verificado (v1.4.17): 1 si la cuenta llegó por código de correo o
 // por Google; las cuentas viejas quedan en 0 (su correo no se verificó).
 addCol('accounts', 'email_verified', 'INTEGER DEFAULT 0');
@@ -1264,6 +1267,29 @@ function expireStaleRequests() {
       AND created_at <= datetime('now','-15 minutes') ORDER BY id ASC LIMIT 100`).all();
     let n = 0;
     for (const r of stale) {
+      // v1.10.28: pedido de negocio sin chofer: NO se cancela; se
+      // avisa a negocio+cliente y se vuelve a buscar otros 15 min.
+      // El negocio puede enviarlo por su cuenta cuando quiera.
+      if (r.business_order_id) {
+        const o = db.prepare('SELECT * FROM business_orders WHERE id=?').get(r.business_order_id);
+        if (!o || ['cancelado','rechazado','entregado','entregado_por_negocio'].includes(o.status)) {
+          db.prepare(`UPDATE requests SET status='cancelado', cancel_reason='pedido_cerrado', expired_at=datetime('now') WHERE id=? AND status='buscando'`).run(r.id);
+          continue;
+        }
+        db.prepare(`UPDATE requests SET created_at=datetime('now') WHERE id=? AND status='buscando'`).run(r.id);
+        db.prepare(`UPDATE offers SET status='expirada' WHERE request_id=? AND status='pendiente'`).run(r.id);
+        db.prepare('UPDATE business_orders SET dispatch_retries=COALESCE(dispatch_retries,0)+1 WHERE id=?').run(o.id);
+        const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
+        if (b && b.owner_account_id) notifyAccount(b.owner_account_id, b.id, 'pedido',
+          '🛺 Seguimos buscando chofer para tu pedido',
+          'En 15 minutos ningún chofer aceptó el pedido de ' + (o.passenger_name || 'tu cliente') + ' ($' + o.total + '). Ya se está buscando de nuevo otros 15 minutos. Si prefieres, llámale a tu chofer de confianza y márcalo como “Enviarlo por mi cuenta” en Pedidos.',
+          'pedido-sin-chofer-' + o.id + '-' + Date.now(), 'pedidos', o.id);
+        if (o.account_id) notifyAccount(o.account_id, o.business_id, 'pedido',
+          '🛺 Seguimos buscando chofer para tu pedido',
+          'Tu pedido en ' + (b ? b.name : 'el negocio') + ' sigue en preparación: ningún chofer lo aceptó todavía y ya se está buscando de nuevo. Te avisamos en cuanto salga.',
+          'pedido-sin-chofer-cliente-' + o.id + '-' + Date.now(), 'mi_pedido', o.id);
+        n++; continue;
+      }
       const upd = db.prepare(`UPDATE requests SET status='cancelado', cancel_reason='sin_chofer',
         expired_at=datetime('now') WHERE id=? AND status='buscando'`).run(r.id);
       if (!upd.changes) continue;
@@ -1280,6 +1306,32 @@ function expireStaleRequests() {
     }
     return n;
   } catch (e) { console.error('expireStaleRequests:', (e && e.message) || e); return 0; }
+}
+// v1.10.28: pedido 'pendiente' sin respuesta del negocio en 10 min
+// se cancela solo y se avisa a cliente y negocio.
+function expireStaleOrders() {
+  try {
+    const stale = db.prepare(`SELECT * FROM business_orders WHERE status='pendiente'
+      AND created_at <= datetime('now','-10 minutes') ORDER BY id ASC LIMIT 100`).all();
+    let n = 0;
+    for (const o of stale) {
+      const upd = db.prepare(`UPDATE business_orders SET status='cancelado', cancel_reason='sin_respuesta'
+        WHERE id=? AND status='pendiente'`).run(o.id);
+      if (!upd.changes) continue;
+      n++;
+      if (o.request_id) db.prepare(`UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'`).run(o.request_id);
+      const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
+      if (o.account_id) notifyAccount(o.account_id, o.business_id, 'pedido',
+        '😔 Tu pedido se canceló',
+        (b ? b.name : 'El negocio') + ' no contestó tu pedido en 10 minutos, así que se canceló automáticamente. Puedes pedirlo de nuevo cuando quieras.',
+        'pedido-sin-respuesta-' + o.id, 'mi_pedido', o.id);
+      if (b && b.owner_account_id) notifyAccount(b.owner_account_id, b.id, 'pedido',
+        '⏰ Pedido cancelado por falta de respuesta',
+        'El pedido de ' + (o.passenger_name || 'un cliente') + ' ($' + o.total + ') se canceló solo porque pasaron 10 minutos sin aceptarlo.',
+        'pedido-sin-respuesta-negocio-' + o.id, 'pedidos', o.id);
+    }
+    return n;
+  } catch (e) { console.error('expireStaleOrders:', (e && e.message) || e); return 0; }
 }
 function decorateRequest(r) {
   if (!r) return r;
@@ -1919,6 +1971,7 @@ setInterval(sweepAdminNotifications, 60 * 1000);
 setInterval(checkAppointmentReminders, 60 * 1000);
 expireStaleRequests(); // v1.10.8: al arrancar vencen las viejas (p. ej. pruebas de horas)
 setInterval(expireStaleRequests, 60 * 1000);
+expireStaleOrders(); setInterval(expireStaleOrders, 60 * 1000); // v1.10.28
 expireStaleDriverPresence(); // v1.10.10: al arrancar se apagan los choferes vencidos sin servicio activo
 setInterval(expireStaleDriverPresence, 60 * 1000);
 
@@ -2009,7 +2062,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.27' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.28' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -4086,6 +4139,7 @@ async function api(req, res, pathname) {
   }
   // Pedidos por teléfono, SIN exigir sesión (v1.4.0: "Ver mi pedido").
   if (pathname === '/api/orders-by-phone') {
+    expireStaleOrders();
     const ph = cleanPhone(q.get('phone') || body.phone);
     if (ph.length !== 10) return send(res, 400, { ok: false, error: 'Escribe tu número de 10 dígitos.' });
     const list = db.prepare(`SELECT o.*, b.name AS business_name, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.passenger_phone=? ORDER BY o.id DESC LIMIT 50`).all(ph);
@@ -4109,12 +4163,14 @@ async function api(req, res, pathname) {
     return send(res, 200, { ok: true });
   }
   if (pathname === '/api/my-orders') {
+    expireStaleOrders();
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     const list = db.prepare(`SELECT o.*, b.name AS business_name, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.account_id=? ORDER BY o.id DESC LIMIT 50`).all(a.id);
     return send(res, 200, { ok: true, orders: list });
   }
   if (pathname === '/api/business-orders') {
+    expireStaleOrders();
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     const bid = q.get('business_id') || body.business_id;
@@ -4126,6 +4182,7 @@ async function api(req, res, pathname) {
     return send(res, 200, { ok: true, orders: list });
   }
   if (pathname === '/api/set-order-status') {
+    expireStaleOrders();
     const a = accountFromToken(body.token);
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     if (!validId(body.order_id)) return badId(res);
@@ -4133,13 +4190,22 @@ async function api(req, res, pathname) {
     if (!o) return send(res, 404, { ok: false, error: 'Pedido no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
     if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede cambiar el pedido.' });
-    if (!['pendiente', 'aceptado', 'preparando', 'listo', 'en_camino', 'entregado', 'cancelado', 'rechazado'].includes(String(body.status))) return send(res, 400, { ok: false, error: 'Estado no válido.' });
-    db.prepare('UPDATE business_orders SET status=? WHERE id=?').run(body.status, body.order_id);
+    if (!['pendiente', 'aceptado', 'preparando', 'listo', 'en_camino', 'entregado', 'entregado_por_negocio', 'cancelado', 'rechazado'].includes(String(body.status))) return send(res, 400, { ok: false, error: 'Estado no válido.' });
+    // v1.10.28: 'Enviarlo por mi cuenta' — solo tras aceptar y si
+    // ningún chofer de SanFerGo ya lo tomó; cierra el pedido.
+    if (String(body.status) === 'entregado_por_negocio') {
+      if (!['aceptado','preparando','listo','en_camino'].includes(o.status))
+        return send(res, 400, { ok: false, error: 'Primero acepta el pedido; después puedes enviarlo por tu cuenta.' });
+      const rq = o.request_id ? db.prepare('SELECT status FROM requests WHERE id=?').get(o.request_id) : null;
+      if (rq && rq.status === 'aceptado')
+        return send(res, 400, { ok: false, error: 'Un chofer de SanFerGo ya aceptó este pedido y va por él.' });
+    }
+    db.prepare('UPDATE business_orders SET status=?' + (String(body.status)==='entregado_por_negocio' ? ', own_delivery=1' : '') + ' WHERE id=?').run(body.status, body.order_id);
     if (['aceptado','preparando','listo'].includes(String(body.status))) dispatchBusinessOrder(db.prepare('SELECT * FROM business_orders WHERE id=?').get(o.id));
-    if (['cancelado','rechazado'].includes(String(body.status)) && o.request_id) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
-    if (o.account_id && ['aceptado','rechazado','cancelado','en_camino','entregado'].includes(String(body.status))) {
-      const lbl = { aceptado:'✅ Tu pedido fue aceptado', rechazado:'❌ Tu pedido no fue aceptado', cancelado:'❌ Tu pedido fue cancelado', en_camino:'🛺 Tu pedido va en camino', entregado:'✅ Tu pedido fue entregado' }[body.status];
-      notifyAccount(o.account_id, b.id, 'pedido', lbl + ' en ' + b.name, 'Pedido de $' + o.total + ' en ' + b.name + '.', 'pedido-status-' + o.id + '-' + body.status, 'mi_pedido', o.id);
+    if (['cancelado','rechazado','entregado_por_negocio'].includes(String(body.status)) && o.request_id) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
+    if (o.account_id && ['aceptado','rechazado','cancelado','en_camino','entregado','entregado_por_negocio'].includes(String(body.status))) {
+      const lbl = { aceptado:'✅ Tu pedido fue aceptado', rechazado:'❌ Tu pedido no fue aceptado', cancelado:'❌ Tu pedido fue cancelado', en_camino:'🛺 Tu pedido va en camino', entregado:'✅ Tu pedido fue entregado', entregado_por_negocio:'🛺 Tu pedido va en camino' }[body.status];
+      notifyAccount(o.account_id, b.id, 'pedido', lbl + ' en ' + b.name, String(body.status)==='entregado_por_negocio' ? b.name + ' enviará tu pedido por su cuenta con su chofer de confianza. El pedido quedó concluido en SanFerGo.' : 'Pedido de $' + o.total + ' en ' + b.name + '.', 'pedido-status-' + o.id + '-' + body.status, 'mi_pedido', o.id);
     }
     return send(res, 200, { ok: true });
   }
