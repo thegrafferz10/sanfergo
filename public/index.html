@@ -409,8 +409,8 @@ input[type=file]{padding:8px}
    ceñida a la imagen (width:max-content, max-height:56dvh, ~266 px de
    ancho) y el usuario dijo que en la app está súper bien y la web debe
    verse así: por eso ahora es 340 px como en la app. */
-#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:9dvh 0 3dvh;pointer-events:auto} /* v1.10.14 centrada; v1.10.15 un poco más abajo (usuario: se veía muy arriba) */
-#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:88dvh;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:4dvh 0;pointer-events:auto} /* v1.10.17: web como antes de v1.10.15, centrada sin bajarla (usuario: en la web se veía súper bien); el bajado se queda solo en la app */
+#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:92dvh;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
 /* v1.10.14 (diseño del usuario): pie (PUBLICIDAD/nombre/Ver negocio) y X FIJOS; la imagen alta se mueve/scrollea dentro de la tarjeta sin empujar el pie fuera. */
 #entry-ad-overlay .admedia,#biz-ad-popup .admedia,#biz-ad-config-popup .admedia{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 #entry-ad-overlay .adfoot,#biz-ad-popup .adinfo,#biz-ad-config-popup .adfoot{flex:none}
@@ -749,7 +749,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.16'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.17'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
