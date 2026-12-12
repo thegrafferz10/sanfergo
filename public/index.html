@@ -745,7 +745,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.5'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.6'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -8699,7 +8699,11 @@ var bizProductScrollRestore = null; // scroll a restaurar al volver
 function paintBizDetail(b){
   const box = $('#biz-detail'); if(!box) return;
     const isMine = !!(myAccount && b.owner_account_id === myAccount.id);
-    const isOwner = !!b.is_owner;
+    // v1.10.6: controles de dueña SOLO si la cuenta es la dueña
+    // verdadera. is_owner del servidor ya viene así, y el isMine de
+    // aquí protege contra una ficha en caché de antes del arreglo
+    // (admin con is_owner=1): el admin y el cliente ven vista cliente.
+    const isOwner = isMine && !!b.is_owner;
     // (v1.10.2) Agregar/Editar producto es pantalla completa: SOLO el
     // formulario con su vista previa (sin cabecera del perfil ni barra
     // fija "Ver Menú y Ordenar" encima). Si ya está pintada no se
@@ -9365,7 +9369,7 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, pendingN){
   // (v1.7.5) La descripción va centrada (restaurante, citas) o a la
   // izquierda (bazar, uñas), como su modelo.
   const descAlign = 'left'; // (v1.9.1) descripción a la izquierda en todos los estilos, como uñas/barbería
-  if(bizProfileEditDesc){
+  if(isOwner && bizProfileEditDesc){
     h += bizDescEditorHtml(b);
   } else if(b.description){
     h += '<p style="text-align:'+descAlign+';margin-top:8px">'+esc(b.description)
@@ -9377,7 +9381,7 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, pendingN){
   // sale en la línea de calificación (con "Editar horario" para la
   // dueña). El horario completo se ve en la pestaña Info. El editor
   // sigue saliendo aquí cuando está abierto.
-  if(bizProfileEditSchedule){
+  if(isOwner && bizProfileEditSchedule){
     h += bizScheduleEditorHtml(b);
   }
   // (v1.6.5 rev) Seguir/Me gusta solos (dos botones): Compartir va
@@ -9392,7 +9396,7 @@ function bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, pendingN){
   // bizStyleContactRowHtml): píldoras claras con icono arriba.
   h += bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN);
   if(isOwner) h += '<p class="center" style="margin-top:4px"><button type="button" class="linklike" onclick="bizProfileOpenContactEditor()">Editar contacto y ubicación</button></p>';
-  if(bizProfileEditContact) h += bizContactEditorHtml(b);
+  if(isOwner && bizProfileEditContact) h += bizContactEditorHtml(b);
   if(isMine && b.status!=='activo'){
     h += '<div class="card warn"><b>Tu negocio todavía está pendiente de que el administrador lo active. Ya puedes dejar listo todo: sube tus servicios/productos y tu ficha; en cuanto te activen, los clientes lo verán así.</b></div>';
   }
