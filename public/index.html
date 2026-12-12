@@ -770,7 +770,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.26'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.27'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -4126,9 +4126,9 @@ function renderLiveStrips(){
     const recvLine = r.kind==='mandado'
       ? 'Recibe: '+esc(r.recipient_name||r.passenger_name||'Quien recibe') + (r.recipient_phone ? ' · '+esc(r.recipient_phone) : (r.passenger_phone ? ' · '+esc(r.passenger_phone) : ''))
       : '';
-    const payLine = r.kind==='mandado' && r.order_payment==='por_pagar'
+    const payLine = r.business_order_id ? bizOrderDriverLine(r) : (r.kind==='mandado' && r.order_payment==='por_pagar'
       ? 'Pedido: '+(isQuieroMandado(r) ? 'Necesitas '+fmt$(r.order_amount||0)+' para comprar este mandado' : 'Se pagará · Lleva '+fmt$(r.order_amount||0)+' para recogerlo')
-      : (r.kind==='mandado' && r.order_payment==='pagado' ? 'Pedido: Ya pagado' : '');
+      : (r.kind==='mandado' && r.order_payment==='pagado' ? 'Pedido: Ya pagado' : ''));
     const miniLinks = [];
     if(r.trip_stage==='en_camino' || r.trip_stage==='llego') miniLinks.push('<a class="minilink" href="tel:'+esc(r.passenger_phone||'')+'">📞 Llamar a '+esc(r.passenger_name||'Pasajero')+'</a>');
     if(r.kind==='mandado') miniLinks.push('<a class="minilink" href="javascript:void(0)" onclick="driverPasteLocationInline('+r.id+')">📍 Pegar ubicación de WhatsApp</a>');
@@ -6606,7 +6606,7 @@ function mandadoDriverSummaryHtml(r){
     if(names.length) rows.push(['📍 Se compra en', esc(names.join(' · '))]);
   } catch(e){}
   if(r.recipient_name||r.recipient_phone) rows.push(['Recibe', esc(r.recipient_name||'Quien recibe') + (r.recipient_phone ? ' · '+esc(r.recipient_phone) : '')]);
-  if(r.order_payment==='pagado') rows.push(['Pedido', 'Ya pagado']);
+  if(r.business_order_id) rows.push(['Pedido', bizOrderDriverLine(r)]); else if(r.order_payment==='pagado') rows.push(['Pedido', 'Ya pagado']);
   else if(r.order_payment==='por_pagar') rows.push(['Pedido', isQuieroMandado(r) ? 'Necesitas '+fmt$(r.order_amount||0)+' para comprar este mandado' : 'Se pagará · Lleva '+fmt$(r.order_amount||0)+' para recogerlo']);
   if(!rows.length) return '';
   return '<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px 12px;margin-top:8px"><b>Resumen del mandado</b>'
@@ -6863,7 +6863,7 @@ async function loadDriverInbox(force){
       + (r.price_improved?'<div style="margin-top:6px;background:#dcfce7;color:#166534;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">✦ Precio mejorado<br><span style="font-weight:400">El pasajero ha aumentado su precio: antes '+fmt$(r.previous_price||0)+', ahora '+fmt$(r.price)+'.</span></div>':'')
       + (r.is_free_trip?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">🎁 Viaje gratis · el pasajero paga '+fmt$(freeTripPays(r.price))+'</div>':'')
       + (r.promo_credit_id?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">🎉 Promoción SanFerGo cubre '+fmt$(r.promo_discount||0)+' · El cliente te paga '+fmt$(r.client_pays != null ? r.client_pays : r.price)+'</div>':'') // v1.10.4
-      + (r.order_payment==='por_pagar'?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Lleva '+fmt$(r.order_amount||0)+(isQuieroMandado(r)?' para comprar':' para recogerlo')+'</div>':'')
+      + (r.business_order_id?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">'+bizOrderDriverLine(r)+'</div>':(r.order_payment==='por_pagar'?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Lleva '+fmt$(r.order_amount||0)+(isQuieroMandado(r)?' para comprar':' para recogerlo')+'</div>':''))
       + (counter && !rejected?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Te contraofertó '+fmt$(counter)+' · Toca para responder</div>':'')
       + (rejected?'<div style="margin-top:6px;background:#ffedd5;color:#9a3412;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Rechazado · '+esc(rejectedTxt)+'</div>':'')
       + '</div></div></div>';
@@ -6955,7 +6955,7 @@ function inboxDetailHtml(r, sub, atLimit){
       + '<div class="sumrow"><div class="sumlab">Precio del pasajero</div><b class="price">'+fmt$(r.price)+'</b></div>'
       + '<div class="sumrow"><div class="sumlab">Lista</div><div class="sumval">'+(items.length ? items.map(i=>'• '+esc(i)).join('<br>') : (r.description ? '• '+esc(r.description) : '—'))+'</div></div>'
       + (isEnviar && (r.recipient_name||r.recipient_phone) ? sumRow('Recibe', esc((r.recipient_name||'Quien recibe') + (r.recipient_phone ? ' · '+r.recipient_phone : ''))) : '')
-      + (r.order_payment==='pagado' ? sumRow('Pedido', 'Ya pagado') : r.order_payment==='por_pagar' ? sumRow('Pedido', isQuieroMandado(r) ? 'Necesitas '+fmt$(r.order_amount||0)+' para comprar este mandado' : 'Se pagará · Lleva '+fmt$(r.order_amount||0)+' para recogerlo') : '')
+      + (r.business_order_id ? sumRow('Pedido', bizOrderDriverLine(r)) : r.order_payment==='pagado' ? sumRow('Pedido', 'Ya pagado') : r.order_payment==='por_pagar' ? sumRow('Pedido', isQuieroMandado(r) ? 'Necesitas '+fmt$(r.order_amount||0)+' para comprar este mandado' : 'Se pagará · Lleva '+fmt$(r.order_amount||0)+' para recogerlo') : '')
       + (r.payment_method ? sumRow('Pago', esc(r.payment_method)) : '');
   } else {
     h += '<div class="kv"><span>De</span><b>'+esc(r._dispO)+'</b></div>'
@@ -11681,13 +11681,18 @@ function bizCartTotals(b){
   const fee = (b.delivery_fee!=null ? b.delivery_fee : 20);
   return { lines, sub, fee, total: Math.round((sub + fee) * 100) / 100, count };
 }
+function bizOrderDriverLine(r){
+  if(!r || !r.business_order_id) return '';
+  if(r.order_payment==='por_pagar') return 'Lleva '+fmt$(r.order_amount||0)+' para pagar al negocio · Cliente te paga '+fmt$(r.client_pays||0)+' en total';
+  return 'Pedido ya pagado · Cliente te paga el envío '+fmt$(r.client_pays!=null?r.client_pays:(r.price||0));
+}
 function bizCartClosedMsg(b){
   return 'No se puede pedir ahorita porque el negocio está cerrado. Abre ' + (b.schedule || 'en su horario') + '.';
 }
 function bizCartWaMsg(b, t){
   const items = t.lines.map(l=>'• ' + l.p.name + ' × ' + l.qty + ' — ' + fmt$(l.line)).join('\n');
   return 'Hola, quiero pedir en ' + b.name + ' por SanFerGo 👀\n\n' + items
-    + '\n\nProductos: ' + fmt$(t.sub) + '\nEnvío: ' + fmt$(t.fee) + '\nTotal: ' + fmt$(t.total)
+    + '\n\nProductos: ' + fmt$(t.sub) + '\nEnvío: por calcular según mi zona'
     + '\n\n👉 https://sanfernandogo.com/negocio/' + b.id;
 }
 function bizCartOrderNow(pid){
@@ -11704,10 +11709,111 @@ function bizCartPedirWhatsApp(){
   const t = bizCartTotals(b); if(!t.count) return toast('El carrito está vacío.');
   window.open(bizWaLink(b, bizCartWaMsg(b, t)), '_blank');
 }
+let bizOrderWiz = null, bizOrderMap = null, bizOrderMarker = null;
+function bizOrderWizInit(b){
+  bizOrderWiz = { step:1, name:(myPassenger?myPassenger.name:''), phone:(myPassenger?myPassenger.phone:''),
+    ref:'', note:'', pay:'efectivo', lat:null, lng:null, zone:'', km:null, fee:null };
+}
+function bizOrderWizHead(step, title){
+  const dots = [1,2,3].map(i=>'<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:#fff;background:'+(i<=step?'#0f7a3d':'#d1d5db')+'">'+(i<step?'✓':i)+'</span><b style="color:'+(i===step?'#14532d':'#6b7280')+'">'+['Pedido','Dirección','Pago'][i-1]+'</b></span>').join('<span style="flex:1;height:2px;background:#e5e7eb;margin:0 8px"></span>');
+  return '<div style="background:#14532d;color:#fff;border-radius:16px;padding:16px;margin-bottom:12px"><h3 style="margin:0">'+title+'</h3><div class="muted" style="color:#bbf7d0">Paso '+step+' de 3</div></div>'
+    + '<div style="display:flex;align-items:center;margin:4px 0 14px">'+dots+'</div>';
+}
+function bizOrderWizSaveInputs(){
+  if(!bizOrderWiz) return;
+  const g = id => { const e = document.getElementById(id); return e ? e.value : null; };
+  if(g('biz-o-name')!=null) bizOrderWiz.name = g('biz-o-name');
+  if(g('biz-o-phone')!=null) bizOrderWiz.phone = g('biz-o-phone');
+  if(g('biz-o-addr')!=null) bizOrderWiz.ref = g('biz-o-addr');
+  if(g('biz-o-note')!=null) bizOrderWiz.note = g('biz-o-note');
+}
+async function bizOrderQuote(){
+  const b = bizDetailBiz, w = bizOrderWiz; if(!b || !w || w.lat==null) return;
+  w.zone = nearestZoneName({ lat:w.lat, lng:w.lng }) || 'Tu zona';
+  try {
+    const j = await api('/api/order-delivery-quote', { business_id:b.id, delivery_lat:w.lat, delivery_lng:w.lng });
+    w.fee = j.delivery_fee; w.km = j.delivery_km;
+  } catch(e){
+    if(b.lat!=null && b.lng!=null){ w.km = Math.max(0.8, havKm(b.lat,b.lng,w.lat,w.lng)*1.35); w.fee = suggestedPrice(w.km); }
+    else { w.km = null; w.fee = (b.delivery_fee!=null?b.delivery_fee:20); }
+  }
+}
+async function bizOrderUseGps(){
+  try {
+    const p = await myLocation();
+    bizOrderWiz.lat = p.lat; bizOrderWiz.lng = p.lng;
+    await bizOrderQuote(); renderBizDetailCartOnly();
+  } catch(e){ toast('No pudimos obtener tu ubicación. Activa el GPS o mueve el pin en el mapa.'); }
+}
+function bizOrderInitMap(){
+  const el = document.getElementById('biz-order-map'); if(!el || !bizOrderWiz) return;
+  const w = bizOrderWiz;
+  const center = (w.lat!=null) ? { lat:w.lat, lng:w.lng } : SF;
+  try {
+    if(bizOrderMap){ try{ bizOrderMap.remove(); }catch(e){} bizOrderMap = null; }
+    bizOrderMap = makeMap('biz-order-map');
+    bizOrderMap.setCenter([center.lng, center.lat]); bizOrderMap.setZoom(16);
+    bizOrderMarker = new maplibregl.Marker({ draggable:true, color:'#0f7a3d' }).setLngLat([center.lng, center.lat]).addTo(bizOrderMap);
+    const setPin = async ll => { w.lat = ll.lat; w.lng = ll.lng; await bizOrderQuote(); const q = document.getElementById('biz-order-quote'); if(q) q.innerHTML = bizOrderQuoteHtml(); };
+    bizOrderMarker.on('dragend', ()=> setPin(bizOrderMarker.getLngLat()));
+    bizOrderMap.on('click', e=>{ bizOrderMarker.setLngLat(e.lngLat); setPin(e.lngLat); });
+  } catch(e){}
+}
+function bizOrderQuoteHtml(){
+  const w = bizOrderWiz; if(!w) return '';
+  if(w.lat==null) return '<p class="muted">Toca “Usar mi ubicación” o mueve el pin para calcular tu envío.</p>';
+  return '<div class="kv"><span>Zona</span><b>'+esc(w.zone||'Tu zona')+'</b></div>'
+    + (w.km!=null ? '<div class="kv"><span>Distancia desde el negocio</span><b>'+Number(w.km).toFixed(1)+' km</b></div>' : '')
+    + '<div class="kv"><span>Envío</span><b>'+fmt$(w.fee||0)+'</b></div>';
+}
+function bizOrderWizGo(step){
+  bizOrderWizSaveInputs();
+  const w = bizOrderWiz;
+  if(step===3){
+    if(!w.name.trim()) return toast('Pon tu nombre.');
+    if(!w.phone.trim()) return toast('Pon tu teléfono o WhatsApp.');
+    if(w.lat==null) return toast('Marca tu ubicación para calcular el envío.');
+  }
+  w.step = step; renderBizDetailCartOnly();
+}
+function bizOrderWizHtml(b, t){
+  const w = bizOrderWiz; if(!w) return '';
+  if(w.step===1){
+    const rows = t.lines.map(l=>'<div class="kv"><span>'+esc(l.p.name)+' × '+l.qty+'</span><b>'+fmt$(l.line)+'</b></div>').join('');
+    return bizOrderWizHead(1,'Tu pedido') + '<div class="card white"><h3>Resumen de tu pedido</h3>' + rows
+      + '<div class="kv"><span>Productos</span><b>'+fmt$(t.sub)+'</b></div>'
+      + '<div class="kv"><span>Envío</span><b>Por calcular según tu zona</b></div></div>'
+      + '<button type="button" class="btn" onclick="bizOrderWizGo(2)">Continuar</button>';
+  }
+  if(w.step===2){
+    return bizOrderWizHead(2,'¿Dónde te lo entregamos?')
+      + '<button type="button" class="btn" onclick="bizOrderUseGps()">📍 Usar mi ubicación</button>'
+      + '<div id="biz-order-map" style="height:220px;border-radius:16px;overflow:hidden;margin:12px 0"></div>'
+      + '<div class="card white"><div id="biz-order-quote">'+bizOrderQuoteHtml()+'</div>'
+      + '<label class="mt">Tu nombre</label><input id="biz-o-name" value="'+esc(w.name)+'" placeholder="Ej. María Hernández">'
+      + '<label class="mt">Teléfono</label><input id="biz-o-phone" value="'+esc(w.phone)+'" placeholder="Ej. 961 000 0000">'
+      + '<label class="mt">Referencia de tu casa</label><input id="biz-o-addr" value="'+esc(w.ref)+'" placeholder="Ej. Casa verde, portón negro"></div>'
+      + '<button type="button" class="btn" onclick="bizOrderWizGo(3)">Continuar</button>'
+      + '<button type="button" class="linklike" onclick="bizOrderWizGo(1)">← Regresar</button>';
+  }
+  const total = t.sub + (w.fee||0);
+  const opt = (val, title, desc) => '<button type="button" onclick="bizOrderWiz.pay=\''+val+'\';renderBizDetailCartOnly()" style="width:100%;text-align:left;border:2px solid '+(w.pay===val?'#0f7a3d':'#e5e7eb')+';background:'+(w.pay===val?'#e8f5ee':'#fff')+';border-radius:14px;padding:14px;margin-top:10px;cursor:pointer"><b>'+(w.pay===val?'● ':'○ ')+title+'</b><br><span class="muted">'+desc+'</span></button>';
+  return bizOrderWizHead(3,'Pago')
+    + '<div class="card white"><h3>Resumen del pedido</h3>'
+    + '<div class="kv"><span>Productos</span><b>'+fmt$(t.sub)+'</b></div>'
+    + '<div class="kv"><span>Envío zona '+esc(w.zone||'')+(w.km!=null?' · '+Number(w.km).toFixed(1)+' km':'')+'</span><b>'+fmt$(w.fee||0)+'</b></div>'
+    + '<div class="kv"><span>Total</span><b>'+fmt$(total)+'</b></div></div>'
+    + '<h3>Método de pago</h3>'
+    + opt('efectivo','Efectivo al recibir','El chofer lleva '+fmt$(t.sub)+' para pagar al negocio y tú le pagas '+fmt$(total)+' en total al recibir.')
+    + opt('transferencia','Transferencia','Pedido ya pagado: el chofer no lleva dinero; solo le pagas el envío '+fmt$(w.fee||0)+'.')
+    + '<label class="mt">Nota para el negocio</label><input id="biz-o-note" value="'+esc(w.note)+'" placeholder="Ej. Sin cebolla, por favor">'
+    + '<button type="button" class="btn" onclick="bizOrder('+b.id+')">Confirmar pedido · '+fmt$(total)+'</button>'
+    + '<button type="button" class="linklike" onclick="bizOrderWizGo(2)">← Regresar</button>';
+}
 function bizCartPedirApp(){
   const b = bizDetailBiz; if(!b) return;
   if(!b.open) return toast(bizCartClosedMsg(b));
-  bizOrderShow = true; renderBizDetailCartOnly();
+  bizOrderWizInit(b); bizOrderShow = true; renderBizDetailCartOnly();
 }
 function renderBizCart(b){
   const box = document.getElementById('biz-cart');
@@ -11722,7 +11828,7 @@ function renderBizCart(b){
     return;
   }
   // Barra fija sobre Ver Menú y Ordenar (misma barra inferior).
-  if(bar) bar.innerHTML = '<button type="button" onclick="bizCartOpenSheet()" style="width:100%;margin:0 0 10px;background:#0f7a3d;color:#fff;border:none;border-radius:999px;padding:13px;font-size:16px;font-weight:800;cursor:pointer">Ver mi pedido · ' + t.count + (t.count===1?' producto':' productos') + ' · ' + fmt$(t.total) + '</button>';
+  if(bar) bar.innerHTML = '<button type="button" onclick="bizCartOpenSheet()" style="width:100%;margin:0 0 10px;background:#0f7a3d;color:#fff;border:none;border-radius:999px;padding:13px;font-size:16px;font-weight:800;cursor:pointer">Ver mi pedido · ' + t.count + (t.count===1?' producto':' productos') + ' · ' + fmt$(t.sub) + '</button>';
   if(spacer) spacer.style.height = '215px';
   if(!box) return;
   if(!bizCartSheet){ box.innerHTML = ''; return; }
@@ -11732,10 +11838,9 @@ function renderBizCart(b){
     + '<b style="min-width:56px;text-align:right">' + fmt$(l.line) + '</b>'
     + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizCartDel(' + l.p.id + ')">Quitar</button></span></div>').join('');
   const totals = '<div class="kv"><span>Productos (para ' + esc(b.name) + ')</span><b>' + fmt$(t.sub) + '</b></div>'
-    + '<div class="kv"><span>Envío (para el mototaxista)</span><b>' + fmt$(t.fee) + '</b></div>'
-    + '<div class="kv"><span>Total</span><b>' + fmt$(t.total) + '</b></div>';
+    + '<div class="kv"><span>Envío</span><b>Por calcular según tu zona</b></div>';
   const body = bizOrderShow
-    ? '<button type="button" class="linklike" onclick="bizOrderShow=false;renderBizDetailCartOnly()">‹ Volver a mi pedido</button>' + totals + bizOrderFormHtml(b, t.sub, t.fee, t.total)
+    ? bizOrderWizHtml(b, t)
     : rows + totals
       + (!b.open ? '<div class="card warn" style="margin-top:10px"><b>' + esc(bizCartClosedMsg(b)) + '</b></div>' : '')
       + '<button type="button" onclick="bizCartPedirWhatsApp()" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;background:#25D366;color:#fff;border:none;border-radius:12px;padding:13px 8px;font-size:15px;font-weight:800;cursor:pointer">' + bizWaIconSvg('#fff') + '<span>Pedir por WhatsApp</span></button>'
@@ -11746,24 +11851,23 @@ function renderBizCart(b){
     + '<div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Tu pedido (' + t.count + (t.count===1?' producto':' productos') + ')</h3>'
     + '<button type="button" aria-label="Cerrar" onclick="bizCartCloseSheet()" style="width:40px;height:40px;border:none;border-radius:50%;background:#1c2420;color:#fff;font-size:18px;cursor:pointer">✕</button></div>'
     + body + '</div></div>';
+  if(bizOrderShow && bizOrderWiz && bizOrderWiz.step===2) setTimeout(bizOrderInitMap, 60);
 }
 async function bizOrder(bid){
   const items = Object.keys(bizCart).map(pid=>({ product_id: parseInt(pid, 10), qty: bizCart[pid] }));
   if(!items.length) return toast('El carrito está vacío.');
-  const name = ($('#biz-o-name')||{}).value ? $('#biz-o-name').value.trim() : '';
-  const phone = ($('#biz-o-phone')||{}).value ? $('#biz-o-phone').value.trim() : '';
-  const zone = ($('#biz-o-zone')||{}).value ? $('#biz-o-zone').value.trim() : '';
-  const addr = ($('#biz-o-addr')||{}).value ? $('#biz-o-addr').value.trim() : '';
-  const note = ($('#biz-o-note')||{}).value ? $('#biz-o-note').value.trim() : '';
-  if(!name) return toast('Pon tu nombre.');
-  if(!phone) return toast('Pon tu teléfono o WhatsApp.');
-  if(!zone) return toast('Elige la colonia donde se entrega.');
+  bizOrderWizSaveInputs();
+  const w = bizOrderWiz || {};
+  if(!w.name || !w.name.trim()) return toast('Pon tu nombre.');
+  if(!w.phone || !w.phone.trim()) return toast('Pon tu teléfono o WhatsApp.');
+  if(w.lat==null) return toast('Marca tu ubicación para calcular el envío.');
   if(bizDetailBiz && bizDetailBiz.id === bid && !bizDetailBiz.open) return toast(bizCartClosedMsg(bizDetailBiz));
   try {
     await api('/api/create-order', { token: store.token, business_id: bid, items,
-      customer_name: name, customer_phone: phone, delivery_zone: zone, delivery_address: addr,
-      payment_method: bizOrderPay||'efectivo', note });
-    bizCart = {}; bizOrderShow = false; bizCartSheet = false; bizOrderDone = true;
+      customer_name: w.name.trim(), customer_phone: w.phone.trim(), delivery_zone: w.zone || '',
+      delivery_address: w.ref || '', delivery_lat: w.lat, delivery_lng: w.lng,
+      payment_method: w.pay || 'efectivo', note: w.note || '' });
+    bizCart = {}; bizOrderShow = false; bizCartSheet = false; bizOrderWiz = null; bizOrderDone = true;
     renderBizDetail(true);
   } catch(e){ toast(e.message); }
 }
@@ -12702,6 +12806,20 @@ function bizOrderStatusText(o){
     cancelado:'Cancelado',
     rechazado:'Rechazado por el negocio' }[o.status] || o.status;
 }
+function bizOrderTimeline(o){
+  if(['cancelado','rechazado'].includes(o.status)) return '<div class="mt"><b>'+bizOrderStatusText(o)+'</b></div>';
+  let cur = 0;
+  if(['aceptado','preparando'].includes(o.status)) cur = 1;
+  if(o.status==='listo' || o.request_status==='buscando') cur = 2;
+  if(o.status==='en_camino' || o.request_status==='aceptado') cur = 3;
+  if(o.status==='entregado' || o.request_status==='finalizado') cur = 4;
+  const steps = ['Recibido','Preparando','Buscando chofer','En camino','Entregado'];
+  return '<div style="display:flex;align-items:flex-start;margin:14px 0 4px">' + steps.map((t,i)=>
+    '<div style="flex:1;text-align:center"><div style="width:26px;height:26px;margin:0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;background:'+(i<=cur?'#0f7a3d':'#d1d5db')+'">'+(i<cur?'✓':i+1)+'</div><div style="font-size:11px;font-weight:'+(i===cur?'800':'400')+';color:'+(i===cur?'#14532d':'#6b7280')+'">'+t+'</div></div>'
+  ).join('') + '</div>'
+  + (cur===2 ? '<p class="muted">Buscando un mototaxi para tu pedido…</p>' : '')
+  + (cur===3 && o.request_driver ? '<p class="muted">Tu chofer: '+esc(o.request_driver)+'</p>' : '');
+}
 function bizOrderCard(o){
   const items = JSON.parse(o.items_json||'[]');
   return '<div class="card white"><b>'+esc(o.business_name||'')+' · '+fmt$(o.total)+'</b>'
@@ -12711,7 +12829,7 @@ function bizOrderCard(o){
     + '<div class="kv"><span>Envío (para el mototaxista)</span><b>'+fmt$(o.delivery_fee)+'</b></div>'
     + '<div class="kv"><span>Total</span><b>'+fmt$(o.total)+'</b></div>'
     + '<div class="muted">Entrega en '+esc(o.delivery_zone||'')+' · '+esc(o.delivery_address||'')+' · Pagas con '+(o.payment_method==='transferencia'?'transferencia':'efectivo')+' al recibir.</div>'
-    + '<div class="mt"><b>'+bizOrderStatusText(o)+'</b></div>'
+    + bizOrderTimeline(o) + '<div class="mt"><b>'+bizOrderStatusText(o)+'</b></div>'
     + (o.status==='en_camino' ? '<p class="muted mt">Tu entrega va como un mandado de SanFerGo: también la ves en la pestaña Mandados, con el mototaxi en el mapa.</p>' : '')
     + (o.status==='pendiente' ? '<div id="biz-cancel-'+o.id+'"><button class="btn ghost small" onclick="bizCancelOrderAsk('+o.id+')">Cancelar este pedido</button></div>' : '')
     + '</div>';
