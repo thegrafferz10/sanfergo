@@ -744,7 +744,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.12'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.13'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7417,6 +7417,25 @@ function adminBizWaHtml(b){
     + '<div class="muted" style="margin-top:6px">Sin teléfono del dueño para WhatsApp.</div>' + notice;
   return '<button class="btn" style="background:#25D366;color:#fff;margin-top:8px" onclick="adminBizWaNotify(' + b.id + ')">📲 Mandar WhatsApp al dueño</button>' + notice;
 }
+// v1.10.13: cambiar la categoría desde Administrar negocios (las 21);
+// el servidor recalcula tipo/estilo (Otro→Comida habilita pedidos).
+function adminBizCategoryHtml(b){
+  return '<label class="mt">Categoría</label><div style="display:flex;gap:8px">'
+    + '<select id="admin-biz-cat-'+b.id+'" style="flex:1;min-width:0">'
+    + BIZ_CATEGORIES.map(c=>'<option value="'+esc(c)+'"'+(b.category===c?' selected':'')+'>'+esc(c)+'</option>').join('')
+    + '</select><button class="btn small" style="width:auto;margin:0" onclick="adminSetBizCategory('+b.id+')">Guardar</button></div>';
+}
+async function adminSetBizCategory(id){
+  const el = document.getElementById('admin-biz-cat-'+id);
+  const category = el ? el.value : '';
+  if(!category) return toast('Elige una categoría.');
+  try {
+    const j = await api('/api/admin/set-business-category', { token: store.token, business_id: id, category });
+    toast(j.message || 'Categoría actualizada.');
+    adminCacheClear('businesses'); adminCacheClearPrefix('biz-catalog-');
+    renderAdminStores();
+  } catch(e){ toast(e.message); }
+}
 async function adminBizWaNotify(id){
   const b = (adminStoresList||[]).find(x=>x.id===id); if(!b) return;
   const phone = adminBizWaPhone(b);
@@ -8086,6 +8105,7 @@ async function renderAdminStores(){
           + (b.status==='suspendido' ? '<span class="chip red">Suspendido</span>' : '')
           + '</div>'
           + (b.payment_claim ? '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b;margin-top:8px;padding:10px 12px"><b>💸 Dice que ya pagó el Premium ('+fmt$(b.payment_claim.price||100)+')</b><div class="muted">Pendiente de activar · '+fmtDateTime(b.payment_claim.created_at)+'. Revisa tu transferencia y actívalo con el botón de abajo.</div></div>' : '')
+          + adminBizCategoryHtml(b) // v1.10.13: cambiar categoría (recalcula tipo/estilo)
           + adminBizWaHtml(b) // v1.10.12: WhatsApp al dueño + marca ✅ mensaje enviado
           + '<div class="btnrow"><button class="btn small" onclick="adminViewBizCatalog('+b.id+')">Ver catálogo</button>'
           + '<button class="btn amber small" onclick="adminActivateBizPremium('+b.id+')">'+(b.is_premium?'Renovar Premium · $100/mes':'Activar Premium · $100/mes')+'</button></div>'
@@ -9071,7 +9091,7 @@ function paintBizDetail(b){
       // (v1.8.6) En negocios de citas el aviso habla de citas, no de
       // pedidos: "puedes ver sus servicios, pero las citas se reciben…".
       const closedTxt = b.type === 'citas'
-        ? 'Este negocio está cerrado ahorita: puedes ver sus servicios, pero las citas se reciben cuando abra ('
+        ? 'Este negocio está cerrado ahorita: puedes agendar tu cita y se confirmará cuando abra ('
         : 'Este negocio está cerrado ahorita: puedes ver su catálogo, pero los pedidos se reciben cuando abra (';
       html += '<div class="card warn"><b>'+closedTxt+esc(b.schedule||'pregunta por WhatsApp')+').</b></div>';
     }
@@ -9154,7 +9174,7 @@ function bizStyledProfileHtml(b, isOwner){
       const title = tab.id === 'menu' ? 'Menú' : null;
       h += bizProfileMenuHtml(b, kind, isOwner, true, title);
     }
-    if(b.type === 'catalogo') h += bizProfileMenuHtml(b, 'service', isOwner, false, 'Servicios');
+    if(b.type === 'catalogo' && (isOwner || (b.services||[]).length)) h += bizProfileMenuHtml(b, 'service', isOwner, false, 'Servicios'); // v1.10.13: sin servicios, el cliente no ve la sección vacía
   } else if(view === 'grid'){
     h += bizBazarGridHtml(b, isOwner);
   } else if(view === 'collections'){
@@ -9218,15 +9238,21 @@ function bizStyleMenuGridHtml(b, isOwner){
   // dentro de cada apartado (usuario 2026-12-11).
   const plain = groups.find(g=>!g.section) || { section:'', items:[] };
   const secs = groups.filter(g=>g.section && (isOwner || g.items.length));
-  let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Menú</h3>';
-  if(!items.length && !secs.length){
+  // v1.10.13 (usuario: "Mira cómo sale el desorden Los platos"): UN
+  // solo encabezado para el grupo sin apartado — nombre personalizado,
+  // o "Platos Populares" si hay apartados, o "Menú" si no hay. Nunca
+  // "Menú" arriba Y "Platos Populares" abajo sobre los mismos platos.
+  const showPlainHead = plain.items.length || isOwner;
+  const plainFallback = secs.length ? 'Platos Populares' : 'Menú';
+  let h = showPlainHead ? '' : '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Menú</h3>';
+  if(!items.length && !secs.length && !isOwner){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
   }
   if(plain.items.length){
     // v1.10.12: el apartado general (sin apartado) lleva el MISMO
     // lapicito que los apartados: se renombra (default_section_label)
     // y "Borrar" solo restablece el nombre de siempre.
-    h += bizDefaultSectionHeadingHtml(b, isOwner)
+    h += bizDefaultSectionHeadingHtml(b, isOwner, plainFallback, true)
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
       + plain.items.map(it=>bizBazarGridCard(b, it, true, isOwner, priceColor)).join('')
       + (isOwner ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '') + '</div>';
@@ -9234,7 +9260,7 @@ function bizStyleMenuGridHtml(b, isOwner){
     // Menú general vacío (puede haber apartados): su encabezado (con el
     // nombre personalizado si lo hay) y su casilla siguen ahí, solo
     // para la dueña; el cliente no ve el apartado general vacío.
-    h += bizDefaultSectionHeadingHtml(b, isOwner)
+    h += bizDefaultSectionHeadingHtml(b, isOwner, plainFallback, true)
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
       + bizAddTileHtml(b, 'product', 'Agregar producto', true) + '</div>';
   }
@@ -9345,9 +9371,11 @@ var bizResetDefaultSectionAsk = false; // confirmación de restablecer abierta
 function bizDefaultSectionFallback(b){ return bizStyleOf(b) === 'restaurante' ? 'Platos Populares' : 'Otros productos'; }
 function bizDefaultSectionCustom(b){ return String((b && b.default_section_label) || '').trim(); }
 function bizDefaultSectionLabel(b){ return bizDefaultSectionCustom(b) || bizDefaultSectionFallback(b); }
-function bizDefaultSectionHeadingHtml(b, isOwner){
-  const label = bizDefaultSectionLabel(b);
-  const head = '<h4 class="mt2" data-biz-default-section="1">'+esc(label)+'</h4>';
+var bizDefaultSectionDisplayLabel = null; // v1.10.13: nombre mostrado (Menú/Platos Populares/personalizado) para precargar el editor
+function bizDefaultSectionHeadingHtml(b, isOwner, fallbackOverride, anchor){
+  const label = bizDefaultSectionCustom(b) || fallbackOverride || bizDefaultSectionFallback(b);
+  bizDefaultSectionDisplayLabel = label;
+  const head = '<h4 class="mt2" data-biz-default-section="1"'+(anchor ? ' id="biz-menu"' : '')+'>'+esc(label)+'</h4>';
   if(!isOwner) return head;
   return '<div style="display:flex;align-items:center;gap:4px">' + head
     + '<button type="button" aria-label="Editar apartado" title="Editar apartado" onclick="bizEditDefaultSectionStart()" style="flex:none;margin-top:20px;border:none;background:transparent;padding:4px 6px;font-size:14px;line-height:1;cursor:pointer">✏️</button></div>'
@@ -9355,11 +9383,11 @@ function bizDefaultSectionHeadingHtml(b, isOwner){
 }
 function bizEditDefaultSectionFormHtml(b){
   const noun = bizCollectionNoun(b);
-  const label = bizDefaultSectionLabel(b);
+  const label = bizDefaultSectionCustom(b) || bizDefaultSectionDisplayLabel || bizDefaultSectionLabel(b);
   if(bizResetDefaultSectionAsk){
     return '<div class="card white" id="biz-edit-default-section-form" style="margin-top:10px;border:1px solid #fecaca;background:#fef2f2">'
       + '<h3>¿Borrar el '+noun+' «'+esc(label)+'»?</h3>'
-      + '<p class="muted mt">No se borra ningún producto: solo se quita el nombre personalizado y el encabezado vuelve a «'+esc(bizDefaultSectionFallback(b))+'». Los productos sin '+noun+' se quedan aquí.</p>'
+      + '<p class="muted mt">No se borra ningún producto: solo se quita el nombre personalizado y el encabezado vuelve a «'+esc(bizDefaultSectionDisplayLabel || bizDefaultSectionFallback(b))+'». Los productos sin '+noun+' se quedan aquí.</p>'
       + '<div class="btnrow"><button class="btn danger small" onclick="bizResetDefaultSection()">Sí, borrar</button>'
       + '<button class="btn ghost small" onclick="bizResetDefaultSectionAsk=false;renderBizDetail()">No</button></div></div>';
   }
@@ -9495,7 +9523,7 @@ async function bizDeleteCollection(name){
 function bizBarberProductsHtml(b, isOwner){
   const items = b.products||[];
   const tone = bizToneOf(b);
-  let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Productos</h3>';
+  let h = ''; // v1.10.13: título solo si no va el encabezado general (un solo encabezado)
   // (v1.10.3) Con apartados, los productos se agrupan bajo su
   // encabezado (lapicito para la dueña); sin apartados, la cuadrícula
   // plana de siempre. Apartado vacío: solo la dueña lo ve.
@@ -9511,6 +9539,7 @@ function bizBarberProductsHtml(b, isOwner){
   // (sin nombre, la cuadrícula plana de siempre, sin encabezado).
   const plainProd = prodGroups.find(g=>!g.section) || { section:'', items:[] };
   const showDefaultHead = isOwner || (!!bizDefaultSectionCustom(b) && plainProd.items.length);
+  if(!showDefaultHead) h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Productos</h3>';
   if(!items.length && !prodNamed.length){
     if(showDefaultHead) h += bizDefaultSectionHeadingHtml(b, isOwner);
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
@@ -9542,7 +9571,7 @@ function bizBarberProductsHtml(b, isOwner){
 function bizBazarGridHtml(b, isOwner){
   const items = [...(b.products||[]), ...(b.services||[])];
   const priceColor = b.accent_color ? bizToneOf(b).dark : null;
-  let h = '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:8px"><h3 class="biz-sec"'+bizSecStyle(b, 'margin:0')+' id="biz-menu">Novedades de la semana</h3><button type="button" class="linklike" style="flex:none" onclick="bizProfileTab=\'colecciones\';renderBizDetail()">Ver todo ›</button></div>';
+  let h = ''; // v1.10.13: "Novedades" solo si no va el encabezado general
   // (v1.10.3) Con colecciones, el Catálogo agrupa bajo su encabezado
   // (lapicito para la dueña, igual que en Colecciones); sin
   // colecciones, la cuadrícula plana de siempre. Colección vacía:
@@ -9561,6 +9590,9 @@ function bizBazarGridHtml(b, isOwner){
   // sin colección.
   const plainCat = catGroups.find(g=>!g.section) || { section:'', items:[] };
   const showCatDefaultHead = isOwner || (!!bizDefaultSectionCustom(b) && plainCat.items.length);
+  h = '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:8px">'
+    + (showCatDefaultHead ? '<span id="biz-menu"></span>' : '<h3 class="biz-sec"'+bizSecStyle(b, 'margin:0')+' id="biz-menu">Novedades de la semana</h3>')
+    + '<button type="button" class="linklike" style="flex:none" onclick="bizProfileTab=\'colecciones\';renderBizDetail()">Ver todo ›</button></div>';
   if(!items.length && !catNamed.length && !isOwner){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
   } else if(!catNamed.length){
@@ -9590,7 +9622,7 @@ function bizBazarGridHtml(b, isOwner){
 function bizBazarCollectionsHtml(b, isOwner){
   const items = [...(b.products||[]), ...(b.services||[])];
   const priceColor = b.accent_color ? bizToneOf(b).dark : null;
-  let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Colecciones</h3>';
+  let h = ''; // v1.10.13: título solo si no va el encabezado general
   // (v1.9.3) Las colecciones son entidades persistentes: una vacía
   // sigue mostrando su encabezado (y a la dueña, cómo meterle un
   // producto). Aquí la casilla es "+ Crear una colección" (solo crea
@@ -9609,6 +9641,7 @@ function bizBazarCollectionsHtml(b, isOwner){
   // vacío (con su casilla general), el cliente solo con productos.
   if(isOwner && !groups.some(g=>!g.section)) groups.unshift({ section:'', items:[] });
   const visible = isOwner ? groups : groups.filter(g=>g.items.length);
+  if(!visible.some(g=>!g.section)) h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+' id="biz-menu">Colecciones</h3>';
   if(!visible.length && !isOwner){
     h += '<p class="muted center" style="margin-top:6px">Este negocio aún no sube sus productos.</p>';
   } else {
@@ -10135,7 +10168,10 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor, titleOverride){
   if(isProd && isOwner && !groups.some(g=>!g.section)) groups.unshift({ section:'', items:[] });
   const visibleGroups = groups.filter(g=>!g.section || isOwner || g.items.length);
   const title = titleOverride || (isProd ? 'Sus productos' : 'Sus servicios');
-  let h = '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
+  // v1.10.13: si va el encabezado general, el título de arriba sobra.
+  const plainGroup = visibleGroups.find(g=>!g.section);
+  const showDefHead = isProd && (isOwner || (!!bizDefaultSectionCustom(b) && plainGroup && plainGroup.items.length));
+  let h = showDefHead ? '' : '<h3 class="biz-sec"'+bizSecStyle(b, 'margin-top:8px')+(anchor ? ' id="biz-menu"' : '')+'>'+title+'</h3>';
   if(!visibleGroups.length || (isProd && !items.length && !visibleGroups.some(g=>g.section))){
     if(isProd && isOwner) h += bizDefaultSectionHeadingHtml(b, isOwner);
     h += '<p class="muted center" style="margin-top:6px">'+(isProd ? 'Este negocio aún no sube sus productos.' : 'Este negocio aún no sube sus servicios.')+'</p>';
@@ -11489,6 +11525,7 @@ async function bizWizConfirm(bid){
     const page = $('#negocios-page');
     page.innerHTML = backPill('Volver a los servicios', "bizScreen='detail';renderNegocios()")
       + '<h2>¡Cita reservada!</h2>'
+      + (ap.booked_while_closed ? '<p class="mt"><b>✅ Tu cita se envió. Se confirmará cuando abra el negocio.</b></p>' : '')
       + '<p class="mt">Tu cita para «'+esc(names)+'» el '+esc(dateTxt)+' a las '+esc(timeTxt)+' quedó registrada y está pendiente de confirmación del negocio. Total '+fmt$(total)+'. El pago es directo en el local.</p>'
       + '<button class="btn" onclick="bizScreen=\'my-appts\';renderNegocios()">Ver mi cita</button>'
       + '<button class="btn ghost" onclick="bizScreen=\'detail\';renderNegocios()">Volver a los servicios</button>';
@@ -11821,6 +11858,7 @@ async function renderBizManage(){
         + ((bizOpenManual(b) && !b.open) ? '<p class="muted mt">Ahorita se ve cerrado por el horario ('+esc(b.schedule||'sin horario')+').</p>' : '')
         + '<label class="mt">Nombre del negocio</label><input id="be-name" value="'+esc(b.name)+'">'
         + '<label class="mt">Categoría</label><select id="be-cat">'+BIZ_CATEGORIES.map(c=>'<option value="'+esc(c)+'"'+(b.category===c?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select>'
+        + '<p class="muted mt">Si cambias la categoría, tu negocio se ajusta solo: Comida y Panadería reciben pedidos a domicilio; Uñas y Peluquería agendan citas.</p>'
         + '<label class="mt">¿Qué vende o qué hace tu negocio?</label><input id="be-desc" value="'+esc(b.description||'')+'">'
         + '<label class="mt">WhatsApp</label><input id="be-wa" value="'+esc(b.whatsapp||'')+'" inputmode="tel">'
         + '<label class="mt">¿En qué colonia está tu negocio?</label><select id="be-colony"><option value="">—</option>'+bizZoneOptions(b.colony||'')+'</select>'
@@ -12211,6 +12249,7 @@ async function renderBizMyAppointments(){
     box.innerHTML = list.length ? list.map(a=>'<div class="card white"><b>'+esc(a.business_name||'')+'</b> <span class="chip '+(a.status==='cancelada'?'red':'')+'">'+bizApptStatusPill(a)+'</span>'
       + '<div class="muted mt">'+esc(bizApptNames(a))+' · '+fmt$(bizApptTotal(a))+' · '+bizApptDur(a)+' min</div>'
       + '<div class="muted">'+esc(a.date)+' · '+esc(a.time)+' hrs</div>'
+      + ((a.status==='reservada' && a.booked_while_closed) ? '<div class="mt"><b>✅ Tu cita se envió. Se confirmará cuando abra el negocio.</b></div>' : '')
       + ((a.status==='reservada'||a.status==='confirmada') ? '<div id="biz-appt-cancel-'+a.id+'"><button class="btn ghost small" onclick="bizCancelApptAsk('+a.id+')">Cancelar esta cita</button></div>' : '') + '</div>').join('')
       : '<p class="muted center mt">No tienes citas reservadas con este número. Cuando reserves una cita en un negocio de uñas, pestañas o peluquería, aparecerá aquí con su estado.</p>';
   } catch(e){ box.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
