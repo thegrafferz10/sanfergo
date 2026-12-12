@@ -505,6 +505,23 @@ try {
     db.prepare(`INSERT OR REPLACE INTO admin_state (key, value) VALUES ('mig_home_admin_ads_11016', '1')`).run();
   }
 } catch (e) { /* base vieja sin admin_state/ads todavía */ }
+// v1.10.19 (una sola vez): los anuncios de negocio guardaron 'home'
+// de antes (la dueña/el panel viejo lo mandaba); se quita para que
+// Inicio quede apagado por defecto. Después, 'home' guardado en un
+// anuncio de negocio = el admin lo palomeó en Editar (override).
+try {
+  const migBizHome19 = db.prepare(`SELECT value FROM admin_state WHERE key='mig_biz_home_11019'`).get();
+  if (!migBizHome19) {
+    const stripHome19 = (rows, table) => { for (const r of rows) {
+      try { const e = JSON.parse(r.entries || '[]').filter(x => x !== 'home');
+        if (!e.includes('__no_home')) e.push('__no_home');
+        db.prepare('UPDATE ' + table + ' SET entries=? WHERE id=?').run(JSON.stringify(e), r.id); } catch (err) {} } };
+    stripHome19(db.prepare(`SELECT id, entries FROM ads WHERE business_id IS NOT NULL
+      OR id IN (SELECT ads_id FROM business_ads WHERE ads_id IS NOT NULL)`).all(), 'ads');
+    stripHome19(db.prepare('SELECT id, entries FROM business_ads').all(), 'business_ads');
+    db.prepare(`INSERT OR REPLACE INTO admin_state (key, value) VALUES ('mig_biz_home_11019', '1')`).run();
+  }
+} catch (e) { /* base vieja sin admin_state/ads todavía */ }
 addCol('business_orders', 'delivery_zone', 'TEXT');
 addCol('business_orders', 'delivery_address', 'TEXT');
 addCol('business_orders', 'payment_method', 'TEXT');
@@ -1897,7 +1914,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.18' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.19' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2607,9 +2624,15 @@ async function api(req, res, pathname) {
     if (a.business_id) return true;
     return !!db.prepare('SELECT id FROM business_ads WHERE ads_id=? LIMIT 1').get(a.id);
   }
+  // v1.10.19: negocio en Inicio SOLO si 'home' quedó guardado, y eso
+  // solo pasa si el admin lo palomeó en Editar (la migración quitó el
+  // home viejo y la dueña nunca lo puede mandar).
+  function adHomeStored(a){
+    try { const e = JSON.parse(a.entries || 'null'); return Array.isArray(e) && e.includes('home'); } catch (e) { return false; }
+  }
   function adEntriesVisible(a, isBiz){
     const e = adEntries(a);
-    return isBiz ? e.filter(x => x !== 'home') : e;
+    return (isBiz && !adHomeStored(a)) ? e.filter(x => x !== 'home') : e;
   }
   function adWithBusiness(a) {
     if (!a) return null;
@@ -2677,7 +2700,7 @@ async function api(req, res, pathname) {
     let ads = db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id DESC').all().filter(adVisibleAppWide).map(adWithBusiness);
     if (surface === 'carousel') ads = ads.filter(a => a.carousel_image).map(a => ({ ...a, image: a.carousel_image, vertical_image: null, entry_image: null, home_image: null, video: null, video_poster: null }));
     // v1.10.16: surface=home también trae verticales del admin (sin business_id)
-    else if (surface === 'home') ads = ads.filter(a => a.home_image && !a.is_business_ad && !a.business_id && a.entries.includes('home')).map(a => ({ ...a, banner_image: null, horizontal_image: null, carousel_image: null, video: null })); // v1.10.18: Inicio solo admin
+    else if (surface === 'home') ads = ads.filter(a => a.home_image && a.entries.includes('home')).map(a => ({ ...a, banner_image: null, horizontal_image: null, carousel_image: null, video: null })); // v1.10.19: Inicio admin + negocio solo con paloma del admin
     else if (surface === 'entry') ads = ads.filter(a => a.entry_image).map(a => ({ ...a, banner_image: null, horizontal_image: null, carousel_image: null, video: null }));
     return send(res, 200, { ok: true, ads });
   }
@@ -2729,7 +2752,7 @@ async function api(req, res, pathname) {
       // adEntries) y de negocios Premium; el Free sigue fuera por
       // adVisibleAppWide y el '__no_home' explícito se respeta.
       .filter(a => entry === 'home'
-        ? ((a.format === 'vertical' || !a.format) && a.image && !adIsBusiness(a) && adEntries(a).includes('home') && adVisibleAppWide(a))
+        ? ((a.format === 'vertical' || !a.format) && a.image && (adIsBusiness(a) ? adHomeStored(a) : adEntries(a).includes('home')) && adVisibleAppWide(a))
         : (a.image && adEntries(a).includes(entry) && adVisibleAppWide(a))).map(adWithBusiness);
     if (!all.length) return send(res, 200, { ok: true, ad: null });
     // Sorteo AL AZAR entre TODOS los anuncios activos de esta entrada, sin
@@ -2815,7 +2838,7 @@ async function api(req, res, pathname) {
   }
   // v1.10.18: el admin marca en la tarjeta de cada anuncio dónde
   // aparece (Inicio/Viajes/Negocios/Mandados); se guarda al instante.
-  // Anuncio de negocio: Inicio se quita siempre.
+  // Negocio: Inicio solo con la paloma del admin (v1.10.19).
   if (pathname === '/api/admin/set-ad-entries') {
     const a = accountFromToken(body.token);
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
@@ -2824,8 +2847,9 @@ async function api(req, res, pathname) {
     if (!ad) return send(res, 404, { ok: false, error: 'Anuncio no encontrado.' });
     if (!Array.isArray(body.entries)) return send(res, 400, { ok: false, error: 'Elige dónde aparece el anuncio.' });
     const isBiz = adIsBusiness(ad);
-    let clean = body.entries.map(String).filter(x => AD_ENTRIES.includes(x));
-    if (isBiz) clean = clean.filter(x => x !== 'home');
+    // v1.10.19: override del admin — si palomea Inicio en un anuncio
+    // de negocio, SÍ sale en Inicio; sin paloma queda fuera.
+    const clean = body.entries.map(String).filter(x => AD_ENTRIES.includes(x));
     const stored = storedAdEntries(clean, true);
     db.prepare('UPDATE ads SET entries=? WHERE id=?').run(stored, ad.id);
     db.prepare('UPDATE business_ads SET entries=? WHERE ads_id=?').run(stored, ad.id);
