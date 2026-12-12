@@ -1317,8 +1317,18 @@ function ownerBusinessCount(accountId) {
   const r = db.prepare(`SELECT COUNT(*) c FROM businesses WHERE owner_account_id=? AND status!='rechazado'`).get(accountId);
   return r ? r.c : 0;
 }
+// Solo queda para /api/subscribe-business: el admin activa el Premium
+// desde el panel; la dueña registra su reclamo de transferencia.
 function canManageBusiness(account, b) {
   return !!(account && b && (account.role === 'admin' || b.owner_account_id === account.id));
+}
+// v1.10.6: dueño VERDADERO (sin admin). El contenido del negocio
+// (ficha, productos, servicios, apartados, fotos/trabajos, publicidad)
+// solo lo edita la cuenta dueña; el admin visitando el perfil es un
+// cliente más y sus acciones viven en el panel de administrador
+// (aprobar/suspender/eliminar/Premium/promo siguen por sus endpoints).
+function isBusinessOwner(account, b) {
+  return !!(account && b && b.owner_account_id === account.id);
 }
 // (v1.7.8) Horario en texto → días y horas. Mismo formato que
 // nbScheduleText/nbParseSchedule en el cliente ("Martes y Jueves, 9 AM
@@ -1697,7 +1707,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.5' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.6' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2467,10 +2477,16 @@ async function api(req, res, pathname) {
     if (!validId(bid)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    // v1.6.0: la dueña (o el admin) puede ver su propio negocio aunque
-    // siga pendiente — así lo configura desde su perfil antes de que se
+    // v1.6.0: la dueña (o el admin) puede ver el negocio aunque siga
+    // pendiente — así lo configura desde su perfil antes de que se
     // active; para los demás sigue sin existir hasta que se active.
-    const isOwner = !!(a && (a.role === 'admin' || b.owner_account_id === a.id));
+    // v1.10.6: is_owner es SOLO la dueña verdadera. Antes incluía al
+    // admin y al visitar cualquier negocio como cliente le salían los
+    // controles de dueña (Agregar/Editar/Borrar, Configuración) en
+    // todos los estilos. El admin conserva ver pendientes, pero su
+    // vista del perfil es de cliente.
+    const isOwner = isBusinessOwner(a, b);
+    const canViewNonActive = isOwner || !!(a && a.role === 'admin');
     // El candado de Negocios esconde la sección a los clientes, pero no
     // a la dueña de su propio negocio: si no pudiera abrir su perfil, no
     // podría configurarlo antes de que se active.
@@ -2479,7 +2495,7 @@ async function api(req, res, pathname) {
     // el admin: ellos lo ven en el panel): el negocio queda fuera de
     // Negocios hasta que se reactive.
     if (b.status === 'suspendido') return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (b.status !== 'activo' && !isOwner) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    if (b.status !== 'activo' && !canViewNonActive) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
     if (b.status === 'activo') { try { db.prepare('UPDATE businesses SET views = COALESCE(views,0)+1 WHERE id=?').run(b.id); } catch (e) {} }
     const out = publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id));
     out.is_owner = isOwner ? 1 : 0;
@@ -2685,7 +2701,7 @@ async function api(req, res, pathname) {
     db.prepare(`DELETE FROM businesses WHERE id=?`).run(b.id);
     return send(res, 200, { ok: true });
   }
-  // Ficha del negocio (dueña o admin): nombre, qué vende, WhatsApp, foto y
+  // Ficha del negocio (solo la dueña, v1.10.6): nombre, qué vende, WhatsApp, foto y
   // botón abierto/cerrado.
   if (pathname === '/api/update-business') {
     const a = accountFromToken(body.token);
@@ -2693,7 +2709,7 @@ async function api(req, res, pathname) {
     if (!validId(body.business_id)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden editarlo.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede editarlo.' });
     let fee = b.delivery_fee != null ? b.delivery_fee : BIZ_DELIVERY_FEE;
     if (body.delivery_fee != null && Number.isFinite(Number(body.delivery_fee))) fee = Math.max(20, Math.round(Number(body.delivery_fee) / 5) * 5);
     // v1.7.4: cambiar el estilo del perfil (solo valores válidos; un
@@ -2744,7 +2760,7 @@ async function api(req, res, pathname) {
       fee, style, accentColor, bizLat, bizLng, body.business_id);
     return send(res, 200, { ok: true, business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id)) });
   }
-  // Productos y servicios (dueña o admin). Topes gratis: 10 productos y
+  // Productos y servicios (solo la dueña, v1.10.6). Topes gratis: 10 productos y
   // 10 servicios por negocio; con Premium, ilimitados.
   if (pathname === '/api/add-product') {
     const a = accountFromToken(body.token);
@@ -2752,7 +2768,7 @@ async function api(req, res, pathname) {
     if (!validId(body.business_id)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden agregar productos.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede agregar productos.' });
     // (v1.8.8) La barbería (tipo citas + estilo citas) sí vende
     // productos en su pestaña Productos; uñas sigue solo con servicios.
     if (b.type === 'citas' && b.style !== 'citas') return send(res, 400, { ok: false, error: 'Un negocio de citas vende servicios, no productos.' });
@@ -2779,7 +2795,7 @@ async function api(req, res, pathname) {
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
     const isRes = !b.style || b.style === 'restaurante';
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: isRes ? 'Solo la dueña del negocio o el administrador pueden crear apartados.' : 'Solo la dueña del negocio o el administrador pueden crear colecciones.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: isRes ? 'Solo la dueña del negocio puede crear apartados.' : 'Solo la dueña del negocio puede crear colecciones.' });
     const name = String(body.name || '').trim().slice(0, 60);
     if (!name) return send(res, 400, { ok: false, error: isRes ? 'Pon el nombre del apartado.' : 'Pon el nombre de la colección.' });
     const existed = businessCollections(b.id).includes(name);
@@ -2798,7 +2814,7 @@ async function api(req, res, pathname) {
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
     const isRes = !b.style || b.style === 'restaurante';
     const noun = isRes ? 'apartado' : 'colección';
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: `Solo la dueña del negocio o el administrador pueden ${pathname.includes('rename') ? 'editar' : 'borrar'} ${isRes ? 'apartados' : 'colecciones'}.` });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: `Solo la dueña del negocio puede ${pathname.includes('rename') ? 'editar' : 'borrar'} ${isRes ? 'apartados' : 'colecciones'}.` });
     const oldName = String(body.old_name != null ? body.old_name : body.name || '').trim().slice(0, 60);
     if (!oldName) return send(res, 400, { ok: false, error: `Pon el nombre del ${noun}.` });
     const cols = businessCollections(b.id);
@@ -2840,7 +2856,7 @@ async function api(req, res, pathname) {
     const pr = db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id);
     if (!pr) return send(res, 404, { ok: false, error: 'Producto no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(pr.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden cambiarlo.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede cambiarlo.' });
     db.prepare('UPDATE business_products SET available=? WHERE id=?').run(body.available ? 1 : 0, body.product_id);
     return send(res, 200, { ok: true });
   }
@@ -2851,7 +2867,7 @@ async function api(req, res, pathname) {
     const sv = db.prepare('SELECT * FROM business_services WHERE id=?').get(body.service_id);
     if (!sv) return send(res, 404, { ok: false, error: 'Servicio no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(sv.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden cambiarlo.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede cambiarlo.' });
     db.prepare('UPDATE business_services SET available=? WHERE id=?').run(body.available ? 1 : 0, body.service_id);
     return send(res, 200, { ok: true });
   }
@@ -2862,7 +2878,7 @@ async function api(req, res, pathname) {
     const pr = db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id);
     if (!pr) return send(res, 404, { ok: false, error: 'Producto no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(pr.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden borrar productos.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede borrar productos.' });
     db.prepare('DELETE FROM business_products WHERE id=?').run(body.product_id);
     return send(res, 200, { ok: true });
   }
@@ -2877,7 +2893,7 @@ async function api(req, res, pathname) {
     const pr = db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id);
     if (!pr) return send(res, 404, { ok: false, error: 'Producto no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(pr.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden editar productos.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede editar productos.' });
     const name = body.name != null ? String(body.name).trim() : pr.name;
     const price = body.price != null ? Number(body.price) : pr.price;
     if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del producto.' });
@@ -2902,7 +2918,7 @@ async function api(req, res, pathname) {
     if (!validId(body.business_id)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden agregar servicios.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede agregar servicios.' });
     if (b.type === 'entrega') return send(res, 400, { ok: false, error: 'Un negocio de entrega vende productos, no servicios.' });
     if (!businessIsPremium(b) && businessServices(b.id).length >= FREE_BIZ_MAX_SERVICES) return send(res, 400, { ok: false, error: `La versión gratis permite hasta ${FREE_BIZ_MAX_SERVICES} servicios por negocio. Activa el paquete Premium ($100 al mes) para servicios ilimitados.` });
     const name = String(body.name || '').trim();
@@ -2922,7 +2938,7 @@ async function api(req, res, pathname) {
     const sv = db.prepare('SELECT * FROM business_services WHERE id=?').get(body.service_id);
     if (!sv) return send(res, 404, { ok: false, error: 'Servicio no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(sv.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden borrar servicios.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede borrar servicios.' });
     db.prepare('DELETE FROM business_services WHERE id=?').run(body.service_id);
     return send(res, 200, { ok: true });
   }
@@ -2935,7 +2951,7 @@ async function api(req, res, pathname) {
     const sv = db.prepare('SELECT * FROM business_services WHERE id=?').get(body.service_id);
     if (!sv) return send(res, 404, { ok: false, error: 'Servicio no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(sv.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden editar servicios.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede editar servicios.' });
     const name = body.name != null ? String(body.name).trim() : sv.name;
     const price = body.price != null ? Number(body.price) : sv.price;
     if (!name || !Number.isFinite(price) || price <= 0) return send(res, 400, { ok: false, error: 'Pon el nombre y el precio del servicio.' });
@@ -2983,7 +2999,7 @@ async function api(req, res, pathname) {
     if (!validId(body.business_id)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden agregar fotos.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede agregar fotos.' });
     if (!body.image) return send(res, 400, { ok: false, error: 'Falta la foto.' });
     const r = db.prepare('INSERT INTO business_photos (business_id, image) VALUES (?,?)').run(b.id, body.image);
     return send(res, 200, { ok: true, photo: db.prepare('SELECT * FROM business_photos WHERE id=?').get(r.lastInsertRowid) });
@@ -2995,7 +3011,7 @@ async function api(req, res, pathname) {
     const ph = db.prepare('SELECT * FROM business_photos WHERE id=?').get(body.photo_id);
     if (!ph) return send(res, 404, { ok: false, error: 'Foto no encontrada.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ph.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden borrar fotos.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede borrar fotos.' });
     db.prepare('DELETE FROM business_photos WHERE id=?').run(ph.id);
     return send(res, 200, { ok: true });
   }
@@ -3054,7 +3070,7 @@ async function api(req, res, pathname) {
     if (!validId(body.business_id)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden subir su publicidad.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede subir su publicidad.' });
     const format = body.format === undefined ? 'horizontal' : String(body.format);
     if (!['vertical', 'horizontal', 'video'].includes(format)) return send(res, 400, { ok: false, error: 'Formato no válido: vertical, horizontal o video.' });
     // (v1.7.7) El video de inicio es solo Premium: un negocio Free no
@@ -3173,7 +3189,7 @@ async function api(req, res, pathname) {
     const pr = db.prepare('SELECT * FROM business_products WHERE id=?').get(body.product_id);
     if (!pr) return send(res, 404, { ok: false, error: 'Producto no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(pr.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden cambiarlo.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede cambiarlo.' });
     const section = String(body.section || '').trim().slice(0, 60) || null;
     db.prepare('UPDATE business_products SET section=? WHERE id=?').run(section, pr.id);
     if (section) ensureBusinessCollection(pr.business_id, section); // v1.9.3
@@ -3186,7 +3202,7 @@ async function api(req, res, pathname) {
     const sv = db.prepare('SELECT * FROM business_services WHERE id=?').get(body.service_id);
     if (!sv) return send(res, 404, { ok: false, error: 'Servicio no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(sv.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden cambiarlo.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede cambiarlo.' });
     const section = String(body.section || '').trim().slice(0, 60) || null;
     db.prepare('UPDATE business_services SET section=? WHERE id=?').run(section, sv.id);
     return send(res, 200, { ok: true, service: db.prepare('SELECT * FROM business_services WHERE id=?').get(sv.id) });
@@ -3263,7 +3279,7 @@ async function api(req, res, pathname) {
     if (!validId(bid)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden ver sus pedidos.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede ver sus pedidos.' });
     const list = db.prepare('SELECT * FROM business_orders WHERE business_id=? ORDER BY id DESC LIMIT 100').all(b.id);
     return send(res, 200, { ok: true, orders: list });
   }
@@ -3274,7 +3290,7 @@ async function api(req, res, pathname) {
     const o = db.prepare('SELECT * FROM business_orders WHERE id=?').get(body.order_id);
     if (!o) return send(res, 404, { ok: false, error: 'Pedido no encontrado.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden cambiar el pedido.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede cambiar el pedido.' });
     if (!['pendiente', 'aceptado', 'preparando', 'listo', 'en_camino', 'entregado', 'cancelado', 'rechazado'].includes(String(body.status))) return send(res, 400, { ok: false, error: 'Estado no válido.' });
     db.prepare('UPDATE business_orders SET status=? WHERE id=?').run(body.status, body.order_id);
     return send(res, 200, { ok: true });
@@ -3383,7 +3399,7 @@ async function api(req, res, pathname) {
     if (!validId(bid)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden ver su agenda.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede ver su agenda.' });
     const list = db.prepare(`SELECT ap.*, s.name AS service_name FROM business_appointments ap
       LEFT JOIN business_services s ON s.id=ap.service_id WHERE ap.business_id=? ORDER BY ap.date ASC, ap.time ASC LIMIT 200`).all(b.id);
     return send(res, 200, { ok: true, appointments: apptWithServices(list) });
@@ -3397,7 +3413,7 @@ async function api(req, res, pathname) {
     if (!validId(bid)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden ver su agenda.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede ver su agenda.' });
     const row = db.prepare(`SELECT COUNT(*) AS n FROM business_appointments WHERE business_id=? AND status='reservada'`).get(b.id);
     return send(res, 200, { ok: true, pending: row ? row.n : 0 });
   }
@@ -3409,7 +3425,7 @@ async function api(req, res, pathname) {
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ap.business_id);
     const ph = cleanPhone(body.phone || '');
     const mine = (a && ap.account_id === a.id) || (ph.length === 10 && cleanPhone(ap.client_phone) === ph);
-    if (!mine && !canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo quien reservó o el negocio pueden cancelar la cita.' });
+    if (!mine && !isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo quien reservó o el negocio pueden cancelar la cita.' });
     db.prepare(`UPDATE business_appointments SET status='cancelada' WHERE id=?`).run(body.appointment_id);
     revokePromoForAppointment(ap); // v1.10.4: crédito sin usar de esta cita se revoca (puede volver a ganar)
     return send(res, 200, { ok: true });
@@ -3427,7 +3443,7 @@ async function api(req, res, pathname) {
     if (!ap) return send(res, 404, { ok: false, error: 'Cita no encontrada.' });
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ap.business_id);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden confirmar la cita.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede confirmar la cita.' });
     const action = String(body.action || '').trim();
     if (action !== 'confirmar' && action !== 'rechazar') return send(res, 400, { ok: false, error: 'Acción inválida: confirmar o rechazar.' });
     if (ap.status !== 'reservada') return send(res, 400, { ok: false, error: 'Esta cita ya no está pendiente de confirmación.' });
@@ -3491,7 +3507,7 @@ async function api(req, res, pathname) {
     if (!validId(bid)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
-    if (!canManageBusiness(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio o el administrador pueden ver las estadísticas.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede ver las estadísticas.' });
     if (!businessIsPremium(b)) return send(res, 403, { ok: false, error: 'Las estadísticas son del paquete Premium ($100 al mes).' });
     const orders = db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(total),0) t FROM business_orders WHERE business_id=?`).get(b.id);
     const appts = db.prepare(`SELECT COUNT(*) c FROM business_appointments WHERE business_id=?`).get(b.id);
@@ -4552,7 +4568,10 @@ function sendBizItemPage(res, kind, id){
     + (it.description ? '<p style="color:#6b7280;line-height:1.45">' + escHtmlSrv(it.description) + '</p>' : '')
     + '<p style="color:#6b7280">' + escHtmlSrv(b.name) + ' · San Fernando, Chiapas</p>'
     + '<a href="' + wa + '" style="display:block;text-align:center;background:#25D366;color:#fff;font-weight:800;text-decoration:none;border-radius:14px;padding:16px;margin-top:16px;font-size:17px">' + (isProd ? 'Comprar por WhatsApp' : 'Agendar por WhatsApp') + '</a>'
-    + '<a href="https://sanfernandogo.com" style="display:block;text-align:center;color:#0f7a3d;font-weight:700;text-decoration:none;padding:14px">Ver en SanFerGo</a>'
+    // v1.10.6: «Ver en SanFerGo» entra al perfil del negocio
+    // (/?negocio=:id), donde manda la vista según la sesión: cliente
+    // y admin ven vista cliente; solo la dueña ve sus controles.
+    + '<a href="https://sanfernandogo.com/?negocio=' + b.id + '" style="display:block;text-align:center;color:#0f7a3d;font-weight:700;text-decoration:none;padding:14px">Ver en SanFerGo</a>'
     + '</main></body></html>';
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
   return res.end(html);
