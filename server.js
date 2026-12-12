@@ -498,6 +498,13 @@ addCol('requests', 'promo_discount', 'REAL'); // v1.10.4: lo que cubre SanFerGo 
 addCol('requests', 'client_pays', 'REAL'); // v1.10.4: lo que paga el cliente (precio - descuento; el sobrante NO se guarda)
 addCol('requests', 'cancel_reason', 'TEXT'); // v1.10.8: 'sin_chofer' = expiró a los 15 min buscando
 addCol('requests', 'expired_at', 'TEXT'); // v1.10.8: cuándo expiró buscando
+// v1.10.9: avisos manuales por WhatsApp del supervisor (admin) a un
+// chofer por una solicitud en espera. Solo registro para no avisar dos
+// veces; el mensaje lo manda el admin a mano desde su WhatsApp.
+db.exec(`CREATE TABLE IF NOT EXISTS admin_wa_notices (
+  request_id INTEGER NOT NULL, driver_id INTEGER NOT NULL,
+  notified_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY(request_id, driver_id))`);
 // v1.10.5: índices para las listas del admin (y consultas frecuentes).
 // CREATE INDEX IF NOT EXISTS: en bases viejas se crean al arrancar, en
 // las nuevas ya existen y no pasa nada. Van DESPUÉS de los addCol para
@@ -1766,7 +1773,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.8' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.9' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2017,6 +2024,48 @@ async function api(req, res, pathname) {
     const requested = db.prepare(`SELECT COUNT(*) c FROM requests WHERE kind='viaje'`).get().c;
     const accepted = db.prepare(`SELECT COUNT(*) c FROM requests WHERE kind='viaje' AND status IN ('aceptado','finalizado')`).get().c;
     return send(res, 200, { ok: true, requested, accepted, trips });
+  }
+
+  // ---- En espera ahora (v1.10.9, solo admin): viajes y mandados
+  // 'buscando' para que el supervisor le avise a un chofer por WhatsApp
+  // con el botón manual del panel. Trae también los choferes activos
+  // (aprobados, no bloqueados; en línea primero) con su teléfono — solo
+  // el admin ve esos números — y los avisos ya marcados.
+  if (pathname === '/api/admin/waiting') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    expireStaleRequests(); // las vencidas a los 15 min ya no salen en espera
+    const rows = db.prepare(`SELECT r.id, r.kind, r.passenger_name, r.origin_zone, r.origin_detail,
+      r.dest_zone, r.dest_detail, r.description, r.recipient_name, r.price, r.final_price,
+      r.distance_km, r.eta_minutes, r.vehicle, r.created_at, p.name AS _pname
+      FROM requests r LEFT JOIN passengers p ON p.id=r.passenger_id
+      WHERE r.status='buscando' ORDER BY r.created_at ASC, r.id ASC`).all();
+    const notices = db.prepare(`SELECT request_id, driver_id, notified_at FROM admin_wa_notices
+      WHERE request_id IN (SELECT id FROM requests WHERE status='buscando')`).all();
+    const byReq = {};
+    for (const n of notices) (byReq[n.request_id] = byReq[n.request_id] || []).push({ driver_id: n.driver_id, notified_at: n.notified_at });
+    const waiting = rows.map(r => { const { _pname, ...rest } = r;
+      return { ...rest, passenger_name: r.passenger_name || _pname || 'Pasajero',
+        sent_at: r.created_at, notices: byReq[r.id] || [] }; });
+    const drivers = db.prepare(`SELECT id, name, phone, unit, vehicle, online FROM drivers
+      WHERE status='aprobado' AND COALESCE(is_blocked,0)=0
+      ORDER BY COALESCE(online,0) DESC, name ASC`).all()
+      .map(d => ({ ...d, online: !!d.online }));
+    return send(res, 200, { ok: true, waiting, drivers });
+  }
+  // Marca que el supervisor ya le avisó a ese chofer por esa solicitud
+  // (v1.10.9). No manda nada: solo deja el registro "avisado HH:MM".
+  if (pathname === '/api/admin/wa-notice') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const rid = Number(body.request_id), did = Number(body.driver_id);
+    if (!rid || !did) return send(res, 400, { ok: false, error: 'Falta la solicitud o el chofer.' });
+    if (!db.prepare('SELECT id FROM requests WHERE id=?').get(rid)) return send(res, 404, { ok: false, error: 'Esa solicitud ya no existe.' });
+    if (!db.prepare('SELECT id FROM drivers WHERE id=?').get(did)) return send(res, 404, { ok: false, error: 'Ese chofer ya no existe.' });
+    db.prepare(`INSERT INTO admin_wa_notices (request_id, driver_id) VALUES (?,?)
+      ON CONFLICT(request_id, driver_id) DO UPDATE SET notified_at=datetime('now')`).run(rid, did);
+    const row = db.prepare('SELECT notified_at FROM admin_wa_notices WHERE request_id=? AND driver_id=?').get(rid, did);
+    return send(res, 200, { ok: true, request_id: rid, driver_id: did, notified_at: row.notified_at });
   }
 
   // ---- Cuentas e inicio de sesión ----
