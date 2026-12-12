@@ -1,1 +1,30 @@
-{"background_color":"#ffffff","description":"Pide tu mototaxi o mandado en San Fernando, Chiapas. Tú pones tu precio, el chofer acepta o contraoferta.","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"/icon.png","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"/icon.png","type":"image/png"},{"purpose":"any","sizes":"1024x1024","src":"/icon.png","type":"image/png"}],"name":"SanFerGo — Viajes y mandados en San Fernando","short_name":"SanFerGo","start_url":"/","theme_color":"#0f7a3d"}
+{
+  "name": "SanFerGo",
+  "short_name": "SanFerGo",
+  "description": "Pide tu mototaxi o mandado en San Fernando, Chiapas. Tú pones tu precio, el chofer acepta o contraoferta.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f7a3d",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

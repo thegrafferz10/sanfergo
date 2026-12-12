@@ -18,6 +18,7 @@
 <meta name="apple-mobile-web-app-title" content="SanFerGo">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.png" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="maplibre-gl.css">
 <style>
 :root{--green:#0f7a3d;--green2:#12a150;--orange:#f97316;--amber:#f2a81d;--dark:#111827;--muted:#6b7280;--line:#e5e7eb;--bg:#ffffff;--card:#f9fafb;--blue:#2b7de9;--red:#dc2626}
@@ -748,7 +749,64 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.15'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.16'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+
+// v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
+// de inicio, SOLO web y SOLO en el panel de administrador (para
+// probarlo). Android: se guarda el evento beforeinstallprompt y el
+// botón lanza el instalador nativo; iPhone: hoja con los pasos de
+// Safari (iOS no deja instalar con un botón).
+let sfInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); sfInstallPrompt = e; });
+window.addEventListener('appinstalled', () => { sfInstallPrompt = null; toast('✅ SanFerGo quedó en tu pantalla de inicio.'); });
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('/sw.js').catch(()=>{}); }
+function sfIsStandalone(){ return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
+function sfShortcutCardHtml(){
+  if(sfIsStandalone()) return '<div class="card white mt" style="padding:12px" id="admin-shortcut-card"><b>📲 Acceso directo en tu teléfono</b><div class="muted" style="font-size:13px;line-height:1.45;margin-top:4px">✅ Ya estás usando SanFerGo como app.</div></div>';
+  return '<div class="card white mt" style="padding:12px" id="admin-shortcut-card"><b>📲 Acceso directo en tu teléfono</b>'
+    + '<div class="muted" style="font-size:13px;line-height:1.45;margin-top:4px">Pon SanFerGo en la pantalla de inicio de tu teléfono, como una app.</div>'
+    + '<div class="btnrow" style="margin-top:10px"><button class="btn small" style="margin-top:0" onclick="sfShortcutIPhone()">📱 iPhone</button>'
+    + '<button class="btn small orange" style="margin-top:0" onclick="sfShortcutAndroid()">🤖 Android</button></div></div>';
+}
+function sfShortcutSheet(title, stepsHtml){
+  const old = document.getElementById('sf-shortcut-sheet'); if(old) old.remove();
+  const d = document.createElement('div');
+  d.id = 'sf-shortcut-sheet';
+  d.style.cssText = 'position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center';
+  d.innerHTML = '<div style="background:#fff;width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:18px 18px 26px;max-height:88dvh;overflow-y:auto">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><b style="font-size:18px">'+title+'</b>'
+    + '<button onclick="document.getElementById(\'sf-shortcut-sheet\').remove()" style="width:38px;height:38px;border-radius:50%;background:#111827;color:#fff;font-size:18px;flex-shrink:0">×</button></div>'
+    + stepsHtml
+    + '<button class="btn" onclick="document.getElementById(\'sf-shortcut-sheet\').remove()">Entendido</button></div>';
+  d.addEventListener('click', (e)=>{ if(e.target===d) d.remove(); });
+  document.body.appendChild(d);
+}
+function sfShortcutIPhone(){
+  if(sfIsStandalone()) return toast('✅ Ya estás usando SanFerGo como app.');
+  sfShortcutSheet('📱 Poner SanFerGo en tu iPhone',
+    '<p class="muted" style="margin-top:8px">Esto se hace desde <b>Safari</b> (en otros navegadores del iPhone no sale la opción):</p>'
+    + '<div style="font-size:16px;line-height:1.55;margin-top:12px">'
+    + '<p><b>1.</b> Toca el botón <b>Compartir</b> <span style="font-size:20px">⎋</span> (el cuadrito con la flecha hacia arriba, abajo en Safari).</p>'
+    + '<p style="margin-top:10px"><b>2.</b> Baja y toca <b>«Agregar a pantalla de inicio»</b> <span style="font-size:20px">⊞</span>.</p>'
+    + '<p style="margin-top:10px"><b>3.</b> Toca <b>«Agregar»</b> arriba a la derecha.</p>'
+    + '<p style="margin-top:12px">Y ya: SanFerGo queda en tu inicio con su icono, como una app. 🎉</p></div>');
+}
+async function sfShortcutAndroid(){
+  if(sfIsStandalone()) return toast('✅ Ya estás usando SanFerGo como app.');
+  if(sfInstallPrompt){
+    const p = sfInstallPrompt; sfInstallPrompt = null;
+    try { await p.prompt(); const c = await p.userChoice; if(c && c.outcome==='accepted') toast('✅ Instalando SanFerGo en tu inicio…'); } catch(e){}
+    return;
+  }
+  sfShortcutSheet('🤖 Poner SanFerGo en tu Android',
+    '<p class="muted" style="margin-top:8px">Desde <b>Chrome</b>:</p>'
+    + '<div style="font-size:16px;line-height:1.55;margin-top:12px">'
+    + '<p><b>1.</b> Toca el menú <b>⋮</b> (los tres puntitos, arriba a la derecha de Chrome).</p>'
+    + '<p style="margin-top:10px"><b>2.</b> Toca <b>«Instalar app»</b> o <b>«Agregar a pantalla principal»</b>.</p>'
+    + '<p style="margin-top:10px"><b>3.</b> Confirma con <b>«Instalar»</b> o <b>«Agregar»</b>.</p>'
+    + '<p style="margin-top:12px">Y ya: SanFerGo queda en tu inicio con su icono, como una app. 🎉</p></div>');
+}
+
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1558,7 +1616,7 @@ let suppressEntryAdOnce = false;
 async function preloadEntryAds(){
   for(const e of ['home','viajes','negocios','mandados']){ // v1.10.12: Inicio también precarga su flotante
     try {
-      const j = await api('/api/entry-ad?entry='+e+'&token='+encodeURIComponent(store.token||''));
+      const j = await api('/api/entry-ad?entry='+e+'&token='+encodeURIComponent(store.token||'')+'&_='+Date.now());
       if(j.ad){ entryAdCache[e] = j.ad; if(j.ad.image){ const im = new Image(); im.src = j.ad.image; } }
     } catch(err){}
   }
@@ -1593,7 +1651,7 @@ function entryAdStillHere(entry){
 let entryAdPreloadPending = null; // v1.10.7: la precarga del siguiente flotante espera al cierre
 async function preloadEntryAdNext(entry){
   try {
-    const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||''));
+    const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||'')+'&_='+Date.now());
     if(j.ad){ entryAdCache[entry] = j.ad; if(j.ad.image){ const im = new Image(); im.src = j.ad.image; } }
   } catch(err){}
 }
@@ -1604,7 +1662,7 @@ async function showEntryAd(entry){
   let ad = entryAdCache[entry] || null;
   if(ad){ delete entryAdCache[entry]; if(entryAdStillHere(entry)) renderEntryAd(ad); }
   else {
-    try { const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||'')); if(j.ad && entryAdStillHere(entry)) renderEntryAd(j.ad); }
+    try { const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||'')+'&_='+Date.now()); if(j.ad && entryAdStillHere(entry)) renderEntryAd(j.ad); }
     catch(err){}
   }
   // v1.10.7: precargar el siguiente SIN competir con la carga de la
@@ -7039,7 +7097,9 @@ function renderAdminGrid(){
     + '<div class="card white mt" style="padding:12px"><b>🔒 Negocios ' + (negociosLocked ? 'bloqueado' : 'abierto') + '</b><div class="muted" style="font-size:12px;line-height:1.4">' + (negociosLocked ? 'Solo tu perfil (@thegrafferz10) puede entrar a Negocios. Los demás ven el candado con «Próximamente».' : 'Todos pueden entrar a Negocios.') + '</div><button class="btn small" onclick="toggleNegociosLock()">' + (negociosLocked ? 'Abrir Negocios' : 'Bloquear Negocios') + '</button></div>'
     // v1.4.79: el candado de Mandados, espejo del de Negocios — mismo lugar (abajo, antes de Cerrar sesión) y mismo comportamiento.
     + '<div class="card white mt" style="padding:12px"><b>🔒 Mandados ' + (mandadosLocked ? 'bloqueado' : 'abierto') + '</b><div class="muted" style="font-size:12px;line-height:1.4">' + (mandadosLocked ? 'Solo tu perfil (@thegrafferz10) puede pedir mandados. Los demás ven el candado con «Próximamente».' : 'Todos pueden pedir mandados.') + '</div><button class="btn small" onclick="toggleMandadosLock()">' + (mandadosLocked ? 'Abrir Mandados' : 'Bloquear Mandados') + '</button></div>'
-    + '<button class="btn" style="border:2px solid #374151;color:#374151;background:#fff" onclick="doLogout()">‹ Cerrar sesión</button>';
+    + '<button class="btn" style="border:2px solid #374151;color:#374151;background:#fff" onclick="doLogout()">‹ Cerrar sesión</button>'
+    // v1.10.16: acceso directo iPhone/Android, hasta abajo del panel (solo admin, solo web, para probarlo).
+    + sfShortcutCardHtml();
   loadAdminOverview();
   loadReferralStats(); // v1.4.67: estadísticas de la promo de viajes gratis
   if(adminPoll) clearInterval(adminPoll);
@@ -8063,7 +8123,7 @@ async function createAd(){
   if(!adImgData) return toast('Sube la imagen del anuncio: es obligatoria para publicar.');
   if(kind === 'negocio' && !businessId) return toast('Elige el negocio para vincular el anuncio.');
   if(slot === 'flotante' && !entries.length) return toast('Elige al menos una entrada donde rote el anuncio.');
-  try { await api('/api/create-ad', { token: store.token, kind, business_id: businessId, label, image: adImgData, entries, slot }); adImgData=null; adFileName=''; toast('Anuncio subido.'); adminCacheClear('ads'); adScreen='ver'; renderAdminAds(); }
+  try { await api('/api/create-ad', { token: store.token, kind, business_id: businessId, label, image: adImgData, entries, slot, home_explicit: true }); adImgData=null; adFileName=''; toast('Anuncio subido.'); adminCacheClear('ads'); adScreen='ver'; renderAdminAds(); }
   catch(e){ toast(e.message); }
 }
 async function setAdActive(id, active){
@@ -11157,7 +11217,7 @@ async function bizAdUpload(){
     // horizontal y vertical; el video solo en su perfil).
     const entries = fmt === 'vertical' ? ['home','viajes','negocios','mandados'].filter(e=>{ const el = document.getElementById('biz-ad-e-'+e); return el && el.checked; }) : undefined;
   if(fmt === 'vertical' && !entries.length) return toast('Elige al menos una entrada donde rote el anuncio.');
-  const r = await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt, image: fmt === 'video' ? null : bizAdPhoto, video: fmt === 'video' ? bizAdVideo : null, text, entries });
+  const r = await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt, image: fmt === 'video' ? null : bizAdPhoto, video: fmt === 'video' ? bizAdVideo : null, text, entries, home_explicit: fmt === 'vertical' });
     bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdStep = 1; bizAdText = '';
     // (v1.6.9) Si reemplazó el anuncio anterior del mismo formato
     // (v1.7.7: también en Premium), el aviso lo dice.

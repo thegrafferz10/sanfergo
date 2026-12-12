@@ -29,3 +29,8 @@ self.addEventListener('notificationclick', (e) => {
     })
   );
 });
+// v1.10.16: instalable como acceso directo/app (Android). Sin caché:
+// todo pasa directo a la red, igual que sin service worker.
+self.addEventListener('install', (e) => { e.waitUntil(self.skipWaiting()); });
+self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
+self.addEventListener('fetch', (e) => { e.respondWith(fetch(e.request)); });
