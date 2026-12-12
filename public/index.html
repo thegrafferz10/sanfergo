@@ -442,6 +442,15 @@ input[type=file]{padding:8px}
    máx. 340 px, radio 24 px, X de 48×48 arriba a la derecha. La X vive en
    el envoltorio (no en la tarjeta con scroll) para que siga visible
    aunque se baje en el contenido. */
+/* v1.10.23: panel FLOTANTE de choferes (¿Tienes prisa?): antes la
+   lista se pintaba abajo del botón, fuera de pantalla, y el usuario
+   "no veía nada". Ahora overlay centrado con X, fuera del repintado
+   del sondeo de 5 s. */
+#hurry-overlay{position:fixed;inset:0;height:100vh;height:100dvh;z-index:95;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) 12px calc(16px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain}
+#hurry-overlay .hurrywrap{position:relative;width:min(94vw,400px)}
+#hurry-overlay .hurryfloat{max-height:88dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35);padding:18px 16px}
+#hurry-overlay .hurryfloat h2{padding-right:56px;margin:0}
+#hurry-overlay .adx{position:absolute;top:-22px;right:8px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
 #inbox-detail-overlay{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding-top:7dvh;pointer-events:auto}
 #inbox-detail-overlay .reqwrap{pointer-events:auto;position:relative;width:min(92vw,340px)}
 #inbox-detail-overlay .reqfloat{max-height:85dvh;overflow-y:auto;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35);padding:16px}
@@ -511,7 +520,8 @@ input[type=file]{padding:8px}
 .biz-carousel-track{display:flex;gap:0;padding:0;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;border-radius:16px}
 .biz-carousel-track::-webkit-scrollbar{display:none}
 .biz-carousel-slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;overflow:hidden;scroll-snap-align:start;scroll-snap-stop:always} /* v1.10.22: cada lámina = ancho exacto del carrusel, sin descuadre */
-.biz-carousel-slide img{width:100%;max-width:100%;height:210px;object-fit:contain;object-position:center;display:block;border-radius:16px;background:#f3ead8} /* v1.10.12: banner completo (letterbox), sin recortar texto */
+.biz-carousel-track{align-items:flex-start;transition:height .25s ease} /* v1.10.23: el alto sigue la proporción de la imagen actual */
+.biz-carousel-slide img{width:100%;max-width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;object-position:center;display:block;border-radius:16px} /* v1.10.23: SOLA la imagen, de orilla a orilla, sin franjas amarillas (antes contain 210px + fondo crema); al cargar, el alto se ajusta a la proporción real de cada imagen (bizCarouselFit) y no se recorta nada */
 .biz-carousel-slide.linked img{cursor:pointer}
 .biz-carousel-dots{display:flex;gap:6px;justify-content:center;margin-top:8px}
 .biz-carousel-dots button{width:7px;height:7px;border-radius:50%;border:0;padding:0;background:#d1d5db;cursor:pointer}
@@ -749,7 +759,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.22'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.23'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -3203,18 +3213,28 @@ let hurryState = null; // {reqId, req, drivers, open, loading}
 function hurryHtml(r){
   if(!hurryState || hurryState.reqId !== r.id) hurryState = { reqId: r.id, req: r, drivers: null, open: false, loading: false };
   hurryState.req = r;
-  let h = '<button class="btn" style="background:#25D366;color:#fff;margin-top:12px" onclick="hurryToggle('+r.id+')">⚡ ¿Tienes prisa? Notifica a un chofer ahora mismo</button>';
-  if(hurryState.open){
-    h += '<div class="card white" id="hurry-box">' + hurryListHtml() + '</div>';
-  }
-  return h;
+  // v1.10.23: solo el botón; la lista va en panel flotante centrado
+  // (#hurry-overlay en <body>), no abajo del pliegue.
+  return '<button class="btn" style="background:#25D366;color:#fff;margin-top:12px" onclick="hurryToggle('+r.id+')">⚡ ¿Tienes prisa? Notifica a un chofer ahora mismo</button>';
 }
+function hurryPaint(){
+  let ov = document.getElementById('hurry-overlay');
+  if(!hurryState || !hurryState.open){ if(ov) ov.remove(); return; }
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'hurry-overlay';
+    ov.addEventListener('click', e=>{ if(e.target === ov) hurryClose(); });
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = '<div class="hurrywrap"><button class="adx" aria-label="Cerrar" onclick="hurryClose()">✕</button>'
+    + '<div class="hurryfloat"><h2>Choferes de SanFerGo</h2>' + hurryListHtml() + '</div></div>';
+}
+function hurryClose(){ if(hurryState) hurryState.open = false; hurryPaint(); }
 function hurryListHtml(){
   const s = hurryState; if(!s) return '';
   if(s.loading) return '<p class="muted center">Cargando choferes…</p>';
   if(!s.drivers) return '<p class="muted center">No se pudo cargar la lista. Toca el botón otra vez.</p>';
   if(!s.drivers.length) return '<p class="muted center">Ahorita no hay choferes registrados para este servicio.</p>';
-  return '<b>Choferes de SanFerGo</b><p class="muted mt">Toca Notificar y mándale el WhatsApp para que entre y acepte tu '+(s.req.kind==='mandado'?'mandado':'viaje')+'.</p>'
+  return '<p class="muted mt">Toca Notificar y mándale el WhatsApp para que entre y acepte tu '+(s.req.kind==='mandado'?'mandado':'viaje')+'.</p>'
     + s.drivers.map(d=>{
       const cd = d.cooldown_seconds || 0;
       const avisado = d.notified_at ? '<div class="muted" style="color:#14532d">✅ Avisado'+(cd>0?' · puedes volver a avisar en '+Math.ceil(cd/60)+' min':'')+'</div>' : '';
@@ -3229,16 +3249,16 @@ function hurryListHtml(){
 }
 async function hurryToggle(reqId){
   if(!hurryState || hurryState.reqId !== reqId) return;
-  hurryState.open = !hurryState.open;
-  refreshSearching();
-  if(!hurryState.open) return;
-  hurryState.loading = true; refreshSearching();
+  // v1.10.23: cada apertura pide la lista de nuevo (los 4 de abajo
+  // salen al azar y cambian de posición) y abre el panel flotante.
+  hurryState.open = true;
+  hurryState.loading = true; hurryPaint();
   try {
     const j = await api('/api/request-drivers?request_id='+reqId+'&passenger_id='+(myPassenger?myPassenger.id:'')+(store.token?'&token='+encodeURIComponent(store.token):''));
     hurryState.drivers = j.drivers || [];
   } catch(e){ hurryState.drivers = null; toast(e.message); }
   hurryState.loading = false;
-  refreshSearching();
+  hurryPaint();
 }
 function hurryMsg(r, d){
   const first = String(d.name||'').trim().split(/\s+/)[0] || 'chofer';
@@ -3261,9 +3281,9 @@ async function hurryNotify(drvId){
     d.notified_at = j.notified_at; d.cooldown_seconds = j.cooldown_seconds || 300;
   } catch(e){
     if(e && e.data && e.data.cooldown_seconds){ d.cooldown_seconds = e.data.cooldown_seconds; if(e.data.notified_at) d.notified_at = e.data.notified_at; }
-    toast(e.message); refreshSearching(); return;
+    toast(e.message); hurryPaint(); return;
   }
-  refreshSearching();
+  hurryPaint();
   const msg = hurryMsg(s.req, d);
   const waUrl = 'https://wa.me/52'+phone+'?text='+encodeURIComponent(msg);
   location.href = 'whatsapp://send?phone=52'+phone+'&text='+encodeURIComponent(msg);
@@ -3275,8 +3295,8 @@ async function renderSearching(){
     const j = await api('/api/requests?passenger_id='+(myPassenger?myPassenger.id:''));
     const r = j.requests.find(x=>x.id===wiz.requestId);
     if(!r){ box.innerHTML = '<p class="muted">No se encontró el viaje.</p>'; return; }
-    if(r.status==='aceptado'){ goLive(r.id, false); return; }
-    if(r.status==='cancelado' && r.cancel_reason==='sin_chofer'){
+    if(r.status==='aceptado'){ hurryClose(); goLive(r.id, false); return; }
+    if(r.status==='cancelado' && r.cancel_reason==='sin_chofer'){ hurryClose();
       const n = r.expiry_notice || { title:'😔 No se encontró chofer', body:'Tu viaje se canceló automáticamente porque en 15 minutos ningún chofer lo aceptó. Puedes pedirlo de nuevo cuando quieras.' };
       box.innerHTML = '<div class="card white center" style="padding:28px 16px"><div style="font-size:44px">😔</div><h2>'+esc(n.title.replace('😔 ',''))+'</h2><p class="muted mt">'+esc(n.body)+'</p><button class="btn" style="margin-top:14px" onclick="wiz=newWizard();renderViajes()">Pedir de nuevo</button></div>';
       return;
@@ -6138,8 +6158,8 @@ async function renderMandadoSearching(active){
     const j = await api('/api/requests?passenger_id='+(myPassenger?myPassenger.id:''));
     const r = j.requests.find(x=>x.id===active.id);
     if(!r) return;
-    if(r.status==='aceptado'){ goLive(r.id, false); return; }
-    if(r.status==='cancelado' && r.cancel_reason==='sin_chofer'){
+    if(r.status==='aceptado'){ hurryClose(); goLive(r.id, false); return; }
+    if(r.status==='cancelado' && r.cancel_reason==='sin_chofer'){ hurryClose();
       const n = r.expiry_notice || { title:'😔 No se encontró chofer', body:'Tu mandado se canceló automáticamente porque en 15 minutos ningún conductor lo aceptó. Puedes pedirlo de nuevo cuando quieras.' };
       box.innerHTML = '<div class="card white center" style="padding:28px 16px"><div style="font-size:44px">😔</div><h2>'+esc(n.title.replace('😔 ',''))+'</h2><p class="muted mt">'+esc(n.body)+'</p><button class="btn" style="margin-top:14px" onclick="md=newMandado();renderMandados()">Pedir de nuevo</button></div>';
       return;
@@ -9050,6 +9070,30 @@ function bizCarouselImgError(img){
     else left.forEach((d,i)=>{ d.dataset.i = i; d.classList.toggle('on', i===0); });
   }
 }
+// v1.10.23: SOLA la imagen — el alto del carrusel sigue la proporción
+// REAL de la imagen actual (ancho ÷ ratio), sin franjas de color y
+// sin recortar texto. Antes: alto fijo 210px + contain + fondo crema
+// = franja amarilla arriba/abajo que el usuario reportó descuadrada.
+function bizCarouselFit(car){
+  if(!car) return;
+  const track = car.querySelector('.biz-carousel-track'); if(!track) return;
+  const slides = Array.from(track.querySelectorAll('.biz-carousel-slide'));
+  if(!slides.length) return;
+  let best = 0, bd = Infinity;
+  slides.forEach((el,i)=>{ const d = Math.abs(el.offsetLeft - track.scrollLeft); if(d < bd){ bd = d; best = i; } });
+  const img = slides[best].querySelector('img');
+  const ratio = img && img.naturalWidth ? img.naturalWidth / img.naturalHeight : 16/9;
+  const w = track.clientWidth || slides[best].clientWidth;
+  if(w) track.style.height = Math.round(w / Math.min(3, Math.max(1.2, ratio))) + 'px';
+}
+function bizCarouselImgLoad(img){
+  if(img.naturalWidth && img.naturalHeight){
+    img.style.aspectRatio = img.naturalWidth + ' / ' + img.naturalHeight;
+    img.style.objectFit = 'cover'; // ratio exacto: cover no recorta nada
+  }
+  const slide = img.closest ? img.closest('.biz-carousel-slide') : null;
+  if(slide) bizCarouselFit(slide.closest('.biz-carousel'));
+}
 function bizCarouselStop(){ if(bizCarouselTimer){ clearInterval(bizCarouselTimer); bizCarouselTimer = null; } bizCarouselTrack = null; }
 // (v1.4.58) El mismo carrusel sirve en Negocios y en el inicio del chofer:
 // wrapId es el contenedor donde se monta ('biz-ads-carousel' por defecto).
@@ -9068,7 +9112,7 @@ async function renderBizAdsCarousel(wrapId){
   wrap._bizAds = ads; // v1.10.7: bizCarouselImgError recorta esta misma lista
   wrap.innerHTML = '<div class="biz-carousel"><div class="biz-carousel-track" id="biz-carousel-track">'
     + ads.map(a=>'<div class="biz-carousel-slide'+(a.business_id?' linked':'')+'" data-biz="'+(a.business_id||'')+'" data-ad-id="'+a.id+'">'
-      + '<img src="'+(a.carousel_image||a.banner_image)+'" alt="'+esc(a.business_name||a.label||'Publicidad')+'" draggable="false" onerror="bizCarouselImgError(this)">'
+      + '<img src="'+(a.carousel_image||a.banner_image)+'" alt="'+esc(a.business_name||a.label||'Publicidad')+'" draggable="false" onload="bizCarouselImgLoad(this)" onerror="bizCarouselImgError(this)">'
       + '</div>').join('')
     + '</div>'
     + (ads.length>1 ? '<div class="biz-carousel-dots" id="biz-carousel-dots">'
@@ -9085,7 +9129,7 @@ async function renderBizAdsCarousel(wrapId){
   const cur = ()=>{ const els = slideEls(); let best = 0, bd = Infinity;
     els.forEach((el,i)=>{ const d = Math.abs(el.offsetLeft - track.scrollLeft); if(d < bd){ bd = d; best = i; } });
     return best; };
-  const paint = ()=>{ const i = cur(); dots.forEach((d,k)=>d.classList.toggle('on', k===i)); };
+  const paint = ()=>{ const i = cur(); dots.forEach((d,k)=>d.classList.toggle('on', k===i)); bizCarouselFit(wrap.querySelector('.biz-carousel')); };
   const goTo = (i)=>{ const els = slideEls(); if(!els.length) return;
     const idx = ((i % els.length) + els.length) % els.length;
     track.scrollTo({ left: els[idx].offsetLeft, behavior: 'smooth' }); };
@@ -9113,6 +9157,7 @@ async function renderBizAdsCarousel(wrapId){
     bizCarouselStart();
   });
   track.addEventListener('pointercancel', ()=>{ touching = false; bizCarouselStart(); });
+  bizCarouselFit(wrap.querySelector('.biz-carousel'));
   bizCarouselStart();
   function bizCarouselStart(){
     bizCarouselStop();
@@ -10432,7 +10477,7 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
 // aspecto que el banner de Negocios (imagen a lo ancho, 210px, esquinas
 // redondeadas), entre el contacto y "Sus productos".
 function bizOwnAdBannerHtml(ad){
-  return '<div class="mt"><img src="'+(ad.banner_image||ad.horizontal_image||ad.image)+'" alt="Publicidad" onerror="this.parentElement.remove()" style="width:100%;height:210px;object-fit:contain;object-position:center;display:block;border-radius:16px;background:#f3ead8">'
+  return '<div class="mt"><img src="'+(ad.banner_image||ad.horizontal_image||ad.image)+'" alt="Publicidad" onerror="this.parentElement.remove()" style="width:100%;height:auto;display:block;border-radius:16px">'
     + '<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#b45309;margin-top:4px">Publicidad</div></div>';
 }
 // Popup al abrir el perfil: la publicidad vertical o el video de inicio
@@ -11440,7 +11485,7 @@ function bizAdDialogHtml(b){
   if(step === 2){
     const fmtLabel = fmt==='video' ? 'Video de inicio' : (fmt==='vertical' ? 'Publicidad en vertical' : 'Publicidad en horizontal');
     const mediaLabel = fmt==='video' ? 'Video de inicio *' : (fmt==='vertical' ? 'Imagen vertical del anuncio *' : 'Imagen horizontal del anuncio *');
-    const mediaHint = fmt==='video' ? 'Video corto (máx. 10 MB): sale al abrir tu negocio, con sonido.' : (fmt==='vertical' ? 'Formato vertical (9:16): sale como anuncio al abrir tu negocio.' : 'Formato horizontal (16:9): sale como banner dentro de tu perfil.');
+    const mediaHint = fmt==='video' ? 'Video corto (máx. 10 MB): sale al abrir tu negocio, con sonido.' : (fmt==='vertical' ? 'Formato vertical (9:16): sale como anuncio al abrir tu negocio.' : 'Formato horizontal 16:9 (ej. 1600 × 900): sale como banner dentro de tu perfil, completa y sin franjas.');
     const hasMedia = fmt==='video' ? !!bizAdVideo : !!bizAdPhoto;
     const prev = fmt==='video'
       ? (bizAdVideo?'<video src="'+bizAdVideo+'" muted playsinline controls style="width:100%;max-height:220px;border-radius:12px;background:#000"></video>':'')
