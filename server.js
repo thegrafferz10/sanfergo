@@ -375,6 +375,19 @@ CREATE TABLE IF NOT EXISTS owner_notifications (
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_owner_notif_owner ON owner_notifications (owner_account_id, id DESC);
+-- v1.10.20: notificaciones del administrador (ahora o programadas).
+CREATE TABLE IF NOT EXISTS admin_notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL, body TEXT NOT NULL,
+  audience TEXT NOT NULL DEFAULT 'todos',
+  account_ids TEXT,
+  scheduled_at TEXT,
+  status TEXT NOT NULL DEFAULT 'pendiente',
+  recipients INTEGER DEFAULT 0,
+  created_by INTEGER,
+  created_at TEXT DEFAULT (datetime('now')),
+  sent_at TEXT
+);
 -- v1.10.4: promoción cita = viaje/mandado $30. Una fila por
 -- (cuenta, negocio) PARA SIEMPRE (UNIQUE): si la cita se cancela antes
 -- de usar el crédito, la fila pasa a 'revoked' y se REUSA si el cliente
@@ -452,10 +465,14 @@ addCol('business_appointments', 'duration_minutes', 'INTEGER');
 // hora antes (checkAppointmentReminders). 0 = aún no enviado.
 addCol('business_appointments', 'reminder_day_sent', 'INTEGER DEFAULT 0');
 addCol('business_appointments', 'reminder_30min_sent', 'INTEGER DEFAULT 0');
+addCol('business_appointments', 'reminder_2h_sent', 'INTEGER DEFAULT 0'); // v1.10.20: recordatorio 2 h antes
+addCol('business_appointments', 'reject_reason', 'TEXT'); // v1.10.20: motivo al rechazar la cita
 // v1.10.13: la cita se puede agendar con el negocio cerrado AHORA
 // (para un horario futuro); esta marca guarda que se envió cerrado
 // para decirle a la clienta que se confirmará cuando abra.
 addCol('business_appointments', 'booked_while_closed', 'INTEGER DEFAULT 0');
+addCol('business_appointments', 'hidden_by_client', 'INTEGER DEFAULT 0'); // v1.10.20: cliente borra cita concluida de SU lista
+addCol('business_appointments', 'hidden_by_owner', 'INTEGER DEFAULT 0'); // v1.10.20: dueña borra cita concluida de SU agenda
 addCol('businesses', 'category', 'TEXT');
 addCol('businesses', 'colony', 'TEXT');
 addCol('businesses', 'schedule', 'TEXT');
@@ -1796,7 +1813,7 @@ function checkAppointmentReminders() {
       FROM business_appointments ap
       JOIN businesses b ON b.id=ap.business_id
       LEFT JOIN business_services s ON s.id=ap.service_id
-      WHERE ap.status='confirmada' AND (COALESCE(ap.reminder_day_sent,0)=0 OR COALESCE(ap.reminder_30min_sent,0)=0)`).all();
+      WHERE ap.status='confirmada' AND (COALESCE(ap.reminder_day_sent,0)=0 OR COALESCE(ap.reminder_2h_sent,0)=0 OR COALESCE(ap.reminder_30min_sent,0)=0)`).all();
     for (const ap of list) {
       const start = Date.parse(ap.date + 'T' + ap.time + ':00-06:00');
       if (!Number.isFinite(start)) continue;
@@ -1806,13 +1823,25 @@ function checkAppointmentReminders() {
       try { svcNames = db.prepare(`SELECT s.name FROM appointment_services a JOIN business_services s ON s.id=a.service_id WHERE a.appointment_id=? ORDER BY a.rowid ASC`).all(ap.id).map(s=>s.name); } catch (e) { svcNames = []; }
       const svcName = svcNames.length ? svcNames.join(' + ') : (ap.service_name || 'cita');
       const when = ap.date + ' a las ' + ap.time + ' hrs';
-      if (msLeft <= 24 * 3600 * 1000 && msLeft > 23 * 3600 * 1000 && !ap.reminder_day_sent) {
-        // (a) Un día antes.
-        if (ap.account_id) sendPushToAccount(ap.account_id, 'Mañana tienes cita en ' + ap.business_name + ': ' + svcName + ' el ' + when, 'appt-day-' + ap.id);
-        if (ap.owner_account_id) sendPushToAccount(ap.owner_account_id, 'Mañana tienes una cita confirmada en ' + ap.business_name + ': ' + svcName + ' el ' + when, 'appt-day-' + ap.id);
+      if (msLeft <= 24 * 3600 * 1000 && msLeft > 2 * 3600 * 1000 && !ap.reminder_day_sent) {
+        // (a) Un día antes: Avisos + flotante + push, cliente y dueña.
+        notifyAccount(ap.account_id, ap.business_id, 'cita', '📅 Mañana tienes cita en ' + ap.business_name,
+          svcName + ' el ' + when + ' en ' + ap.business_name + '.', 'appt-day-' + ap.id);
+        if (ap.owner_account_id && ap.owner_account_id !== ap.account_id)
+          notifyAccount(ap.owner_account_id, ap.business_id, 'cita', '📅 Mañana tienes una cita en ' + ap.business_name,
+            (ap.client_name || 'Cliente') + ' · ' + svcName + ' el ' + when + '.', 'appt-day-' + ap.id);
         db.prepare(`UPDATE business_appointments SET reminder_day_sent=1 WHERE id=?`).run(ap.id);
       }
-      if (msLeft <= 30 * 60 * 1000 && msLeft > 29 * 60 * 1000 && !ap.reminder_30min_sent) {
+      if (msLeft <= 2 * 3600 * 1000 && msLeft > 0 && !ap.reminder_2h_sent) {
+        // (b) Dos horas antes (v1.10.20).
+        notifyAccount(ap.account_id, ap.business_id, 'cita', '⏰ Tu cita es en 2 horas en ' + ap.business_name,
+          svcName + ' hoy a las ' + ap.time + ' hrs en ' + ap.business_name + '.', 'appt-2h-' + ap.id);
+        if (ap.owner_account_id && ap.owner_account_id !== ap.account_id)
+          notifyAccount(ap.owner_account_id, ap.business_id, 'cita', '⏰ Cita en 2 horas en ' + ap.business_name,
+            (ap.client_name || 'Cliente') + ' · ' + svcName + ' hoy a las ' + ap.time + ' hrs.', 'appt-2h-' + ap.id);
+        db.prepare(`UPDATE business_appointments SET reminder_2h_sent=1, reminder_day_sent=1 WHERE id=?`).run(ap.id);
+      }
+      if (msLeft <= 30 * 60 * 1000 && msLeft > 0 && !ap.reminder_30min_sent) {
         // (b) Media hora antes.
         if (ap.account_id) sendPushToAccount(ap.account_id, 'Tu cita es en 30 minutos en ' + ap.business_name + ': ' + svcName + ' a las ' + ap.time + ' hrs', 'appt-30min-' + ap.id);
         if (ap.owner_account_id) sendPushToAccount(ap.owner_account_id, 'Tu cita es en 30 minutos en ' + ap.business_name + ': ' + svcName + ' a las ' + ap.time + ' hrs', 'appt-30min-' + ap.id);
@@ -1821,6 +1850,41 @@ function checkAppointmentReminders() {
     }
   } catch (e) { console.error('checkAppointmentReminders:', (e && e.message) || e); }
 }
+// v1.10.20: entrega de notificaciones del admin a Avisos
+// (owner_notifications type='admin', business_id=0) + web push.
+function adminNotifRecipients(n){
+  let rows = [];
+  if(n.audience === 'choferes') rows = db.prepare(`SELECT id FROM accounts WHERE driver_id IS NOT NULL`).all();
+  else if(n.audience === 'pasajeros') rows = db.prepare(`SELECT id FROM accounts WHERE passenger_id IS NOT NULL`).all();
+  else if(n.audience === 'negocios') rows = db.prepare(`SELECT DISTINCT owner_account_id AS id FROM businesses WHERE owner_account_id IS NOT NULL`).all();
+  else if(n.audience === 'personas'){
+    let ids = []; try { ids = JSON.parse(n.account_ids || '[]'); } catch(e) {}
+    ids = [...new Set(ids.map(x=>parseInt(x,10)).filter(x=>x>0))];
+    if(ids.length) rows = db.prepare(`SELECT id FROM accounts WHERE id IN (${ids.map(()=>'?').join(',')})`).all(...ids);
+  } else rows = db.prepare(`SELECT id FROM accounts`).all();
+  return rows.map(r=>r.id).filter(Boolean);
+}
+function deliverAdminNotification(n){
+  const ids = adminNotifRecipients(n);
+  const ins = db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key) VALUES (?, 0, 'admin', ?, ?, NULL)`);
+  for(const id of ids){ try { ins.run(id, n.title, n.body); } catch(e) {} try { sendPushToAccount(id, n.body, 'admin-notif-' + n.id, n.title); } catch(e) {} }
+  db.prepare(`UPDATE admin_notifications SET status='enviada', sent_at=datetime('now'), recipients=? WHERE id=?`).run(ids.length, n.id);
+  return ids.length;
+}
+// v1.10.20: aviso en Avisos + push (cita/pedido/admin).
+function notifyAccount(accountId, businessId, type, title, body, tag){
+  if(!accountId) return;
+  try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key) VALUES (?,?,?,?,?,NULL)`)
+    .run(accountId, businessId || 0, type, title, body); } catch(e) {}
+  try { sendPushToAccount(accountId, body, tag || ('notif-' + type), title); } catch(e) {}
+}
+function sweepAdminNotifications(){
+  try {
+    const due = db.prepare(`SELECT * FROM admin_notifications WHERE status='pendiente' AND scheduled_at IS NOT NULL AND scheduled_at <= datetime('now')`).all();
+    for(const n of due) deliverAdminNotification(n);
+  } catch(e) { console.error('sweepAdminNotifications:', (e && e.message) || e); }
+}
+setInterval(sweepAdminNotifications, 60 * 1000);
 setInterval(checkAppointmentReminders, 60 * 1000);
 expireStaleRequests(); // v1.10.8: al arrancar vencen las viejas (p. ej. pruebas de horas)
 setInterval(expireStaleRequests, 60 * 1000);
@@ -1914,7 +1978,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.19' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.20' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -3070,7 +3134,54 @@ async function api(req, res, pathname) {
     sendPushToAccount(b.owner_account_id, bodyTxt, 'biz-visit-' + b.id, title);
     return send(res, 200, { ok: true, notified: true, id: r.lastInsertRowid });
   }
+  // v1.10.20: notificaciones del administrador.
+  if (pathname === '/api/admin/notifications' && req.method === 'GET') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    sweepAdminNotifications();
+    const list = db.prepare(`SELECT * FROM admin_notifications ORDER BY id DESC LIMIT 100`).all()
+      .map(n => ({ ...n, account_ids: (()=>{ try { return JSON.parse(n.account_ids||'[]'); } catch(e){ return []; } })() }));
+    return send(res, 200, { ok: true, notifications: list });
+  }
+  if (pathname === '/api/admin/notifications') {
+    const a = accountFromToken(body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const title = String(body.title || '').trim().slice(0, 120);
+    const text = String(body.body || '').trim().slice(0, 500);
+    if (!title || !text) return send(res, 400, { ok: false, error: 'Escribe título y mensaje.' });
+    const audience = ['todos','choferes','pasajeros','negocios','personas'].includes(body.audience) ? body.audience : 'todos';
+    let accountIds = [];
+    if (audience === 'personas') {
+      accountIds = [...new Set((Array.isArray(body.account_ids) ? body.account_ids : []).map(x=>parseInt(x,10)).filter(x=>x>0))];
+      if (!accountIds.length) return send(res, 400, { ok: false, error: 'Elige al menos una persona.' });
+    }
+    // scheduled_at llega en ISO UTC (el cliente convierte desde hora Chiapas).
+    let scheduledAt = null;
+    if (body.scheduled_at) {
+      const t = Date.parse(body.scheduled_at);
+      if (!Number.isFinite(t)) return send(res, 400, { ok: false, error: 'Fecha u hora no válida.' });
+      if (t > Date.now() + 30000) scheduledAt = new Date(t).toISOString().slice(0,19).replace('T',' ');
+    }
+    const r = db.prepare(`INSERT INTO admin_notifications (title, body, audience, account_ids, scheduled_at, status, created_by) VALUES (?,?,?,?,?,'pendiente',?)`)
+      .run(title, text, audience, JSON.stringify(accountIds), scheduledAt, a.id);
+    const row = db.prepare(`SELECT * FROM admin_notifications WHERE id=?`).get(r.lastInsertRowid);
+    let recipients = 0;
+    if (!scheduledAt) recipients = deliverAdminNotification(row);
+    const out = db.prepare(`SELECT * FROM admin_notifications WHERE id=?`).get(r.lastInsertRowid);
+    return send(res, 200, { ok: true, notification: { ...out, account_ids: accountIds }, recipients });
+  }
+  if (pathname === '/api/admin/notifications/cancel') {
+    const a = accountFromToken(body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    if (!validId(body.id)) return badId(res);
+    const n = db.prepare(`SELECT * FROM admin_notifications WHERE id=?`).get(body.id);
+    if (!n) return send(res, 404, { ok: false, error: 'Notificación no encontrada.' });
+    if (n.status !== 'pendiente') return send(res, 400, { ok: false, error: 'Esa notificación ya no está programada.' });
+    db.prepare(`UPDATE admin_notifications SET status='cancelada' WHERE id=?`).run(body.id);
+    return send(res, 200, { ok: true });
+  }
   if (pathname === '/api/owner-notifications') {
+    sweepAdminNotifications(); checkAppointmentReminders();
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     const list = db.prepare(`SELECT n.id, n.business_id, b.name AS business_name, n.type, n.title, n.body, n.read_at, n.created_at
@@ -3084,6 +3195,16 @@ async function api(req, res, pathname) {
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     if (body.id) db.prepare(`UPDATE owner_notifications SET read_at=datetime('now') WHERE id=? AND owner_account_id=? AND read_at IS NULL`).run(body.id, a.id);
     else db.prepare(`UPDATE owner_notifications SET read_at=datetime('now') WHERE owner_account_id=? AND read_at IS NULL`).run(a.id);
+    const unread = db.prepare(`SELECT COUNT(*) c FROM owner_notifications WHERE owner_account_id=? AND read_at IS NULL`).get(a.id).c;
+    return send(res, 200, { ok: true, unread });
+  }
+  // v1.10.20: borrar una notificación propia (deslizar → Borrar).
+  if (pathname === '/api/owner-notifications/delete') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.id)) return badId(res);
+    const r = db.prepare(`DELETE FROM owner_notifications WHERE id=? AND owner_account_id=?`).run(body.id, a.id);
+    if (!r.changes) return send(res, 404, { ok: false, error: 'Notificación no encontrada.' });
     const unread = db.prepare(`SELECT COUNT(*) c FROM owner_notifications WHERE owner_account_id=? AND read_at IS NULL`).get(a.id).c;
     return send(res, 200, { ok: true, unread });
   }
@@ -3780,6 +3901,11 @@ async function api(req, res, pathname) {
       String(body.delivery_zone || '').trim() || null,
       String(body.delivery_address || body.detail || '').trim() || null,
       payMethod, String(body.note || '').trim() || null);
+    if (b.owner_account_id && (!a || a.id !== b.owner_account_id)) {
+      notifyAccount(b.owner_account_id, b.id, 'pedido', '🛍️ Nuevo pedido en ' + b.name,
+        (custName || 'Un cliente') + ' pidió ' + cleanItems.map(i=>i.qty + '× ' + i.name).join(', ') + ' · Total $' + (productsTotal + deliveryFee) + '. Revísalo en Pedidos.',
+        'pedido-' + r.lastInsertRowid);
+    }
     return send(res, 200, { ok: true, order: db.prepare('SELECT * FROM business_orders WHERE id=?').get(r.lastInsertRowid) });
   }
   // Pedidos por teléfono, SIN exigir sesión (v1.4.0: "Ver mi pedido").
@@ -3800,6 +3926,10 @@ async function api(req, res, pathname) {
     if (!mine) return send(res, 403, { ok: false, error: 'Solo quien hizo el pedido puede cancelarlo.' });
     if (o.status !== 'pendiente') return send(res, 400, { ok: false, error: 'Este pedido ya fue aceptado por el negocio y no se puede cancelar.' });
     db.prepare(`UPDATE business_orders SET status='cancelado' WHERE id=?`).run(body.order_id);
+    const ob = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
+    if (ob && ob.owner_account_id && (!a || a.id !== ob.owner_account_id))
+      notifyAccount(ob.owner_account_id, ob.id, 'pedido', '❌ Pedido cancelado en ' + ob.name,
+        (o.passenger_name || 'El cliente') + ' canceló su pedido de $' + o.total + '.', 'pedido-cancel-' + o.id);
     return send(res, 200, { ok: true });
   }
   if (pathname === '/api/my-orders') {
@@ -3830,6 +3960,10 @@ async function api(req, res, pathname) {
     if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede cambiar el pedido.' });
     if (!['pendiente', 'aceptado', 'preparando', 'listo', 'en_camino', 'entregado', 'cancelado', 'rechazado'].includes(String(body.status))) return send(res, 400, { ok: false, error: 'Estado no válido.' });
     db.prepare('UPDATE business_orders SET status=? WHERE id=?').run(body.status, body.order_id);
+    if (o.account_id && ['aceptado','rechazado','cancelado','en_camino','entregado'].includes(String(body.status))) {
+      const lbl = { aceptado:'✅ Tu pedido fue aceptado', rechazado:'❌ Tu pedido no fue aceptado', cancelado:'❌ Tu pedido fue cancelado', en_camino:'🛺 Tu pedido va en camino', entregado:'✅ Tu pedido fue entregado' }[body.status];
+      notifyAccount(o.account_id, b.id, 'pedido', lbl + ' en ' + b.name, 'Pedido de $' + o.total + ' en ' + b.name + '.', 'pedido-status-' + o.id + '-' + body.status);
+    }
     return send(res, 200, { ok: true });
   }
   // Cita (solo tipo 'citas'): reserva por día y hora, sin encimes.
@@ -3846,6 +3980,20 @@ async function api(req, res, pathname) {
       if (!svcs.length && ap.service_id) { const s = db.prepare('SELECT id, name, price, duration_minutes FROM business_services WHERE id=?').get(ap.service_id); if (s) svcs = [s]; }
       const total = Math.round(svcs.reduce((n,s)=> n + (s.price || 0), 0) * 100) / 100;
       return Object.assign({}, ap, { services: svcs.map(s=>({ id: s.id, name: s.name, price: s.price, duration_minutes: (s.duration_minutes != null ? s.duration_minutes : 60) || 60 })), total_price: total });
+    });
+  }
+  // v1.10.20: próximas (pendiente/confirmada futura) arriba por fecha;
+  // canceladas/concluidas abajo, más recientes primero.
+  function apptFinished(ap){
+    const slotMs = Date.parse(ap.date + 'T' + ap.time + ':00-06:00') + ((ap.duration_minutes || 60) * 60000);
+    return ap.status === 'cancelada' || ap.status === 'realizada' || slotMs <= Date.now();
+  }
+  function apptSorted(list){
+    return list.slice().sort((x,y)=>{
+      const fx = apptFinished(x) ? 1 : 0, fy = apptFinished(y) ? 1 : 0;
+      if(fx !== fy) return fx - fy;
+      const kx = x.date + ' ' + x.time, ky = y.date + ' ' + y.time;
+      return fx ? (kx < ky ? 1 : kx > ky ? -1 : 0) : (kx < ky ? -1 : kx > ky ? 1 : 0);
     });
   }
   if (pathname === '/api/create-appointment') {
@@ -3910,6 +4058,11 @@ async function api(req, res, pathname) {
     appt.services = svcs.map(sv=>({ id: sv.id, name: sv.name, price: sv.price, duration_minutes: (sv.duration_minutes != null ? sv.duration_minutes : 60) || 60 }));
     appt.total_price = totalPrice;
     appt.total_duration = newDur;
+    if (b.owner_account_id && (!a || a.id !== b.owner_account_id)) {
+      notifyAccount(b.owner_account_id, b.id, 'cita', '📅 Nueva cita en ' + b.name,
+        svcs.map(sv=>sv.name).join(' + ') + ' · ' + date + ' a las ' + time + ' hrs · ' + (String(body.client_name || (a && a.name) || 'Cliente').trim()) + '. Confírmala en tu agenda.',
+        'cita-nueva-' + apptId);
+    }
     return send(res, 200, { ok: true, appointment: appt, booked_while_closed: bookedWhileClosed,
       message: bookedWhileClosed ? '✅ Tu cita se envió. Se confirmará cuando abra el negocio.' : null });
   }
@@ -3932,16 +4085,16 @@ async function api(req, res, pathname) {
     if (ph.length !== 10) return send(res, 400, { ok: false, error: 'Escribe tu número de 10 dígitos.' });
     const list = db.prepare(`SELECT ap.*, b.name AS business_name, s.name AS service_name FROM business_appointments ap
       JOIN businesses b ON b.id=ap.business_id LEFT JOIN business_services s ON s.id=ap.service_id
-      WHERE ap.client_phone=? ORDER BY ap.date DESC, ap.time DESC LIMIT 50`).all(ph);
-    return send(res, 200, { ok: true, appointments: apptWithServices(list) });
+      WHERE ap.client_phone=? AND COALESCE(ap.hidden_by_client,0)=0 ORDER BY ap.date DESC, ap.time DESC LIMIT 50`).all(ph);
+    return send(res, 200, { ok: true, appointments: apptWithServices(apptSorted(list)) });
   }
   if (pathname === '/api/my-appointments') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     const list = db.prepare(`SELECT ap.*, b.name AS business_name, s.name AS service_name FROM business_appointments ap
       JOIN businesses b ON b.id=ap.business_id LEFT JOIN business_services s ON s.id=ap.service_id
-      WHERE ap.account_id=? ORDER BY ap.date DESC, ap.time DESC LIMIT 50`).all(a.id);
-    return send(res, 200, { ok: true, appointments: apptWithServices(list) });
+      WHERE ap.account_id=? AND COALESCE(ap.hidden_by_client,0)=0 ORDER BY ap.date DESC, ap.time DESC LIMIT 50`).all(a.id);
+    return send(res, 200, { ok: true, appointments: apptWithServices(apptSorted(list)) });
   }
   if (pathname === '/api/business-appointments') {
     const a = accountFromToken(body.token || q.get('token'));
@@ -3952,8 +4105,8 @@ async function api(req, res, pathname) {
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
     if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede ver su agenda.' });
     const list = db.prepare(`SELECT ap.*, s.name AS service_name FROM business_appointments ap
-      LEFT JOIN business_services s ON s.id=ap.service_id WHERE ap.business_id=? ORDER BY ap.date ASC, ap.time ASC LIMIT 200`).all(b.id);
-    return send(res, 200, { ok: true, appointments: apptWithServices(list) });
+      LEFT JOIN business_services s ON s.id=ap.service_id WHERE ap.business_id=? AND COALESCE(ap.hidden_by_owner,0)=0 ORDER BY ap.date ASC, ap.time ASC LIMIT 200`).all(b.id);
+    return send(res, 200, { ok: true, appointments: apptWithServices(apptSorted(list)) });
   }
   // (v1.8.4) Conteo de citas pendientes de confirmación para la bolita
   // del botón "Ver citas" del perfil (solo la dueña o el admin).
@@ -3968,6 +4121,35 @@ async function api(req, res, pathname) {
     const row = db.prepare(`SELECT COUNT(*) AS n FROM business_appointments WHERE business_id=? AND status='reservada'`).get(b.id);
     return send(res, 200, { ok: true, pending: row ? row.n : 0 });
   }
+  // v1.10.20: cliente borra de SU lista una cita concluida/cancelada
+  // (deslizar → X). Pendiente/futura no: solo cancelar. Se oculta,
+  // no se borra la fila (agenda/estadísticas del negocio intactas).
+  if (pathname === '/api/delete-my-appointment') {
+    const a = accountFromToken(body.token);
+    if (!validId(body.appointment_id)) return badId(res);
+    const ap = db.prepare('SELECT * FROM business_appointments WHERE id=?').get(body.appointment_id);
+    if (!ap) return send(res, 404, { ok: false, error: 'Cita no encontrada.' });
+    const ph = cleanPhone(body.phone || '');
+    const mine = (a && ap.account_id === a.id) || (ph.length === 10 && cleanPhone(ap.client_phone) === ph);
+    if (!mine) return send(res, 403, { ok: false, error: 'Solo quien reservó puede borrar esta cita de su lista.' });
+    const slotMs = Date.parse(ap.date + 'T' + ap.time + ':00-06:00') + ((ap.duration_minutes || 60) * 60000);
+    const finished = ap.status === 'cancelada' || ap.status === 'realizada' || slotMs <= Date.now();
+    if (!finished) return send(res, 400, { ok: false, error: 'Esta cita todavía no concluye: solo puedes cancelarla.' });
+    db.prepare(`UPDATE business_appointments SET hidden_by_client=1 WHERE id=?`).run(ap.id);
+    return send(res, 200, { ok: true });
+  }
+  if (pathname === '/api/delete-owner-appointment') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.appointment_id)) return badId(res);
+    const ap = db.prepare('SELECT * FROM business_appointments WHERE id=?').get(body.appointment_id);
+    if (!ap) return send(res, 404, { ok: false, error: 'Cita no encontrada.' });
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ap.business_id);
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede borrar esta cita de su agenda.' });
+    if (!apptFinished(ap)) return send(res, 400, { ok: false, error: 'Esta cita todavía no concluye: solo puedes cancelarla.' });
+    db.prepare(`UPDATE business_appointments SET hidden_by_owner=1 WHERE id=?`).run(ap.id);
+    return send(res, 200, { ok: true });
+  }
   if (pathname === '/api/cancel-appointment') {
     const a = accountFromToken(body.token);
     if (!validId(body.appointment_id)) return badId(res);
@@ -3979,6 +4161,13 @@ async function api(req, res, pathname) {
     if (!mine && !isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo quien reservó o el negocio pueden cancelar la cita.' });
     db.prepare(`UPDATE business_appointments SET status='cancelada' WHERE id=?`).run(body.appointment_id);
     revokePromoForAppointment(ap); // v1.10.4: crédito sin usar de esta cita se revoca (puede volver a ganar)
+    if (b) {
+      const whenTxt = ap.date + ' a las ' + ap.time + ' hrs';
+      if (isBusinessOwner(a, b) && ap.account_id && ap.account_id !== a.id)
+        notifyAccount(ap.account_id, b.id, 'cita', '❌ Tu cita fue cancelada en ' + b.name, 'Tu cita del ' + whenTxt + ' en ' + b.name + ' fue cancelada por el negocio.', 'cita-cancel-' + ap.id);
+      else if (b.owner_account_id && (!a || a.id !== b.owner_account_id))
+        notifyAccount(b.owner_account_id, b.id, 'cita', '❌ Cita cancelada en ' + b.name, (ap.client_name || 'El cliente') + ' canceló su cita del ' + whenTxt + '.', 'cita-cancel-' + ap.id);
+    }
     return send(res, 200, { ok: true });
   }
   // v1.8.3: la dueña (o el admin) confirma o rechaza una cita reservada.
@@ -3999,7 +4188,9 @@ async function api(req, res, pathname) {
     if (action !== 'confirmar' && action !== 'rechazar') return send(res, 400, { ok: false, error: 'Acción inválida: confirmar o rechazar.' });
     if (ap.status !== 'reservada') return send(res, 400, { ok: false, error: 'Esta cita ya no está pendiente de confirmación.' });
     const status = action === 'confirmar' ? 'confirmada' : 'cancelada';
-    db.prepare(`UPDATE business_appointments SET status=? WHERE id=?`).run(status, ap.id);
+    // v1.10.20: motivo del rechazo (picker o texto libre de la dueña).
+    const reason = action === 'rechazar' ? String(body.reason || '').trim().slice(0, 300) : '';
+    db.prepare(`UPDATE business_appointments SET status=?, reject_reason=? WHERE id=?`).run(status, reason || null, ap.id);
     // v1.10.4: al ACEPTAR la cita, si el negocio tiene la promo activa
     // el cliente gana su crédito de $30 (una sola vez por negocio).
     // Rechazar no otorga nada. El aviso (app + push) va en grantPromoCredit.
@@ -4014,8 +4205,11 @@ async function api(req, res, pathname) {
         const when = ap.date + ' a las ' + ap.time + ' hrs';
         const bodyTxt = action === 'confirmar'
           ? 'Tu cita en ' + b.name + ' fue confirmada: ' + svcLabel + ' el ' + when
-          : 'Tu cita en ' + b.name + ' no fue aceptada: ' + svcLabel + ' el ' + when;
-        sendPushToAccount(ap.account_id, bodyTxt, 'appt-' + ap.id);
+          : 'Tu cita en ' + b.name + ' no fue aceptada: ' + svcLabel + ' el ' + when
+            + (reason ? '. Motivo: ' + reason : '') + '. Puedes agendar otra fecha cuando quieras.';
+        notifyAccount(ap.account_id, b.id, 'cita',
+          action === 'confirmar' ? '✅ Tu cita fue confirmada en ' + b.name : '❌ Tu cita no fue aceptada en ' + b.name,
+          bodyTxt, 'appt-' + ap.id);
       }
     } catch (e) { /* el push nunca rompe la respuesta */ }
     return send(res, 200, { ok: true, appointment: db.prepare('SELECT * FROM business_appointments WHERE id=?').get(ap.id), promo_credit: promoCredit, promo_granted: !!promoCredit });
