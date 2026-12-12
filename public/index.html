@@ -770,7 +770,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.28'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.29'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -3101,7 +3101,7 @@ function mdShowListPopup(){
   ov.id = 'md-list-overlay';
   ov.innerHTML = '<div class="mdlistwrap"><button class="adx" aria-label="Cerrar lista" onclick="mdCloseListPopup()">✕</button>'
     + '<div class="mdlistfloat"><h2>Lista de tu mandado</h2>'
-    + (items.length ? '<ul style="margin:10px 0 0;padding-left:18px">' + items.map(i=>'<li style="font-size:16px;font-weight:700;margin:4px 0">'+esc(i)+'</li>').join('') + '</ul>' : '<p class="muted mt">Sin artículos en la lista.</p>')
+    + (items.length ? '<ul style="margin:10px 0 0;padding-left:18px">' + items.map(i=>'<li style="font-size:16px;font-weight:700;margin:4px 0">'+esc((i&&typeof i==='object')?((i.qty&&i.qty>1?i.qty+'× ':'')+(i.name||'')):i)+'</li>').join('') + '</ul>' : '<p class="muted mt">Sin artículos en la lista.</p>')
     + '<p class="muted mt">Se entrega en:<br><b style="color:var(--dark)">'+esc(destLabel)+'</b></p>'
     + '</div></div>';
   ov.addEventListener('click', e=>{ if(e.target === ov) mdCloseListPopup(); });
@@ -4064,7 +4064,7 @@ function renderLiveStrips(){
       let items83 = [];
       try { items83 = JSON.parse(r.items_json||'[]') || []; } catch(e){ items83 = []; }
       items83 = items83.filter(Boolean);
-      const listHtml83 = items83.length ? items83.map(i=>'• '+esc(i)).join('<br>') : (r.description ? '• '+esc(r.description) : '—');
+      const listHtml83 = items83.length ? items83.map(i=>'• '+esc((i&&typeof i==='object')?((i.qty&&i.qty>1?i.qty+'× ':'')+(i.name||'')):i)).join('<br>') : (r.description ? '• '+esc(r.description) : '—');
       const nxt83 = nextStage(r);
       // v1.4.89: un solo botón en fase 1: "Ya tengo el pedido" (abre el
       // diálogo del ticket → 'comprado'); nada del texto viejo de afuera.
@@ -6863,7 +6863,7 @@ async function loadDriverInbox(force){
       + (r.price_improved?'<div style="margin-top:6px;background:#dcfce7;color:#166534;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">✦ Precio mejorado<br><span style="font-weight:400">El pasajero ha aumentado su precio: antes '+fmt$(r.previous_price||0)+', ahora '+fmt$(r.price)+'.</span></div>':'')
       + (r.is_free_trip?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">🎁 Viaje gratis · el pasajero paga '+fmt$(freeTripPays(r.price))+'</div>':'')
       + (r.promo_credit_id?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">🎉 Promoción SanFerGo cubre '+fmt$(r.promo_discount||0)+' · El cliente te paga '+fmt$(r.client_pays != null ? r.client_pays : r.price)+'</div>':'') // v1.10.4
-      + (r.business_order_id?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">'+bizOrderDriverLine(r)+'</div>':(r.order_payment==='por_pagar'?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Lleva '+fmt$(r.order_amount||0)+(isQuieroMandado(r)?' para comprar':' para recogerlo')+'</div>':''))
+      + (r.business_order_id?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">'+bizOrderDriverLine(r)+(bizOrderReadyLine(r)?'<div style="margin-top:6px;background:#fee2e2;color:#991b1b;border-radius:10px;padding:6px 10px">'+bizOrderReadyLine(r)+'</div>':'')+'</div>':(r.order_payment==='por_pagar'?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Lleva '+fmt$(r.order_amount||0)+(isQuieroMandado(r)?' para comprar':' para recogerlo')+'</div>':''))
       + (counter && !rejected?'<div style="margin-top:6px;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Te contraofertó '+fmt$(counter)+' · Toca para responder</div>':'')
       + (rejected?'<div style="margin-top:6px;background:#ffedd5;color:#9a3412;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700">Rechazado · '+esc(rejectedTxt)+'</div>':'')
       + '</div></div></div>';
@@ -6953,9 +6953,9 @@ function inboxDetailHtml(r, sub, atLimit){
     h += sumRow(isEnviar ? 'Se recoge en' : 'Se compra en', esc(buyVal))
       + sumRow('Se entrega en', esc(r._dispD))
       + '<div class="sumrow"><div class="sumlab">Precio del pasajero</div><b class="price">'+fmt$(r.price)+'</b></div>'
-      + '<div class="sumrow"><div class="sumlab">Lista</div><div class="sumval">'+(items.length ? items.map(i=>'• '+esc(i)).join('<br>') : (r.description ? '• '+esc(r.description) : '—'))+'</div></div>'
+      + '<div class="sumrow"><div class="sumlab">Lista</div><div class="sumval">'+(items.length ? items.map(i=>'• '+esc((i&&typeof i==='object')?((i.qty&&i.qty>1?i.qty+'× ':'')+(i.name||'')):i)).join('<br>') : (r.description ? '• '+esc(r.description) : '—'))+'</div></div>'
       + (isEnviar && (r.recipient_name||r.recipient_phone) ? sumRow('Recibe', esc((r.recipient_name||'Quien recibe') + (r.recipient_phone ? ' · '+r.recipient_phone : ''))) : '')
-      + (r.business_order_id ? sumRow('Pedido', bizOrderDriverLine(r)) : r.order_payment==='pagado' ? sumRow('Pedido', 'Ya pagado') : r.order_payment==='por_pagar' ? sumRow('Pedido', isQuieroMandado(r) ? 'Necesitas '+fmt$(r.order_amount||0)+' para comprar este mandado' : 'Se pagará · Lleva '+fmt$(r.order_amount||0)+' para recogerlo') : '')
+      + (r.business_order_id ? sumRow('Pedido', bizOrderDriverLine(r) + (bizOrderReadyLine(r) ? '<div style="margin-top:6px;background:#fee2e2;color:#991b1b;border-radius:10px;padding:8px 10px;font-weight:800">'+bizOrderReadyLine(r)+'</div>' : '')) : r.order_payment==='pagado' ? sumRow('Pedido', 'Ya pagado') : r.order_payment==='por_pagar' ? sumRow('Pedido', isQuieroMandado(r) ? 'Necesitas '+fmt$(r.order_amount||0)+' para comprar este mandado' : 'Se pagará · Lleva '+fmt$(r.order_amount||0)+' para recogerlo') : '')
       + (r.payment_method ? sumRow('Pago', esc(r.payment_method)) : '');
   } else {
     h += '<div class="kv"><span>De</span><b>'+esc(r._dispO)+'</b></div>'
@@ -9495,6 +9495,7 @@ function paintBizDetail(b){
     // (v1.6.4) La publicidad horizontal aprobada sale como banner dentro
     // del propio perfil, entre el contacto y "Sus productos" (gratis).
     if(b.approved_ad_banner) html += bizOwnAdBannerHtml(b.approved_ad_banner);
+    if(!isOwner && b.type==='entrega') html += '<div id="biz-active-order"></div>';
     if(!b.open){
       // (v1.8.6) En negocios de citas el aviso habla de citas, no de
       // pedidos: "puedes ver sus servicios, pero las citas se reciben…".
@@ -9523,6 +9524,7 @@ function paintBizDetail(b){
     html += bizStyledProfileHtml(b, isOwner);
     box.innerHTML = html;
     if(b.type==='entrega') renderBizCart(b);
+    if(!isOwner && b.type==='entrega' && typeof bizCheckActiveOrder==='function') bizCheckActiveOrder(b.id);
     if(typeof bizResumeCart!=='undefined' && bizResumeCart){ bizResumeCart = false; if(Object.keys(bizCart).length) bizCartOpenSheet(); }
     scrollBizMenu();
     // (v1.10.2) Al volver de Agregar/Editar producto el perfil queda
@@ -11599,7 +11601,7 @@ function bizCartDrafts(){
   return out;
 }
 function bizResumeDraft(id){ bizResumeCart = true; openBusiness(id); }
-function bizCartAdd(pid){ bizCartSet(pid, 1); }
+function bizCartAdd(pid){ if(typeof bizActiveOrderId!=='undefined' && bizActiveOrderId) return toast('Ya tienes un pedido en curso en este negocio. Espera a que concluya.'); bizCartSet(pid, 1); }
 function bizCartDel(pid){
   delete bizCart[pid];
   bizCartSave();
@@ -11719,6 +11721,14 @@ function bizOrderDriverLine(r){
   if(!r || !r.business_order_id) return '';
   if(r.order_payment==='por_pagar') return 'Lleva '+fmt$(r.order_amount||0)+' para pagar al negocio · Cliente te paga '+fmt$(r.client_pays||0)+' en total';
   return 'Pedido ya pagado · Cliente te paga el envío '+fmt$(r.client_pays!=null?r.client_pays:(r.price||0));
+}
+function bizOrderReadyLine(r){
+  if(!r || !r.business_order_id || !r.order_ready_at) return '';
+  const ms = Date.parse(String(r.order_ready_at).replace(' ','T')+'Z') - Date.now();
+  const hhmm = new Date(Date.parse(String(r.order_ready_at).replace(' ','T')+'Z')).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'});
+  if(ms <= 0) return '🔴 El pedido ya estará listo · llega puntual';
+  const s = Math.floor(ms/1000), mm = Math.floor(s/60), ss = String(s%60).padStart(2,'0');
+  return '🔴 El pedido estará listo en '+(r.order_prep_minutes||30)+' minutos · a las '+hhmm+' · faltan '+mm+':'+ss+' · llega puntual';
 }
 function bizCartClosedMsg(b){
   return 'No se puede pedir ahorita porque el negocio está cerrado. Abre ' + (b.schedule || 'en su horario') + '.';
@@ -12532,12 +12542,12 @@ async function renderBizManage(){
     if(bizTab==='pedidos'){
       try {
         const o = await api('/api/business-orders?business_id='+id+'&token='+encodeURIComponent(store.token));
-        const orders = o.orders||[];
+        const orders = o.orders||[]; bizOwnerOrders = orders;
         tab.innerHTML = '<h3 class="mt2">Pedidos ('+orders.length+')</h3>' + (orders.length ? orders.map(or=>{
           const items = JSON.parse(or.items_json||'[]');
           const st = or.status;
           let actions = '';
-          if(st==='pendiente') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'aceptado\')">Aceptar y preparar</button><button class="btn ghost small" onclick="bizSetOrder('+or.id+',\'rechazado\')">Rechazar</button>';
+          if(st==='pendiente') actions = '<label class="muted">Preparación</label><select id="biz-prep-'+or.id+'">'+[20,30,40,50,60].map(m=>'<option value="'+m+'"'+(m===30?' selected':'')+'>'+m+' min</option>').join('')+'</select><button class="btn small" onclick="bizAcceptOrder('+or.id+')">Aceptar y preparar</button><button class="btn ghost small" onclick="bizSetOrder('+or.id+',\'rechazado\')">Rechazar</button>';
           else if(st==='aceptado') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'preparando\')">Preparando</button>';
           else if(st==='preparando') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'listo\')">Listo</button>';
           else if(st==='listo') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'en_camino\')">Pedir mototaxi</button>';
@@ -12547,7 +12557,11 @@ async function renderBizManage(){
             + '<div class="muted">'+items.map(i=>esc(i.name)+' × '+i.qty+' · '+fmt$(i.price||0)).join(', ')+'</div>'
             + '<div class="muted">Productos '+fmt$(or.products_total)+' + envío '+fmt$(or.delivery_fee)+' · Entrega en '+esc(or.delivery_zone||'')+' · '+esc(or.delivery_address||'')+' · Pagas con '+esc(or.payment_method||'efectivo')+'</div>'
             + (or.note ? '<div class="muted">Nota: '+esc(or.note)+'</div>' : '')
-            + '<div class="muted">Estado: <b>'+esc(or.status)+'</b> · '+fmtDateTime(or.created_at)+'</div>'
+            + '<div class="muted">Estado: <b>'+esc(bizOrderStatusText(or))+'</b> · '+fmtDateTime(or.created_at)+'</div>'
+            + bizOrderEta(or)
+            + (or.request_status==='buscando' && or.request_created_at ? '<div class="mt" style="background:#fef3c7;border-radius:10px;padding:8px 10px"><b>🔎 Buscando chofer · lleva '+Math.max(0,Math.floor((Date.now()-Date.parse(String(or.request_created_at).replace(' ','T')+'Z'))/60000))+' min</b></div>' : '')
+            + (or.request_status==='aceptado' ? '<div class="mt" style="background:#dcfce7;border-radius:10px;padding:8px 10px"><b>✅ Chofer aceptó'+(or.request_driver?' · '+esc(or.request_driver):'')+'</b></div>' : '')
+            + (or.request_status==='buscando' && or.request_id ? '<button class="btn" style="background:#25D366;color:#fff;margin-top:10px" onclick="hurryOrderOpen('+or.id+')">⚡ ¿Tienes prisa? Notifica a un chofer ahora mismo</button>' : '')
             + (actions ? '<div class="btnrow">'+actions+'</div>' : '')+'</div>';
         }).join('') : '<p class="muted center mt">Sin pedidos todavía.</p>');
       } catch(e){ tab.innerHTML = '<p class="muted">No se pudieron cargar los pedidos.</p>'; }
@@ -12837,6 +12851,11 @@ function bizRejectApptSend(id){
 function bizOwnDeliveryAsk(oid){
   if(confirm('¿Enviar este pedido por tu cuenta con tu chofer de confianza? El pedido quedará concluido en SanFerGo y se dejará de buscar chofer.')) bizSetOrder(oid, 'entregado_por_negocio');
 }
+async function bizAcceptOrder(oid){
+  const sel = document.getElementById('biz-prep-'+oid);
+  try { await api('/api/set-order-status', { token: store.token, order_id: oid, status:'aceptado', prep_minutes: sel?parseInt(sel.value,10):30 }); renderBizManage(); }
+  catch(e){ toast(e.message); }
+}
 async function bizSetOrder(oid, status){
   try { await api('/api/set-order-status', { token: store.token, order_id: oid, status }); renderBizManage(); }
   catch(e){ toast(e.message); }
@@ -12875,10 +12894,48 @@ function bizOrderTimeline(o){
   + (cur===2 ? '<p class="muted">Buscando un mototaxi para tu pedido…</p>' : '')
   + (cur===3 && o.request_driver ? '<p class="muted">Tu chofer: '+esc(o.request_driver)+'</p>' : '');
 }
+var bizActiveOrderId = 0;
+async function bizCheckActiveOrder(bid){
+  try {
+    const phone = ((myPassenger && myPassenger.phone) || bizMyPhone || '').replace(/\D/g,'');
+    const j = await api('/api/my-active-order?business_id='+bid+'&phone='+encodeURIComponent(phone)+'&token='+encodeURIComponent(store.token||''));
+    const box = document.getElementById('biz-active-order'); if(!box) return;
+    if(!j.order){ bizActiveOrderId = 0; box.innerHTML=''; return; }
+    bizActiveOrderId = j.order.id;
+    box.innerHTML = '<div class="card" style="border:2px solid #0f7a3d;background:#f0fdf4"><b>🛍️ Pedido enviado · en curso</b><p class="muted mt">'+esc(bizOrderStatusText(j.order))+' · '+fmt$(j.order.total)+'. No puedes hacer otro pedido aquí hasta que concluya.</p>'+bizOrderEta(j.order)+'<button class="btn" onclick="bizScreen=\'my-orders\';renderNegocios()">Ver mi pedido</button></div>';
+    const bar = document.getElementById('biz-cart-bar'); if(bar) bar.innerHTML='';
+  } catch(e){}
+}
+function reqItemLabel(i){ return (i && typeof i==='object') ? ((i.qty&&i.qty>1?i.qty+'× ':'')+(i.name||'')) : String(i||''); }
+let bizOwnerOrders = [];
+function hurryOrderOpen(orderId){
+  const or = bizOwnerOrders.find(x=>x.id===orderId); if(!or || !or.request_id) return;
+  hurryState = { reqId: or.request_id, req: { id: or.request_id, kind: 'mandado', origin_zone: or.request_origin, dest_zone: or.request_dest, price: or.request_price, description: or.request_description }, drivers: null, open: false, loading: false };
+  hurryToggle(or.request_id);
+}
+function bizOrderEta(o){
+  if(!o.ready_at || ['entregado','entregado_por_negocio','cancelado','rechazado'].includes(o.status)) return '';
+  const ms = Date.parse(String(o.ready_at).replace(' ','T')+'Z') - Date.now();
+  if(isNaN(ms)) return '';
+  const min = Math.ceil(ms/60000);
+  return '<div class="mt" style="background:#fef3c7;border:1px solid #f59e0b;border-radius:12px;padding:10px 12px"><b>⏱️ '+(min>0 ? 'Listo en unos '+min+' min' : 'Ya casi está listo')+'</b><div class="muted">Preparación: '+(o.prep_minutes||30)+' min</div></div>';
+}
+function bizOrderHead(o, chip){
+  const logo = o.business_has_logo ? '<img src="/negocio/'+o.business_id+'/foto" alt="" style="width:46px;height:46px;border-radius:14px;object-fit:cover;flex:none;border:2px solid #bbf7d0">' : '<div style="width:46px;height:46px;border-radius:14px;flex:none;background:linear-gradient(135deg,#14532d,#0f7a3d);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800">'+esc((o.business_name||'N').trim().charAt(0).toUpperCase())+'</div>';
+  return '<div style="display:flex;gap:10px;align-items:center;background:linear-gradient(135deg,#14532d,#0f7a3d);margin:-16px -16px 12px;padding:14px 16px;border-radius:16px 16px 0 0;color:#fff">'+logo+'<div style="flex:1;min-width:0"><b style="font-size:17px">'+esc(o.business_name||'')+'</b><div style="opacity:.85;font-size:13px">'+fmtDateTime(o.created_at)+'</div></div><b style="font-size:18px">'+fmt$(o.total)+'</b>'+(chip||'')+'</div>';
+}
 function bizOrderCard(o){
   const items = JSON.parse(o.items_json||'[]');
-  return '<div class="card white"><b>'+esc(o.business_name||'')+' · '+fmt$(o.total)+'</b>'
-    + '<div class="muted">'+fmtDateTime(o.created_at)+'</div>'
+  // v1.10.29: concluido/cancelado = tarjeta chica + deslizar/X borrar.
+  if(['entregado','entregado_por_negocio','cancelado','rechazado'].includes(o.status)){
+    const done = o.status==='entregado'||o.status==='entregado_por_negocio';
+    const card = '<div class="card white" style="padding:12px 14px;border:1.5px solid '+(done?'#bbf7d0':'#fecaca')+'">'+bizOrderHead(o,'<span class="chip '+(done?'':'red')+'">'+(done?'✅ Entregado':'❌ Cancelado')+'</span>')
+      + '<div class="muted" style="font-size:13px">'+items.reduce((n,i)=>n+(i.qty||1),0)+' producto(s) · desliza para borrar</div></div>';
+    return '<div class="swipe-wrap" data-order="'+o.id+'"><button type="button" class="swipe-x" aria-label="Borrar pedido" onclick="bizDeleteMyOrder('+o.id+',event)">✕</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)">'+card+'</div></div>';
+  }
+  return '<div class="card white" style="border:1.5px solid #bbf7d0;overflow:hidden">'+bizOrderHead(o)
+    + bizOrderEta(o)
+    + (o.counter_offer_id ? '<div class="mt" style="background:#fef3c7;border:1px solid #f59e0b;border-radius:12px;padding:10px 12px"><b>🛺 '+esc(o.counter_driver||'Un chofer')+' contraoferta el envío en '+fmt$(o.counter_price)+'</b><div class="muted">Era '+fmt$(o.delivery_fee)+'. Si aceptas, tu total cambia.</div><div class="btnrow"><button class="btn small" onclick="bizOrderCounter('+o.request_id+','+o.counter_offer_id+',\'acepta\')">Aceptar '+fmt$(o.counter_price)+'</button><button class="btn ghost small" onclick="bizOrderCounter('+o.request_id+','+o.counter_offer_id+',\'rechaza\')">Rechazar</button></div></div>' : '')
     + '<div class="mt">'+items.map(i=>esc(i.name)+' × '+i.qty+' · '+fmt$((i.price||0)*i.qty)).join('<br>')+'</div>'
     + '<div class="kv"><span>Productos (para el negocio)</span><b>'+fmt$(o.products_total)+'</b></div>'
     + '<div class="kv"><span>Envío (para el mototaxista)</span><b>'+fmt$(o.delivery_fee)+'</b></div>'
@@ -12888,6 +12945,20 @@ function bizOrderCard(o){
     + (o.status==='en_camino' ? '<p class="muted mt">Tu entrega va como un mandado de SanFerGo: también la ves en la pestaña Mandados, con el mototaxi en el mapa.</p>' : '')
     + (o.status==='pendiente' ? '<div id="biz-cancel-'+o.id+'"><button class="btn ghost small" onclick="bizCancelOrderAsk('+o.id+')">Cancelar este pedido</button></div>' : '')
     + '</div>';
+}
+async function bizOrderCounter(rid, oid, action){
+  try { await api('/api/respond-offer', { request_id: rid, offer_id: oid, action }); toast(action==='acepta'?'Contraoferta aceptada.':'Contraoferta rechazada.'); renderBizMyOrders(); }
+  catch(e){ toast(e.message); }
+}
+async function bizDeleteMyOrder(id, ev){
+  if(ev) ev.stopPropagation();
+  try {
+    const phone = ((myPassenger && myPassenger.phone) || bizMyPhone || '').replace(/\D/g,'');
+    await api('/api/delete-my-order', { token: store.token, order_id: id, phone });
+    const node = document.querySelector('.swipe-wrap[data-order="'+id+'"]');
+    if(node) node.remove();
+    toast('Pedido borrado de tu lista.');
+  } catch(e){ toast(e.message); }
 }
 function bizCancelOrderAsk(id){
   const box = document.getElementById('biz-cancel-'+id); if(!box) return;
