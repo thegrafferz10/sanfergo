@@ -451,6 +451,17 @@ input[type=file]{padding:8px}
 #hurry-overlay .hurryfloat{max-height:88dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35);padding:18px 16px}
 #hurry-overlay .hurryfloat h2{padding-right:56px;margin:0}
 #hurry-overlay .adx{position:absolute;top:-22px;right:8px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
+/* v1.10.24: filas de chofer ORDENADAS — foto 56 a la izquierda, texto
+   en una línea por renglón y Notificar ABAJO a todo lo ancho (antes
+   .btn width:100% en el flex aplastaba el texto palabra por línea). */
+.hurryrow{padding:12px 0;border-top:1px solid var(--line)}
+.hurrytop{display:flex;align-items:center;gap:12px}
+.hurryphoto{width:56px;height:56px;flex:0 0 56px;border-radius:50%;object-fit:cover;background:#e5e7eb}
+.hurryinfo{flex:1;min-width:0}
+.hurryname{font-weight:800;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hurryline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hurrybtn{display:block;width:100%;margin-top:10px;padding:12px;border:0;border-radius:14px;background:#25D366;color:#fff;font-size:16px;font-weight:800;text-align:center}
+.hurrybtn:disabled{opacity:.5}
 #inbox-detail-overlay{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding-top:7dvh;pointer-events:auto}
 #inbox-detail-overlay .reqwrap{pointer-events:auto;position:relative;width:min(92vw,340px)}
 #inbox-detail-overlay .reqfloat{max-height:85dvh;overflow-y:auto;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35);padding:16px}
@@ -759,7 +770,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.23'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.24'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -3237,14 +3248,14 @@ function hurryListHtml(){
   return '<p class="muted mt">Toca Notificar y mándale el WhatsApp para que entre y acepte tu '+(s.req.kind==='mandado'?'mandado':'viaje')+'.</p>'
     + s.drivers.map(d=>{
       const cd = d.cooldown_seconds || 0;
-      const avisado = d.notified_at ? '<div class="muted" style="color:#14532d">✅ Avisado'+(cd>0?' · puedes volver a avisar en '+Math.ceil(cd/60)+' min':'')+'</div>' : '';
-      return '<div class="flex" style="padding:10px 0;border-top:1px solid var(--line)">'
-        + (d.photo ? '<img class="avatar" src="'+d.photo+'">' : '<div class="avatar"></div>')
-        + '<div class="flex1"><b>'+esc(d.name)+'</b>'
-        + '<div class="muted">'+(d.online?'🟢 En línea':'⚪ Fuera de línea')+' · Unidad '+esc(d.unit||'—')+'</div>'
-        + '<div class="muted">⭐ Nuevo · Sin calificaciones'+(d.services_done?' · '+d.services_done+' servicios':'')+'</div>'
-        + avisado + '</div>'
-        + '<button class="btn small" style="background:#25D366;color:#fff;'+(cd>0?'opacity:.5;':'')+'" '+(cd>0?'disabled':'')+' onclick="hurryNotify('+d.id+')">Notificar</button></div>';
+      const avisado = d.notified_at ? '<div class="muted hurryline" style="color:#14532d">✅ Avisado'+(cd>0?' · puedes volver a avisar en '+Math.ceil(cd/60)+' min':'')+'</div>' : '';
+      return '<div class="hurryrow"><div class="hurrytop">'
+        + (d.photo ? '<img class="hurryphoto" src="'+d.photo+'">' : '<div class="hurryphoto"></div>')
+        + '<div class="hurryinfo"><div class="hurryname">'+esc(d.name)+'</div>'
+        + '<div class="muted hurryline">'+(d.online?'🟢 En línea':'⚪ Fuera de línea')+' · Unidad '+esc(d.unit||'—')+'</div>'
+        + '<div class="muted hurryline">⭐ Nuevo · Sin calificaciones'+(d.services_done?' · '+d.services_done+' servicios':'')+'</div>'
+        + avisado + '</div></div>'
+        + '<button class="hurrybtn" '+(cd>0?'disabled':'')+' onclick="hurryNotify('+d.id+')">Notificar</button></div>';
     }).join('');
 }
 async function hurryToggle(reqId){
