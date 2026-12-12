@@ -396,7 +396,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.10.6', JSON.stringify(h));
+  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.10.7', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -501,7 +501,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.7.4', h134.ok && h134.version === '1.10.6', JSON.stringify(h134));
+  check('versión 1.7.4', h134.ok && h134.version === '1.10.7', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -663,7 +663,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.10.6';") && h.version === '1.10.6', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.10.7';") && h.version === '1.10.7', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -1044,7 +1044,8 @@ async function api(path, body) {
   check('detalles: el mapa encuadra los dos puntos en la franja visible entre las tarjetas (v1.4.15)', html.includes("const fm = el.closest('.fullmap');") && html.includes("fm.querySelector('.strip.top')") && html.includes("fm.querySelector('.strip.bottom')") && html.includes('fitPoints(wizMap, [[wiz.origin.lng, wiz.origin.lat], [wiz.dest.lng, wiz.dest.lat]], { top: topPad, bottom: botPad, left: 24, right: 24 });') && !html.includes('fitPoints(wizMap, [[wiz.origin.lng, wiz.origin.lat], [wiz.dest.lng, wiz.dest.lat]]);'));
   // En v1.4.57 el orden es buscador → atajos → carrusel → feed (la fila
   // de opciones sigue ANTES del carrusel, ahora como atajos con icono).
-  check('Negocios: buscador y atajos van arriba del carrusel (v1.4.57)', html.includes('id="biz-search-input"') && html.includes('id="biz-options-row"') && html.includes('id="biz-ads-carousel"') && html.indexOf('id="biz-search-input"') < html.indexOf('id="biz-options-row"') && html.indexOf('id="biz-options-row"') < html.indexOf('id="biz-ads-carousel"'));
+  const rbmOrder1107 = html.slice(html.indexOf('async function renderBizMain(){'), html.indexOf('function bizFeedItems'));
+  check('Negocios: buscador y atajos van arriba del carrusel (v1.4.57; cáscara v1.10.7)', rbmOrder1107.includes('id="biz-search-input"') && rbmOrder1107.includes('id="biz-options-row"') && rbmOrder1107.includes('id="biz-ads-carousel"') && rbmOrder1107.indexOf('id="biz-search-input"') < rbmOrder1107.indexOf('bizOptionsHtml1107([])') && rbmOrder1107.indexOf('bizOptionsHtml1107([])') < rbmOrder1107.indexOf('id="biz-ads-carousel"'));
   // Banners anchos con scroll-snap, puntos abajo (el activo verde y más
   // ancho), imagen cover centrada a 210 px para que el precio/oferta del
   // centro no se corte. La verificación visual está en la captura del
@@ -1055,7 +1056,7 @@ async function api(path, body) {
   // que saltan al banner, auto-avance cada 5 s que se pausa al tocar, tap
   // (sin arrastre) abre el negocio vinculado y el libre no hace nada.
   // Sin anuncios activos no se muestra nada (sin caja vacía).
-  check('carrusel Negocios: se alimenta de /api/ads filtrando solo por banner_image (v1.7.9: solo horizontal, sin video y sin vertical), auto-avance 5 s, tap abre el menú del negocio vinculado (v1.4.58) y el libre no hace nada, sin anuncios no muestra nada (v1.4.16, v1.4.30: el banner es la imagen horizontal)', html.includes("async function renderBizAdsCarousel(wrapId){") && html.includes("api('/api/ads')") && html.includes("filter(a=>a.banner_image)") && html.includes("if(!ads.length){ wrap.innerHTML = ''; return; }") && html.includes('}, 5000);') && html.includes("if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);") && html.includes("bizCarouselStop()") && html.includes('class="biz-carousel-dots"') && html.includes('data-biz="')); 
+  check('carrusel Negocios: se alimenta de /api/ads filtrando solo por banner_image (v1.7.9: solo horizontal, sin video y sin vertical), auto-avance 5 s, tap abre el menú del negocio vinculado (v1.4.58) y el libre no hace nada, sin anuncios no muestra nada (v1.4.16, v1.4.30: el banner es la imagen horizontal)', html.includes("async function renderBizAdsCarousel(wrapId){") && html.includes("api('/api/ads?surface=carousel')") && html.includes("filter(a=>a.banner_image)") && html.includes("if(!ads.length){ wrap.innerHTML = ''; return; }") && html.includes('}, 5000);') && html.includes("if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);") && html.includes("bizCarouselStop()") && html.includes('class="biz-carousel-dots"') && html.includes('data-biz="')); 
   // El pie del anuncio se resuelve en el mismo payload (v1.4.12): el
   // servidor trae business_id/business_name ya resueltos en /api/entry-ad
   // (adWithBusiness), así que no hay carrera entre cargar anuncios y
@@ -1323,7 +1324,7 @@ async function api(path, body) {
   // los servicios =====
   console.log('== v1.8.5: letras bajo la portada, logo cuadrado, sin Apartado en servicios ==');
   const h185 = await api('/api/health');
-  check('v1.8.5: versión 1.8.5 en /api/health', h185.ok && h185.version === '1.10.6', JSON.stringify(h185));
+  check('v1.8.5: versión 1.8.5 en /api/health', h185.ok && h185.version === '1.10.7', JSON.stringify(h185));
   // (a) Cabecera en vm: las letras quedan debajo de la portada (el
   // texto lleva padding-top que salva el solape de -52px) y el logo es
   // cuadrado con curvas, sin aro verde/naranja.
@@ -1605,7 +1606,7 @@ async function api(path, body) {
   check('v1.6.4: el perfil ya no pinta la píldora Regresar arriba de la portada', !det164.includes("backPill('Regresar', \"bizScreen='main';renderNegocios()\")"));
   // (b) Sin anuncios en Administrar: el flotante de entrada no se dispara
   // en 'manage' (ni en 'detail', donde sale el popup propio).
-  const go164 = html.slice(html.indexOf('function go(view){'), html.indexOf('function go(view){') + 1200);
+  const go164 = html.slice(html.indexOf('function go(view){'), html.indexOf('function go(view){') + 1800); // v1.10.7: comentario de carga detrás del flotante
   check('v1.6.4: al entrar a Administrar o al perfil NO sale el flotante de entrada (v1.6.7: tampoco en la pantalla propia del anuncio)', go164.includes("if(bizScreen!=='manage' && bizScreen!=='detail' && bizScreen!=='ad') showEntryAd('negocios')"));
   const mg164 = html.slice(html.indexOf('async function renderBizManage'), html.indexOf('async function renderBizManage') + 12000);
   check('v1.6.4: la vista de Administrar no pinta carrusel ni flotante de anuncios', !mg164.includes('biz-ads-carousel') && !mg164.includes('showEntryAd') && !mg164.includes('renderEntryAd') && !mg164.includes('entry-ad'));
@@ -1765,7 +1766,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: sin "se mandó a revisión", sin selector
   // de alcance, botón "Publicar anuncio", aviso "ya está activa".
   const h168 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.10.6', JSON.stringify(h168));
+  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.10.7', JSON.stringify(h168));
   const dlg168 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.8: el diálogo ya no tiene selector de alcance (ni "Solo en mi negocio" ni "En toda la aplicación", ni bizAdScope)', !dlg168.includes('Solo en mi negocio') && !dlg168.includes('En toda la aplicación') && !dlg168.includes('¿Dónde se ve tu anuncio?') && !html.includes('bizAdScope'));
   check('v1.6.8: el diálogo explica las reglas nuevas y el botón dice "Publicar anuncio" (v1.7.7: Premium hasta 3, horizontal+vertical en toda la app, video solo en su negocio; Free solo horizontal y vertical)', dlg168.includes('Tu anuncio sale en tu negocio desde ahorita, sin revisión.') && dlg168.includes('Con Premium ($100 al mes) puedes tener hasta 3 anuncios') && dlg168.includes('el video solo sale en tu negocio') && dlg168.includes('Con la versión gratis, solo horizontal y vertical.') && dlg168.includes('Publicar anuncio'));
@@ -1839,7 +1840,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: aviso de reemplazo debajo de cada
   // tarjeta del diálogo y en el aviso tras subir.
   const h169 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.10.6', JSON.stringify(h169));
+  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.10.7', JSON.stringify(h169));
   const dlg169 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.9: el diálogo avisa debajo de cada tarjeta que subir uno nuevo reemplaza el anterior', dlg169.includes('Ya tienes un ') && dlg169.includes('se reemplaza el anterior.'));
   check('v1.6.9: el aviso tras subir menciona el reemplazo (anuncio anterior en vertical/horizontal, video de inicio anterior)', html.includes('Reemplazó ') && html.includes('tu anuncio anterior en ') && html.includes('tu video de inicio anterior') && html.includes('if(r.replaced)'));
@@ -1921,7 +1922,7 @@ async function api(path, body) {
   console.log('== v1.7.0: sin parpadeo en blanco al picar el engranaje, Seguir o Me gusta; menú ordenado; promoción por pasos ==');
   // (a) Versión y textos nuevos.
   const h170 = await api('/api/health');
-  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.10.6', JSON.stringify(h170));
+  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.10.7', JSON.stringify(h170));
   check('v1.7.0: el menú del engranaje ya no tiene la opción de editar la ficha y se llama "Promoción del negocio"', !html.includes('Editar ficha del negocio') && html.includes("bizGearItem('📣','Promoción del negocio'"));
   check('v1.7.0: filas del menú uniformes (icono en columna fija, color oscuro del estilo de la app)', html.includes('color:var(--dark);border-radius:10px') && html.includes('width:26px;text-align:center'));
   // (b) renderBizDetail pinta desde el caché: la primera carga muestra
@@ -2096,7 +2097,7 @@ async function api(path, body) {
   // botones blancos, imagen con tope de alto, pie nuevo sin PUBLICIDAD.
   const pop173 = html.slice(html.indexOf('function bizShowOwnAdPopup'), html.indexOf('function closeBizAdPopup'));
   check('v1.7.3: el video del popup va CON sonido, autoplay, SIN controles, con bocina y X blancas, y tocarlo lo cierra', pop173.includes('id="biz-ad-popup-video"') && pop173.includes('autoplay playsinline') && !pop173.includes('controls') && pop173.includes('id="biz-ad-popup-mute"') && pop173.includes('bizAdPopupMuteToggle(event)') && pop173.includes('style="right:68px"') && pop173.includes('onclick="closeBizAdPopup()"'), pop173.slice(0, 500));
-  check('v1.7.3: la imagen vertical lleva solo la X (sin bocina) y el CSS le pone tope de alto para que quepa todo', pop173.includes('alt="Publicidad" onclick="closeBizAdPopup()"') && html.includes('#biz-ad-popup .adfloat img{max-height:48vh;object-fit:cover}'), pop173.slice(0, 300));
+  check('v1.7.3: la imagen vertical lleva solo la X (sin bocina) y el CSS le pone tope de alto para que quepa todo', pop173.includes('alt="Publicidad" onerror="closeBizAdPopup()" onclick="closeBizAdPopup()"') && html.includes('#biz-ad-popup .adfloat img{max-height:48vh;object-fit:cover}'), pop173.slice(0, 300));
   check('v1.7.3: los botones del popup son círculos blancos (la X ya no es oscura) y el pie usa el verde de la app', html.includes('#biz-ad-popup .adx{background:#fff;color:#111827}') && html.includes('#biz-ad-popup .adinfo-ic{flex:none;width:52px;height:52px;border-radius:50%;background:var(--green2);') && html.includes('#biz-ad-popup .adinfo-cta{') && html.includes('background:var(--green2)'), 'adx-blanco? ' + html.includes('#biz-ad-popup .adx{background:#fff;color:#111827}'));
   check('v1.7.3: el pie nuevo trae icono de tienda (SVG), la frase exacta, divisor, botón Ver negocio y solo SanFerGo al pie', pop173.includes('<svg viewBox="0 0 24 24"') && pop173.includes('Descubre uno de los mejores negocios de') && pop173.includes('class="adinfo-div"') && pop173.includes('class="adinfo-cta"') && pop173.includes('Ver negocio →') && pop173.includes('class="adinfo-foot"') && pop173.includes('SanFer<span style="color:var(--orange)">Go</span>') && !pop173.includes('class="adfoot"') && !pop173.includes('Negocio recomendado') && !pop173.includes('Descubre lo mejor cerca de ti'), pop173.slice(pop173.indexOf('adinfo'), pop173.indexOf('adinfo') + 600));
   check('v1.7.3: el flotante de entrada sigue intacto (su PUBLICIDAD y su X oscura no cambian)', html.includes("ov.id = 'entry-ad-overlay'") && html.includes('<div class="pub">Publicidad</div>') && html.includes('#entry-ad-overlay .adx,#biz-ad-popup .adx{position:absolute;top:12px;right:12px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;'), 'entry-intacto');
@@ -2325,7 +2326,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.10.6', JSON.stringify(h27));
+  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.10.7', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 4 pasos (v1.9.7: paso 1 categoría, paso 2 nombre/datos, paso 3 vista previa + horario, paso 4 elige el estilo), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && !html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('Elige el estilo de tu negocio') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function bizTypeForCat('));
@@ -2370,13 +2371,13 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.10.6', JSON.stringify(h28));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.10.7', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
-  check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('id="biz-options-row"') && rbmBody.indexOf('id="biz-options-row"') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
-  check('Negocios: el primer atajo dice Administrar/Crear sin la palabra negocio; Ver mi cita y Ver mi pedido iguales (v1.4.57)', rbmBody.includes("mine.length?'Administrar':'Crear'") && !rbmBody.includes('Administrar negocio') && !rbmBody.includes('Crear un negocio') && rbmBody.includes('>Ver mi cita</span>') && rbmBody.includes('>Ver mi pedido</span>'));
+  check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('bizOptionsHtml1107([])') && rbmBody.indexOf('bizOptionsHtml1107([])') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
+  check('Negocios: el primer atajo dice Administrar/Crear sin la palabra negocio; Ver mi cita y Ver mi pedido iguales (v1.4.57)', rbmBody.includes("mineList.length?'Administrar':'Crear'") && !rbmBody.includes('Administrar negocio') && !rbmBody.includes('Crear un negocio') && rbmBody.includes('>Ver mi cita</span>') && rbmBody.includes('>Ver mi pedido</span>'));
   check('Negocios: los atajos son celdas compactas con icono + etiqueta, no botones de 42px (v1.4.57)', rbmBody.includes('class="biz-shortcuts"') && rbmBody.includes('class="biz-shortcut"') && rbmBody.includes('<span class="ic">') && rbmBody.includes('<span class="lb"') && !rbmBody.includes('height:42px'));
-  check('Negocios: las tres acciones siguen iguales (mi negocio/crear, mis citas, mis pedidos)', rbmBody.includes("bizScreen=\\'my-appts\\';renderNegocios()") && rbmBody.includes("bizScreen=\\'my-orders\\';renderNegocios()") && rbmBody.includes("openMyBusiness()") && rbmBody.includes("(mine.length?'Administrar':'Crear')"));
+  check('Negocios: las tres acciones siguen iguales (mi negocio/crear, mis citas, mis pedidos)', rbmBody.includes("bizScreen=\\'my-appts\\';renderNegocios()") && rbmBody.includes("bizScreen=\\'my-orders\\';renderNegocios()") && rbmBody.includes("openMyBusiness()") && rbmBody.includes("(mineList.length?'Administrar':'Crear')"));
 
   // v1.4.29: la tarjeta 'Administrador' del panel está colapsada por
   // defecto (una sola fila compacta). El formulario completo solo aparece
@@ -2384,7 +2385,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.10.6', JSON.stringify(h29));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.10.7', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -2393,17 +2394,17 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.10.6', JSON.stringify(h30));
+  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.10.7', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
   check('anuncio flotante: solo imagen vertical, sin banner', adF.ok && adF.ad.image && !adF.ad.banner_image, JSON.stringify(adF.ad));
   const adP = await api('/api/create-ad', { token: admLogin.token, label: 'Panel ' + RUN, image: ADIMG2, slot: 'panel' });
-  check('anuncio de panel: solo banner horizontal, sin vertical, entradas solo negocios', adP.ok && adP.ad.banner_image && !adP.ad.image && Array.isArray(adP.ad.entries) && adP.ad.entries.length === 1 && adP.ad.entries[0] === 'negocios', JSON.stringify(adP.ad));
+  check('anuncio de panel: banner horizontal con image usable de compatibilidad, sin vertical, entradas solo negocios (v1.10.7)', adP.ok && adP.ad.banner_image === ADIMG2 && adP.ad.image === ADIMG2 && adP.ad.carousel_image === ADIMG2 && !adP.ad.vertical_image && !adP.ad.entry_image && adP.ad.format === 'horizontal' && Array.isArray(adP.ad.entries) && adP.ad.entries.length === 1 && adP.ad.entries[0] === 'negocios', JSON.stringify(adP.ad));
   const adBadSlot = await api('/api/create-ad', { token: admLogin.token, label: 'Malo ' + RUN, image: ADIMG, slot: 'inicio' });
   check('slot inválido rechazado', !adBadSlot.ok, JSON.stringify(adBadSlot));
   const adsAll = await api('/api/ads');
-  check('/api/ads trae ambos con sus dos imágenes', adsAll.ok && adsAll.ads.some(a => a.id === adF.ad.id && a.image && !a.banner_image) && adsAll.ads.some(a => a.id === adP.ad.id && a.banner_image && !a.image), JSON.stringify(adsAll.ads && adsAll.ads.filter(a => a.id === adF.ad.id || a.id === adP.ad.id)));
+  check('/api/ads trae ambos con imagen usable por superficie (v1.10.7: horizontal image=alias del banner, vertical sin banner)', adsAll.ok && adsAll.ads.some(a => a.id === adF.ad.id && a.image && !a.banner_image && a.entry_image === a.image && !a.carousel_image) && adsAll.ads.some(a => a.id === adP.ad.id && a.banner_image && a.image === a.banner_image && a.carousel_image === a.banner_image && !a.entry_image), JSON.stringify(adsAll.ads && adsAll.ads.filter(a => a.id === adF.ad.id || a.id === adP.ad.id)));
   // (v1.8.2) El de panel (solo banner) YA NO rota como flotante: el
   // flotante es solo vertical; el solo-banner vive solo en el carrusel.
   // 30 sorteos en su entrada y no debe aparecer ni una vez.
@@ -2490,7 +2491,7 @@ async function api(path, body) {
   check('Ver anuncios: activos y ocultos separados, con rótulo Flotante/Panel/Ambos y las dos imágenes', adsSec.includes('Anuncios activos') && adsSec.includes('Anuncios ocultos') && adsSec.includes("'Ambos'") && adsSec.includes("'Panel'") && adsSec.includes("'Flotante'") && adsSec.includes('Vertical · flotante') && adsSec.includes('Horizontal · panel'));
   check('formulario: ubicación flotante (vertical) o panel (horizontal)', adsSec.includes('¿Dónde se muestra?') && adsSec.includes('Anuncio flotante') && adsSec.includes('Anuncio en el panel') && adsSec.includes('Imagen vertical del anuncio') && adsSec.includes('Imagen horizontal del anuncio'));
   const carSec = html.slice(html.indexOf('async function renderBizAdsCarousel(wrapId){'), html.indexOf('async function renderBizDetail(){'));
-  check('carrusel Negocios: anuncios solo con banner_image (v1.7.9: solo horizontal, sin video y sin vertical), y la foto es el banner', carSec.includes("filter(a=>a.banner_image)") && carSec.includes("<img src=\"'+a.banner_image+'\""));
+  check('carrusel Negocios: anuncios solo con banner_image (v1.7.9: solo horizontal, sin video y sin vertical), y la foto es el banner', carSec.includes("filter(a=>a.banner_image)") && carSec.includes("<img src=\"'+(a.carousel_image||a.banner_image)+'\"") && carSec.includes('onerror="bizCarouselImgError(this)"'));
   const paxSec = html.slice(html.indexOf('function renderPaxList(){'), html.indexOf('async function renderAdminPassengers(){'));
   check('pasajeros: buscador, seleccionar todos y barra Suspender/Bloquear/Eliminar/Reactivar', html.includes('Buscar por nombre') && paxSec.includes('Seleccionar todos') && paxSec.includes('Suspender') && paxSec.includes('Bloquear') && paxSec.includes('Eliminar') && paxSec.includes('Reactivar'));
   check('pasajeros: la fila propia y la de chofer no tienen casilla', paxSec.includes('Tu cuenta') && paxSec.includes('>Chofer</span>') && paxSec.includes('paxActionable(p)'));
@@ -3717,8 +3718,8 @@ async function api(path, body) {
   // Estático: orden y piezas nuevas del feed.
   const rbm57 = html.slice(html.indexOf('async function renderBizMain(){'), html.indexOf('/* Carrusel de anuncios', html.indexOf('async function renderBizMain(){')));
   check('v1.4.57: buscador arriba (lupa + botón Buscar, filtra en el cliente al escribir)', rbm57.includes('id="biz-search-input"') && rbm57.includes('placeholder="Buscar negocios y productos') && rbm57.includes('>Buscar</button>') && rbm57.includes('oninput="bizSearch=this.value;renderBizFeed()"'));
-  check('v1.4.57: atajos con icono con las 3 acciones (Crear/Administrar, Ver mi cita, Ver mi pedido)', rbm57.includes('class="biz-shortcut"') && rbm57.includes("mine.length?'Administrar':'Crear'") && rbm57.includes('>Ver mi cita</span>') && rbm57.includes('>Ver mi pedido</span>') && rbm57.includes("bizScreen=\\'my-appts\\';renderNegocios()") && rbm57.includes("bizScreen=\\'my-orders\\';renderNegocios()"));
-  check('v1.4.57: el carrusel de anuncios NO se tocó salvo el tap (misma función, banners 210px, auto-avance 5 s; el tap vinculado abre el menú desde v1.4.58; v1.7.9: el filtro ahora es solo banner_image, sin video y sin vertical)', html.includes('async function renderBizAdsCarousel(wrapId){') && html.includes("ads = (j.ads||[]).filter(a=>a.banner_image)") && html.includes('height:210px') && html.includes('}, 5000);') && html.includes("if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);"));
+  check('v1.4.57: atajos con icono con las 3 acciones (Crear/Administrar, Ver mi cita, Ver mi pedido)', rbm57.includes('class="biz-shortcut"') && rbm57.includes("mineList.length?'Administrar':'Crear'") && rbm57.includes('>Ver mi cita</span>') && rbm57.includes('>Ver mi pedido</span>') && rbm57.includes("bizScreen=\\'my-appts\\';renderNegocios()") && rbm57.includes("bizScreen=\\'my-orders\\';renderNegocios()"));
+  check('v1.4.57: el carrusel de anuncios NO se tocó salvo el tap (misma función, banners 210px, auto-avance 5 s; el tap vinculado abre el menú desde v1.4.58; v1.7.9: el filtro ahora es solo banner_image, sin video y sin vertical)', html.includes('async function renderBizAdsCarousel(wrapId){') && html.includes("ads = (j.ads||[]).filter(a=>a.banner_image)") && html.includes("api('/api/ads?surface=carousel')") && html.includes('height:210px') && html.includes('}, 5000);') && html.includes("if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);"));
   check('v1.4.57: el feed mezclado existe (bizFeedItems + renderBizFeed + tarjetas chicas en cuadrícula de 2 columnas)', html.includes('function bizFeedItems(list, cat, q){') && html.includes('function renderBizFeed(){') && html.includes('function bizMiniBizCard(b){') && html.includes('function bizMiniItemCard(b, it){') && html.includes('class="biz-feed-grid"') && html.includes('grid-template-columns:1fr 1fr'));
   const miniBizSec57 = html.slice(html.indexOf('function bizMiniBizCard(b){'), html.indexOf('function bizMiniItemCard(b, it){'));
   check('v1.4.57: la tarjeta chica de negocio trae foto, nombre, categoría y ABIERTO/CERRADO (sin descripción ni botón grande)', miniBizSec57.includes("'<span class=\"chip\">'+esc(b.category)+'</span>'") && miniBizSec57.includes('ABIERTO') && !miniBizSec57.includes('bizTypeAction') && !miniBizSec57.includes('Ver productos'));
@@ -4594,7 +4595,7 @@ async function api(path, body) {
   check('v1.4.64: el inicio muestra 🔒 + Próximamente en la tarjeta de Negocios cuando está bloqueado y la cuenta no es la del dueño', (()=>{ const h0 = html.indexOf('function renderHome(){'); const h1 = html.indexOf('function renderViajes', h0); const s = html.slice(h0, h1); return s.includes('negociosCanEnter()') && s.includes('🔒') && s.includes('Próximamente') && s.includes('Negocios está bloqueado por ahora.'); })());
   check('v1.4.64: openNegocios no entra con el candado puesto (avisa y vuelve, no va a Negocios)', html.includes("function openNegocios(){ if(!negociosCanEnter()){ toast('Negocios está bloqueado por ahora.'); return; }"));
   check('v1.4.64: el listado y la ficha ya no son públicos — renderBizMain, la ficha, el carrito y las pantallas del admin pasan el token (v1.4.99: la lista de negocios del admin vive en Tiendas, con /api/admin-businesses)', html.includes("api('/api/businesses?token=' + encodeURIComponent(store.token || ''))") && html.includes("api('/api/business?id=' + id + '&token=' + encodeURIComponent(store.token || ''))") && html.includes("api('/api/business?id=' + bizCurrent + '&token=' + encodeURIComponent(store.token || ''))") && (html.split("api('/api/businesses?token=' + encodeURIComponent(store.token))").length - 1) === 1 && html.includes("api('/api/admin-businesses?token=' + encodeURIComponent(store.token))") && !html.includes("api('/api/businesses')") && !html.includes("api('/api/business?id=' + id)") && !html.includes("api('/api/business?id=' + bizCurrent)"));
-  check('v1.4.64: con el candado puesto, renderBizMain muestra la tarjeta del candado en vez del feed vacío', html.includes("if(e && e.data && e.data.locked)") && html.includes("Negocios bloqueado por ahora"));
+  check('v1.4.64: con el candado puesto, renderBizMain muestra la tarjeta del candado en vez del feed vacío', html.includes("boot1107[1].error.data.locked") && html.includes("Negocios bloqueado por ahora"));
   check('v1.4.64: el panel del admin tiene el interruptor del candado con su estado (bloqueado/abierto) y el botón para abrir/bloquear', html.includes("toggleNegociosLock()") && html.includes("Negocios bloqueado") && html.includes("Negocios abierto") && html.includes("Abrir Negocios") && html.includes("Bloquear Negocios") && html.includes("'/api/admin/set-negocios-locked'"));
   // --- Evaluado: la lógica de exención (función real del cliente) ---
   let can64 = null;
@@ -5727,7 +5728,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.10.6', JSON.stringify(h85));
+  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.10.7', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
@@ -6473,7 +6474,7 @@ async function api(path, body) {
   // ===== v1.7.5 (2026-12-10): estilos del perfil tal cual los modelos aprobados (cabecera, botones, pestañas, secciones) =====
   console.log('== v1.7.5: estilos del perfil tal cual los modelos ==');
   const h174 = await api('/api/health');
-  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.10.6', JSON.stringify(h174));
+  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.10.7', JSON.stringify(h174));
   // (a) API: el estilo se guarda al crear, se devuelve en /api/business y se cambia con update-business.
   const acc174 = await api('/api/register-account', { name: 'Estilo Negocio', username: 'est_' + RUN, phone: '961402' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.7.5: cuenta nueva para el negocio con estilo', acc174.ok && !!acc174.token, JSON.stringify(acc174));
@@ -6565,7 +6566,7 @@ async function api(path, body) {
   // ===== v1.7.6 (2026-12-10): "Administrar" con 1 negocio Premium (o admin) abre la lista con "+ Crear otro negocio" =====
   console.log('== v1.7.6: Administrar con 1 negocio Premium abre la lista ==');
   const h176 = await api('/api/health');
-  check('v1.7.6: versión 1.7.6 en /api/health', h176.ok && h176.version === '1.10.6', JSON.stringify(h176));
+  check('v1.7.6: versión 1.7.6 en /api/health', h176.ok && h176.version === '1.10.7', JSON.stringify(h176));
   // (a) API: el dueño Premium con 1 negocio SÍ puede pedir un segundo negocio (el servidor ya lo permitía; la UI lo bloqueaba).
   const acc176 = await api('/api/register-account', { name: 'Premium Uno', username: 'prem_' + RUN, phone: '961405' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.7.6: cuenta nueva para el dueño Premium', acc176.ok && !!acc176.token, JSON.stringify(acc176));
@@ -6608,7 +6609,7 @@ async function api(path, body) {
   // ===== v1.7.7 (2026-12-10): nuevas reglas de anuncios — Premium máx. 3 (uno por formato, con reemplazo), Free solo horizontal+vertical (sin video), video nunca en toda la app, inicio con vertical Premium =====
   console.log('== v1.7.7: tope Premium/Free, video solo en su perfil, inicio con vertical ==');
   const h177 = await api('/api/health');
-  check('v1.7.7: versión 1.7.7 en /api/health', h177.ok && h177.version === '1.10.6', JSON.stringify(h177));
+  check('v1.7.7: versión 1.7.7 en /api/health', h177.ok && h177.version === '1.10.7', JSON.stringify(h177));
   // (a) Cliente: diálogo con las reglas nuevas, tarjeta de video
   // bloqueada en Free, aviso de reemplazo para todos.
   const dlg177 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
@@ -6619,7 +6620,7 @@ async function api(path, body) {
   // (b) Cliente: el inicio filtra verticales Premium y pinta imagen;
   // el carrusel y el flotante solo muestran imágenes.
   const homeSrc177 = html.slice(html.indexOf('async function loadHomeAds(){'), html.indexOf('/* ===== Anuncio flotante de entrada'));
-  check('v1.7.7: el inicio filtra verticales Premium (no videos) y pinta imagen', homeSrc177.includes("filter(a=>a.format==='vertical' && a.image && a.business_id)") && homeSrc177.includes("'<img src=\"'+a.image+'\"") && !homeSrc177.includes('<video'));
+  check('v1.7.7: el inicio filtra verticales Premium (no videos) y pinta imagen', homeSrc177.includes("filter(a=>a.format==='vertical' && a.image && a.business_id)") && homeSrc177.includes("'<img src=\"'+(a.home_image||a.image)+'\"") && !homeSrc177.includes('<video'));
   const carSrc177 = html.slice(html.indexOf('async function renderBizAdsCarousel'), html.indexOf('let bizGearOpen'));
   check('v1.7.7: el carrusel muestra horizontal + vertical (sin video) (v1.7.9: solo horizontal)', carSrc177.includes("filter(a=>a.banner_image)") && !carSrc177.includes('<video') && !carSrc177.includes("filter(a=>a.banner_image || a.image)"));
   const entrySrc177 = html.slice(html.indexOf('function renderEntryAd(ad){'), html.indexOf('function entryAdTap'));
@@ -6721,7 +6722,7 @@ async function api(path, body) {
   // ===== v1.7.8 (2026-12-10): borrar con diálogo en la app, entradas de archivo que sí abren el selector, editar producto/servicio con foto, abierto/cerrado por horario, orden Premium-abierto / normal-abierto / cerrados =====
   console.log('== v1.7.8: borrar, archivos, editar con foto, horario, orden ==');
   const h178 = await api('/api/health');
-  check('v1.7.8: versión 1.7.8 en /api/health', h178.ok && h178.version === '1.10.6', JSON.stringify(h178));
+  check('v1.7.8: versión 1.7.8 en /api/health', h178.ok && h178.version === '1.10.7', JSON.stringify(h178));
   // (a) Cliente: borrar ya no usa confirm() nativo (en la nube se cierra
   // solo y parecía que no borraba); diálogo en la app con Sí/No. Las
   // entradas de archivo usan la técnica visible-oculta.
@@ -6734,7 +6735,7 @@ async function api(path, body) {
   const fileInputs178 = ['biz-cover-input', 'biz-logo-input', 'biz-ad-file'];
   const overlay179 = 'style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer';
   check('v1.7.8/v1.9.5: las entradas de archivo del negocio van ENCIMA de su botón (portada/logo una sola entrada; cámara+galería en formularios)', fileInputs178.every(id => { const i = html.indexOf('id="' + id + '"'); return i >= 0 && html.slice(i, i + 260).includes(overlay179); }) && html.includes("photoPickButtonsHtml('biz-add-photo-input'") && html.includes("photoPickButtonsHtml('biz-ad-file'") && html.includes('id="nb-logo-input"') && html.includes('id="nb-cover"') && !html.includes("getElementById('biz-logo-input').click()") && !html.includes("getElementById('biz-cover-input').click()") && !html.includes('function bizCoverPickAgain(') && (html.match(/bizCoverStart\(this, ?\\?'create\\?'\)/g) || []).length === 1);
-  check('v1.7.8: existen /api/update-product y /api/update-service (solo la dueña, v1.10.6) y el botón de abierto mueve solo el manual', srv.includes("'/api/update-product'") && srv.includes("'/api/update-service'") && srv.includes('Solo la dueña del negocio puede editar productos.') && html.includes('function bizOpenManual(b)') && html.includes('bizOpenManual(b)?0:1'));
+  check('v1.7.8: existen /api/update-product y /api/update-service (solo la dueña, v1.10.7) y el botón de abierto mueve solo el manual', srv.includes("'/api/update-product'") && srv.includes("'/api/update-service'") && srv.includes('Solo la dueña del negocio puede editar productos.') && html.includes('function bizOpenManual(b)') && html.includes('bizOpenManual(b)?0:1'));
   check('v1.7.8: el abierto efectivo se calcula en el servidor y se devuelve open_manual resuelto', srv.includes('function bizEffectiveOpen(b, nowMs)') && srv.includes('function bizParseSchedule(s)') && srv.includes('function bizNowChiapas(nowMs)') && srv.includes('open_manual'));
   check('v1.7.8: /api/businesses ordena abierto-Premium, abierto-gratis, cerrado-Premium, cerrado-gratis', srv.includes('(y.open - x.open) || (y.is_premium - x.is_premium) || (x.id - y.id)'));
   // (b) Cliente en caja vm: el diálogo de borrar aparece en la app y el
@@ -6842,14 +6843,14 @@ async function api(path, body) {
   // ===== v1.7.9 (2026-12-10): el flotante de entrada ya no se pinta encima del perfil (carrera al abrir el negocio), el carrusel solo horizontal, entradas de archivo encima del botón, editar parchea el caché, la lista no se vacía si falla la carga =====
   console.log('== v1.7.9: flotante, carrusel, archivos, editar, lista ==');
   const h179 = await api('/api/health');
-  check('v1.7.9: versión 1.7.9 en /api/health', h179.ok && h179.version === '1.10.6', JSON.stringify(h179));
+  check('v1.7.9: versión 1.7.9 en /api/health', h179.ok && h179.version === '1.10.7', JSON.stringify(h179));
   // (a) Cliente: el flotante de entrada se revisa tras el fetch y al
   // pintar; al abrir un negocio se cierra si quedó abierto. (v1.8.1: la
   // regla vive ahora en bizEntryAdAllowed — solo Viajes, Mandados y la
   // lista de Negocios — y go()/renderNegocios() lo cierran al navegar.)
   check('v1.7.9: el flotante de entrada solo se pinta si el usuario sigue en la pantalla de entrada (tras el await y al pintar)', html.includes('function entryAdStillHere(entry)') && html.includes("if(j.ad && entryAdStillHere(entry)) renderEntryAd(j.ad)") && html.includes('function bizEntryAdAllowed()') && html.includes("if(!bizEntryAdAllowed()) return;") && html.includes("closeEntryAd(); // (v1.7.9)"));
   // (b) Cliente: el carrusel es hueco horizontal, solo banner_image.
-  check('v1.7.9: el carrusel solo muestra anuncios horizontales (banner_image, sin respaldo a la vertical)', html.includes("ads = (j.ads||[]).filter(a=>a.banner_image)") && html.includes("'<img src=\"'+a.banner_image+'\"") && !html.includes("(a.banner_image || a.image)"));
+  check('v1.7.9: el carrusel solo muestra anuncios horizontales (banner_image, sin respaldo a la vertical)', html.includes("ads = (j.ads||[]).filter(a=>a.banner_image)") && html.includes("api('/api/ads?surface=carousel')") && html.includes("'<img src=\"'+(a.carousel_image||a.banner_image)+'\"") && !html.includes("(a.banner_image || a.image)"));
   // (c) Cliente: editar parchea el caché del perfil y de Administrar.
   check('v1.7.9: al guardar un producto/servicio editado se parchea el caché (la foto sale al instante, sin recargar)', html.includes('function bizPatchCachedItem(kind, updated)') && html.includes('bizPatchCachedItem(e.kind, updated)') && html.includes("const r = await api('/api/update-product'") && html.includes('updated = r.product') && html.includes('updated = r.service'));
   // (d) Cliente: si /api/businesses falla no se pinta el vacío.
@@ -7020,8 +7021,8 @@ async function api(path, body) {
   // ===== v1.8.0 (2026-12-10): Ofertas del día ROTA — cada día, al abrir la app y al volver al inicio; Premium primero (mezclado en su nivel), normales desde el 4º lugar (mezclados en el suyo); todos con oportunidad de salir arriba; la cuadrícula NO cambia =====
   console.log('== v1.8.0: rotación de Ofertas del día ==');
   const h180 = await api('/api/health');
-  check('v1.8.0: versión 1.8.0 en /api/health', h180.ok && h180.version === '1.10.6', JSON.stringify(h180));
-  check('v1.8.0: el cliente tiene la rotación (orden por semilla en la fila, contador guardado al abrir la app, +1 al volver al inicio, fecha de Chiapas)', html.includes("const APP_VERSION = '1.10.6';") && html.includes('function bizOfertasOrder(items, seed){') && html.includes('function bizOfertasSeed(){') && html.includes('function bizOfertasDateChiapas(){') && html.includes("localStorage.getItem('sfg_ofertas_nonce')") && html.includes("localStorage.setItem('sfg_ofertas_nonce'") && html.includes("if(view==='home'){ bizOfertasNonce++;") && html.includes('const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));'));
+  check('v1.8.0: versión 1.8.0 en /api/health', h180.ok && h180.version === '1.10.7', JSON.stringify(h180));
+  check('v1.8.0: el cliente tiene la rotación (orden por semilla en la fila, contador guardado al abrir la app, +1 al volver al inicio, fecha de Chiapas)', html.includes("const APP_VERSION = '1.10.7';") && html.includes('function bizOfertasOrder(items, seed){') && html.includes('function bizOfertasSeed(){') && html.includes('function bizOfertasDateChiapas(){') && html.includes("localStorage.getItem('sfg_ofertas_nonce')") && html.includes("localStorage.setItem('sfg_ofertas_nonce'") && html.includes("if(view==='home'){ bizOfertasNonce++;") && html.includes('const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));'));
   // (a) En caja vm: el orden por semilla es determinista, cambia con
   // la semilla (día y nonce), Premium siempre antes que normales, no se
   // pierde ningún artículo y el primero de cada nivel va rotando.
@@ -7094,8 +7095,8 @@ async function api(path, body) {
   // permitía en Administrar/Crear/cita/pedido) =====
   console.log('== v1.8.1: sesión, lista ligera, flotante ==');
   const h181 = await api('/api/health');
-  check('v1.8.1: versión 1.8.1 en /api/health', h181.ok && h181.version === '1.10.6', JSON.stringify(h181));
-  check('v1.8.1: el cliente lleva APP_VERSION 1.8.1', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.8.1: versión 1.8.1 en /api/health', h181.ok && h181.version === '1.10.7', JSON.stringify(h181));
+  check('v1.8.1: el cliente lleva APP_VERSION 1.8.1', html.includes("const APP_VERSION = '1.10.7';"), '');
   // (a) api() lleva el status HTTP en el error, y loadMe() solo borra
   // el token con 401 o 403 suspendida/bloqueada.
   check('v1.8.1: api() adjunta el status HTTP al error y loadMe() solo cierra sesión con 401 o 403 suspendida/bloqueada', html.includes('e.status = r.status') && html.includes("if(st === 401 || blocked)") && html.includes("const blocked = st === 403 && /suspendida|bloqueada/.test(e.message||'')"), '');
@@ -7214,13 +7215,13 @@ async function api(path, body) {
   // Ofertas (Premium primero, cerrados abajo) =====
   console.log('== v1.8.2: flotante solo vertical, Buscar visible, cuadrícula rota ==');
   const h182 = await api('/api/health');
-  check('v1.8.2: versión 1.8.2 en /api/health', h182.ok && h182.version === '1.10.6', JSON.stringify(h182));
-  check('v1.8.2: el cliente lleva APP_VERSION 1.8.2', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.8.2: versión 1.8.2 en /api/health', h182.ok && h182.version === '1.10.7', JSON.stringify(h182));
+  check('v1.8.2: el cliente lleva APP_VERSION 1.8.2', html.includes("const APP_VERSION = '1.10.7';"), '');
   // (a) Servidor: /api/entry-ad solo admite anuncios con vertical.
   const BAN182 = PHOTO + 'N'.repeat(120);
   const VER182 = PHOTO + 'V'.repeat(120);
   const ban182 = await api('/api/create-ad', { token: admLogin.token, label: 'Solo banner 182 ' + RUN, image: BAN182, slot: 'panel' });
-  check('v1.8.2: anuncio solo-banner de prueba (panel, entradas negocios)', ban182.ok && ban182.ad.id && ban182.ad.banner_image && !ban182.ad.image, JSON.stringify(ban182.ad));
+  check('v1.8.2: anuncio solo-banner de prueba (panel, entradas negocios; v1.10.7 image=alias usable, entry_image null)', ban182.ok && ban182.ad.id && ban182.ad.banner_image && ban182.ad.image === ban182.ad.banner_image && !ban182.ad.entry_image && !ban182.ad.vertical_image, JSON.stringify(ban182.ad));
   const ver182 = await api('/api/create-ad', { token: admLogin.token, label: 'Vertical 182 ' + RUN, image: VER182, entries: ['negocios'] });
   check('v1.8.2: anuncio vertical de prueba (entradas negocios)', ver182.ok && ver182.ad.id && ver182.ad.image && !ver182.ad.banner_image, JSON.stringify(ver182.ad));
   let seenVer182 = false, seenBan182 = false, allImg182 = true;
@@ -7288,8 +7289,8 @@ async function api(path, body) {
   // en la fila (dueña), y panel de TONOS persistente por negocio =====
   console.log('== v1.8.6: citas/barbería + tono del perfil ==');
   const h186 = await api('/api/health');
-  check('v1.8.6: versión 1.8.6 en /api/health', h186.ok && h186.version === '1.10.6', JSON.stringify(h186));
-  check('v1.8.6: el cliente lleva APP_VERSION 1.8.6', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.8.6: versión 1.8.6 en /api/health', h186.ok && h186.version === '1.10.7', JSON.stringify(h186));
+  check('v1.8.6: el cliente lleva APP_VERSION 1.8.6', html.includes("const APP_VERSION = '1.10.7';"), '');
   const acc186 = await api('/api/register-account', { name: 'Uñas 186', username: 'unas186_' + RUN, phone: '961186' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.8.6: cuenta dueña para el tono', acc186.ok && !!acc186.token, JSON.stringify(acc186));
   const biz186 = await api('/api/request-business', { token: acc186.token, name: 'Uñas Tono 186 ' + RUN, type: 'citas', whatsapp: '9610000186', category: 'Uñas', schedule: 'Lunes a sábado, 9 AM a 7 PM', description: 'Manicura y gelish.', style: 'unas' });
@@ -7330,8 +7331,8 @@ async function api(path, body) {
   // apertura/cierre; las filas viejas sin sello siguen el horario. =====
   console.log('== v1.8.7: override manual vence en el límite del horario ==');
   const h187 = await api('/api/health');
-  check('v1.8.7: versión 1.8.7 en /api/health', h187.ok && h187.version === '1.10.6', JSON.stringify(h187));
-  check('v1.8.7: el cliente lleva APP_VERSION 1.8.7', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.8.7: versión 1.8.7 en /api/health', h187.ok && h187.version === '1.10.7', JSON.stringify(h187));
+  check('v1.8.7: el cliente lleva APP_VERSION 1.8.7', html.includes("const APP_VERSION = '1.10.7';"), '');
   check('v1.8.7: el servidor guarda open_manual_at y calcula el último límite del horario',
     srv.includes("addCol('businesses', 'open_manual_at', 'TEXT')")
     && srv.includes('function bizLastScheduleBoundary(p, nowMs)')
@@ -7440,8 +7441,8 @@ async function api(path, body) {
   // reseñas" vive solo en la pestaña Reseñas. =====
   console.log('== v1.8.8: pestañas de barbería Cortes/Productos/Galería/Reseñas ==');
   const h188 = await api('/api/health');
-  check('v1.8.8: versión 1.8.8 en /api/health', h188.ok && h188.version === '1.10.6', JSON.stringify(h188));
-  check('v1.8.8: el cliente lleva APP_VERSION 1.8.8', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.8.8: versión 1.8.8 en /api/health', h188.ok && h188.version === '1.10.7', JSON.stringify(h188));
+  check('v1.8.8: el cliente lleva APP_VERSION 1.8.8', html.includes("const APP_VERSION = '1.10.7';"), '');
   const tabs188 = html.slice(html.indexOf("citas: [ { id:'cortes'"), html.indexOf('unas: ['));
   check('v1.8.8: pestañas de barbería en orden Cortes/Productos/Galería/Reseñas, sin Servicios',
     tabs188.indexOf("label:'Cortes'") > -1
@@ -7519,8 +7520,8 @@ async function api(path, body) {
   // con "Guardar contacto" y "Ubicación/Cómo llegar" al punto exacto.
   console.log('== v1.8.9: pin exacto del negocio en el mapa ==');
   const h189 = await api('/api/health');
-  check('v1.8.9: versión 1.8.9 en /api/health', h189.ok && h189.version === '1.10.6', JSON.stringify(h189));
-  check('v1.8.9: el cliente lleva APP_VERSION 1.8.9', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.8.9: versión 1.8.9 en /api/health', h189.ok && h189.version === '1.10.7', JSON.stringify(h189));
+  check('v1.8.9: el cliente lleva APP_VERSION 1.8.9', html.includes("const APP_VERSION = '1.10.7';"), '');
   check('v1.8.9: el servidor crea las columnas lat/lng del negocio',
     srv.includes("addCol('businesses', 'lat', 'REAL')") && srv.includes("addCol('businesses', 'lng', 'REAL')"), '');
   // (a) Cliente: URL de llegada con pin exacto y respaldo por colonia.
@@ -7603,7 +7604,7 @@ async function api(path, body) {
     pinAlias189.ok && pinAlias189.business.lat === 16.87137 && pinAlias189.business.lng === -93.20652,
     JSON.stringify(pinAlias189.business));
   const pinAdmin189 = await api('/api/update-business', { token: ADM.token, business_id: biz189.business.id, lat: 16.87814, lng: -93.21507 });
-  check('v1.8.9/v1.10.6: el admin YA NO ajusta el pin de un negocio ajeno (vista cliente; 403 y pin intacto)',
+  check('v1.8.9/v1.10.7: el admin YA NO ajusta el pin de un negocio ajeno (vista cliente; 403 y pin intacto)',
     !pinAdmin189.ok && pinAlias189.business.lat === 16.87137,
     JSON.stringify(pinAdmin189));
   const pinClear189 = await api('/api/update-business', { token: acc189.token, business_id: biz189.business.id, lat: null, lng: null });
@@ -7621,8 +7622,8 @@ async function api(path, body) {
   // página). La cuadrícula muestra negocio + máximo 2 (el mismo par).
   console.log('== v1.9.0: máximo 2 por negocio en Ofertas y cuadrícula ==');
   const h190 = await api('/api/health');
-  check('v1.9.0: versión 1.9.0 en /api/health', h190.ok && h190.version === '1.10.6', JSON.stringify(h190));
-  check('v1.9.0: el cliente lleva APP_VERSION 1.9.0', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.9.0: versión 1.9.0 en /api/health', h190.ok && h190.version === '1.10.7', JSON.stringify(h190));
+  check('v1.9.0: el cliente lleva APP_VERSION 1.9.0', html.includes("const APP_VERSION = '1.10.7';"), '');
   check('v1.9.7: la cuadrícula se capa a 1 producto por negocio, se mezcla (bizGridMixOrder) y Ofertas usa 1 por negocio',
     html.includes('function bizCapGridFeed(feed, seed){') && html.includes('const feedCap = bizCapGridFeed(feedAll);') && html.includes('bizGridMixOrder(feedCap)')
     && html.includes("const allItems = feedAll.filter(x=>x.kind==='item');")
@@ -7746,8 +7747,8 @@ async function api(path, body) {
   // de horario sí pasa si al agendar está abierto. =====
   console.log('== v1.9.1: guardas de cerrado usan el abierto efectivo ==');
   const h191 = await api('/api/health');
-  check('v1.9.1: versión 1.9.1 en /api/health', h191.ok && h191.version === '1.10.6', JSON.stringify(h191));
-  check('v1.9.1: el cliente lleva APP_VERSION 1.9.1', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.9.1: versión 1.9.1 en /api/health', h191.ok && h191.version === '1.10.7', JSON.stringify(h191));
+  check('v1.9.1: el cliente lleva APP_VERSION 1.9.1', html.includes("const APP_VERSION = '1.10.7';"), '');
   check('v1.9.1: create-order y create-appointment usan bizEffectiveOpen (ya no el open crudo)',
     (srv.split('if (!bizEffectiveOpen(b)) return send(res, 400').length - 1) === 2
     && !srv.includes('if (!b.open) return send'), '');
@@ -7932,8 +7933,8 @@ async function api(path, body) {
   // con Sobre nosotros dentro de Reseñas.
   console.log('== v1.9.2: bazar acomodado ==');
   const h192 = await api('/api/health');
-  check('v1.9.2: versión 1.9.2 en /api/health', h192.ok && h192.version === '1.10.6', JSON.stringify(h192));
-  check('v1.9.2: el cliente lleva APP_VERSION 1.9.2', html.includes("const APP_VERSION = '1.10.6';"), '');
+  check('v1.9.2: versión 1.9.2 en /api/health', h192.ok && h192.version === '1.10.7', JSON.stringify(h192));
+  check('v1.9.2: el cliente lleva APP_VERSION 1.9.2', html.includes("const APP_VERSION = '1.10.7';"), '');
   // (a) Pestañas: bazar 2 (Catálogo/Reseñas); Reseñas trae reseñas +
   // seguidores + Sobre este negocio; un tab viejo cae a Catálogo.
   vm.runInContext("bizProfileTab = 'resenas'", sbSty174);
@@ -8082,7 +8083,7 @@ async function api(path, body) {
   // pulido del formulario agregar/editar producto =====
   console.log('== v1.9.3: borrar sin fantasma, colecciones persistentes, formulario ==');
   const h193 = await api('/api/health');
-  check('v1.9.3: versión 1.9.3 en /api/health y en el cliente', h193.ok && h193.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h193));
+  check('v1.9.3: versión 1.9.3 en /api/health y en el cliente', h193.ok && h193.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h193));
   check('v1.9.3: panel admin sin tarjeta Solicitudes de negocio; Tiendas ahora es Administrar negocios con el conteo de solicitudes',
     !html.includes("card('sol-negocios'") && html.includes("card('tiendas','🏪','Administrar negocios','Negocios de SanFerGo: solicitudes, Premium y catálogo.','cnt-sol-negocios'")
     && html.includes("adminBack('Administrar negocios')")
@@ -8210,7 +8211,7 @@ async function api(path, body) {
   // (van en la descripción) y logo de WhatsApp en Contactar/Reservar.
   console.log('== v1.9.5: foto solo producto, portada/logo, sin tallas, WhatsApp ==');
   const h195 = await api('/api/health');
-  check('v1.9.5: versión 1.9.5 en /api/health y en el cliente', h195.ok && h195.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h195));
+  check('v1.9.5: versión 1.9.5 en /api/health y en el cliente', h195.ok && h195.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h195));
   // (a) API: producto sin foto se rechaza; servicio sin foto SÍ se guarda.
   const noPhotoProd195 = await api('/api/add-product', { token: acc193.token, business_id: biz193.business.id, name: 'Sin Foto 195', price: 50, __noPhoto: true });
   const noPhotoSvc195 = await api('/api/add-service', { token: acc193.token, business_id: biz193.business.id, name: 'Servicio Sin Foto 195', price: 50, __noPhoto: true });
@@ -8437,7 +8438,7 @@ async function api(path, body) {
   // destacados y cuadrícula mezclada.
   console.log('== v1.9.7: categorías, contacto con enlace, destacados ==');
   const h197 = await api('/api/health');
-  check('v1.9.7: versión 1.9.7 en /api/health y en el cliente', h197.ok && h197.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h197));
+  check('v1.9.7: versión 1.9.7 en /api/health y en el cliente', h197.ok && h197.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h197));
   check('v1.9.7: 21 categorías en orden del mockup y sin página de tipo ni secciones al crear',
     html.includes("const BIZ_CATEGORIES = ['Panadería','Comida','Tienda / Abarrotes','Bazar / Ropa','Carnicería','Frutas y Verduras','Farmacia','Ferretería','Papelería','Uñas','Pestañas','Peluquería / Barbería','Belleza','Taller / Mecánico','Lavandería','Florería y Regalos','Mascotas','Celulares','Servicios y Oficios','Gimnasio','Otro'];")
     && !html.includes('¿De qué tipo es tu negocio?') && !html.includes('nb-sections-box')
@@ -8485,7 +8486,7 @@ async function api(path, body) {
   // descripción ya no se aprieta entre Editar/Borrar).
   console.log('== v1.9.8: agregar trabajo/foto y fila de servicio ==');
   const h198 = await api('/api/health');
-  check('v1.9.8: versión 1.9.8 en /api/health y en el cliente', h198.ok && h198.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h198));
+  check('v1.9.8: versión 1.9.8 en /api/health y en el cliente', h198.ok && h198.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h198));
   const trabSrc198 = html.slice(html.indexOf('function bizProfileTrabajosHtml('), html.indexOf('// (v1.6.0) Cabecera del perfil'));
   const fotosSrc198 = html.slice(html.indexOf('function bizProfilePhotosHtml('), html.indexOf('async function bizProfileAddPhoto('));
   const formSrc198 = html.slice(html.indexOf('function bizProfileAddPhotoFormHtml('), html.indexOf('function bizProfileTrabajosHtml('));
@@ -8565,7 +8566,7 @@ async function api(path, body) {
   // dentro del apartado abierto al tocar uno, con Cancelar.
   console.log('== v1.9.9: botones Agregar portada/logo en el registro ==');
   const h199 = await api('/api/health');
-  check('v1.9.9: versión 1.9.9 en /api/health y en el cliente', h199.ok && h199.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h199));
+  check('v1.9.9: versión 1.9.9 en /api/health y en el cliente', h199.ok && h199.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h199));
   const nbSrc199 = html.slice(html.indexOf('function renderNbPreview(){'), html.indexOf('function nbToggleDay('));
   check('v1.9.9/v1.10.1: vista previa sin cuatro botones viejos, Agregar portada/logo DIRECTO a galería sin Cámara ni apartado',
     nbSrc199.includes('Agregar portada') && nbSrc199.includes('Agregar logo')
@@ -8610,7 +8611,7 @@ async function api(path, body) {
   // perfil) con Agregar logo dentro del recuadro, sin fila de botones.
   console.log('== v1.10.1: portada con botón dentro y logo cuadrado izquierdo ==');
   const h1100 = await api('/api/health');
-  check('v1.10.1: versión 1.10.1 en /api/health y en el cliente', h1100.ok && h1100.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h1100));
+  check('v1.10.1: versión 1.10.1 en /api/health y en el cliente', h1100.ok && h1100.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h1100));
   const nbSrc1100 = html.slice(html.indexOf('function renderNbPreview(){'), html.indexOf('function nbToggleDay('));
   check('v1.10.1: Agregar portada dentro de la portada, logo cuadrado 128 izquierdo, sin fila punteada ni círculo centrado',
     nbSrc1100.includes("position:relative") && nbSrc1100.includes('coverBtn')
@@ -8670,7 +8671,7 @@ async function api(path, body) {
   // al perfil (no al panel de Pedidos).
   console.log('== v1.10.2: pantalla de producto + vista previa, apartados, Administrar al perfil ==');
   const h1102 = await api('/api/health');
-  check('v1.10.2: versión 1.10.2 en /api/health y en el cliente', h1102.ok && h1102.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h1102));
+  check('v1.10.2: versión 1.10.2 en /api/health y en el cliente', h1102.ok && h1102.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h1102));
   check('v1.10.2: ninguna casilla abre el formulario de producto abajo en el perfil (todo va a bizOpenAddProduct)',
     !html.includes("bizProfileShowAdd='product'") && !html.includes('bizProfileShowAdd = \'product\'')
     && !html.includes("bizProfileShowAdd==='product'") && !html.includes('bizProfileAddFormHtml(b, bizProfileShowAdd)')
@@ -8850,7 +8851,7 @@ async function api(path, body) {
   // borra productos, los mueve al Menú general.
   console.log('== v1.10.3: lapicito editar/borrar apartado ==');
   const h1103 = await api('/api/health');
-  check('v1.10.3: versión 1.10.3 en /api/health y en el cliente', h1103.ok && h1103.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h1103));
+  check('v1.10.3: versión 1.10.3 en /api/health y en el cliente', h1103.ok && h1103.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h1103));
   const apiStatus1103 = async (path, body) => {
     const r = await fetch(B + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return { status: r.status, j: await r.json() };
@@ -9028,7 +9029,7 @@ async function api(path, body) {
   // aparta al publicar, se gasta al terminar y se libera al cancelar.
   console.log('== v1.10.4: promoción cita $30 (un mes) ==');
   const h1104 = await api('/api/health');
-  check('v1.10.4: versión 1.10.4 en /api/health y en el cliente', h1104.ok && h1104.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h1104));
+  check('v1.10.4: versión 1.10.4 en /api/health y en el cliente', h1104.ok && h1104.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h1104));
   const apiStatus1104 = async (path1104, body1104) => {
     const r = await fetch(B + path1104, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body1104) });
     return { status: r.status, j: await r.json() };
@@ -9210,7 +9211,7 @@ async function api(path, body) {
   // ===== v1.10.5 (2026-12-11): panel de administrador ligero =====
   console.log('== v1.10.5: panel admin ligero (listas sin base64, fotos perezosas) ==');
   const h1105 = await api('/api/health');
-  check('v1.10.5: versión 1.10.5 en /api/health y en el cliente', h1105.ok && h1105.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h1105));
+  check('v1.10.5: versión 1.10.5 en /api/health y en el cliente', h1105.ok && h1105.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h1105));
   const BIG1105 = 'data:image/jpeg;base64,' + 'Q'.repeat(60000);
   let seed1105 = {};
   {
@@ -9296,16 +9297,16 @@ async function api(path, body) {
     && html.includes('Ver más') && html.includes('setInterval(loadAdminOverview, 15000)')
     && srv.includes('idx_admin_') || srv.includes('CREATE INDEX IF NOT EXISTS idx_'));
 
-  // ===== v1.10.6 (2026-12-11): vista cliente SIN controles de dueña =====
+  // ===== v1.10.7 (2026-12-11): vista cliente SIN controles de dueña =====
   // Bug: /api/business marcaba is_owner=1 también para el ADMIN, así que
   // al visitar cualquier negocio "como cliente" le salían Agregar/
   // Editar/Borrar/Configuración en TODOS los estilos (la captura era
   // uñas). Cliente verdadero nunca los tuvo. Ahora is_owner = solo la
   // dueña verdadera, el cliente exige isMine && is_owner, y los
   // endpoints de contenido responden 403 a cliente Y admin.
-  console.log('== v1.10.6: cliente/admin sin controles de dueña (todos los estilos) ==');
+  console.log('== v1.10.7: cliente/admin sin controles de dueña (todos los estilos) ==');
   const h1106 = await api('/api/health');
-  check('v1.10.6: versión 1.10.6 en /api/health y en el cliente', h1106.ok && h1106.version === '1.10.6' && html.includes("const APP_VERSION = '1.10.6';"), JSON.stringify(h1106));
+  check('v1.10.7: versión 1.10.7 en /api/health y en el cliente', h1106.ok && h1106.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h1106));
   const apiStatus1106 = async (path1106, body1106) => {
     const r = await fetch(B + path1106, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body1106) });
     return { status: r.status, j: await r.json() };
@@ -9329,7 +9330,7 @@ async function api(path, body) {
     const asCli1106 = await api('/api/business?id=' + bz1106.business.id + '&token=' + cli1106.token);
     const asAdm1106 = await api('/api/business?id=' + bz1106.business.id + '&token=' + ADM.token);
     const asAnon1106 = await api('/api/business?id=' + bz1106.business.id);
-    check('v1.10.6: is_owner ' + tag1106 + ' — dueña=1, cliente=0, admin=0 (vista cliente), anónimo=0',
+    check('v1.10.7: is_owner ' + tag1106 + ' — dueña=1, cliente=0, admin=0 (vista cliente), anónimo=0',
       asOwn1106.business.is_owner === 1 && asCli1106.business.is_owner === 0
       && asAdm1106.business.is_owner === 0 && asAnon1106.business.is_owner === 0,
       JSON.stringify([asOwn1106.business.is_owner, asCli1106.business.is_owner, asAdm1106.business.is_owner, asAnon1106.business.is_owner]));
@@ -9340,13 +9341,13 @@ async function api(path, body) {
   const pendAdm1106 = await api('/api/business?id=' + bizPend1106.business.id + '&token=' + ADM.token);
   const pendOwn1106 = await api('/api/business?id=' + bizPend1106.business.id + '&token=' + ownPend1106.token);
   const pendCli1106 = await api('/api/business?id=' + bizPend1106.business.id + '&token=' + cli1106.token);
-  check('v1.10.6: negocio pendiente — admin lo ve con is_owner=0, dueña is_owner=1, cliente no lo ve',
+  check('v1.10.7: negocio pendiente — admin lo ve con is_owner=0, dueña is_owner=1, cliente no lo ve',
     pendAdm1106.ok && pendAdm1106.business.is_owner === 0 && pendOwn1106.ok && pendOwn1106.business.is_owner === 1 && !pendCli1106.ok,
     JSON.stringify([pendAdm1106.ok, pendAdm1106.business && pendAdm1106.business.is_owner, pendCli1106.ok]));
   // Promo: el admin/cliente reciben la nota de cliente (is_owner=0 manda).
   await api('/api/admin/set-business-promo', { token: ADM.token, business_id: biz1106.unas.id, enabled: true });
   const promoAdm1106 = await api('/api/business?id=' + biz1106.unas.id + '&token=' + ADM.token);
-  check('v1.10.6: promo activa vista por admin — promo_cita_30=1 con is_owner=0 (nota de cliente, no de dueña)',
+  check('v1.10.7: promo activa vista por admin — promo_cita_30=1 con is_owner=0 (nota de cliente, no de dueña)',
     promoAdm1106.business.promo_cita_30 === 1 && promoAdm1106.business.is_owner === 0
     && html.includes('Reserva tu cita aquí y gana un viaje o mandado de $30')
     && html.includes('Promoción activa en tu negocio'), JSON.stringify(promoAdm1106.business.is_owner));
@@ -9370,7 +9371,7 @@ async function api(path, body) {
   for (const tag1106 of Object.keys(styleHtml1106)) {
     const cliHtml1106 = styleHtml1106[tag1106](false);
     const ownHtml1106 = styleHtml1106[tag1106](true);
-    check('v1.10.6 (vm): ' + tag1106 + ' cliente sin Agregar/Editar/Borrar/lapicito/foto; dueña sí los ve',
+    check('v1.10.7 (vm): ' + tag1106 + ' cliente sin Agregar/Editar/Borrar/lapicito/foto; dueña sí los ve',
       noOwner1106(cliHtml1106) && ownHtml1106.includes('>Editar</button>') && ownHtml1106.includes('>Borrar</button>')
       && /Agregar (producto|servicio|corte|trabajo|foto)/.test(ownHtml1106),
       cliHtml1106.slice(0, 400));
@@ -9378,11 +9379,11 @@ async function api(path, body) {
   for (const [style1106, type1106] of [['restaurante', 'entrega'], ['bazar', 'catalogo'], ['citas', 'citas'], ['unas', 'citas']]) {
     const rowCli1106 = sbHdr191.row191(vmBiz1106(style1106, type1106), 'https://wa.me/9610001106', 'https://maps.example/x', false, 0);
     const rowOwn1106 = sbHdr191.row191(vmBiz1106(style1106, type1106), 'https://wa.me/9610001106', 'https://maps.example/x', true, 0);
-    check('v1.10.6 (vm): fila de contacto ' + style1106 + ' — cliente WhatsApp sin Configuración/Ver citas; dueña Configuración',
+    check('v1.10.7 (vm): fila de contacto ' + style1106 + ' — cliente WhatsApp sin Configuración/Ver citas; dueña Configuración',
       !rowCli1106.includes('Configuración') && !rowCli1106.includes('Ver citas') && rowCli1106.includes('WhatsApp')
       && rowOwn1106.includes('>Configuración</span>'), rowCli1106.slice(0, 300));
   }
-  check('v1.10.6 (cliente): paintBizDetail exige isMine && is_owner y los editores de cabecera van con isOwner',
+  check('v1.10.7 (cliente): paintBizDetail exige isMine && is_owner y los editores de cabecera van con isOwner',
     html.includes('const isOwner = isMine && !!b.is_owner;')
     && html.includes('if(isOwner && bizProfileEditDesc)')
     && html.includes('if(isOwner && bizProfileEditSchedule)')
@@ -9394,7 +9395,7 @@ async function api(path, body) {
   const svc1106 = await api('/api/add-service', { token: mutBiz1106.own.token, business_id: mutBiz1106.id, name: 'Servicio Mut 1106', price: 70 });
   const photo1106 = await api('/api/add-business-photo', { token: mutBiz1106.own.token, business_id: mutBiz1106.id, image: PHOTO });
   await api('/api/add-collection', { token: mutBiz1106.own.token, business_id: mutBiz1106.id, name: 'Colección 1106' });
-  check('v1.10.6: la dueña sí agrega producto/servicio/foto/apartado a su negocio',
+  check('v1.10.7: la dueña sí agrega producto/servicio/foto/apartado a su negocio',
     prod1106.ok && svc1106.ok && photo1106.ok, JSON.stringify([prod1106.ok, svc1106.ok, photo1106.ok]));
   const muts1106 = [
     ['/api/update-business', { business_id: mutBiz1106.id, name: 'Hack 1106' }],
@@ -9421,11 +9422,11 @@ async function api(path, body) {
       const r1106 = await apiStatus1106(path1106, { token: tok1106, ...body1106 });
       results1106.push(path1106 + '=' + r1106.status);
     }
-    check('v1.10.6: ' + who1106 + ' NO muta contenido ajeno — 403 en los ' + muts1106.length + ' endpoints (ficha/producto/servicio/apartado/foto-trabajo/publicidad)',
+    check('v1.10.7: ' + who1106 + ' NO muta contenido ajeno — 403 en los ' + muts1106.length + ' endpoints (ficha/producto/servicio/apartado/foto-trabajo/publicidad)',
       results1106.every(s => s.endsWith('=403')), results1106.join(' '));
   }
   const after1106 = await api('/api/business?id=' + mutBiz1106.id + '&token=' + mutBiz1106.own.token);
-  check('v1.10.6: tras los intentos, el negocio quedó intacto (nombre, producto, servicio, foto, colección)',
+  check('v1.10.7: tras los intentos, el negocio quedó intacto (nombre, producto, servicio, foto, colección)',
     after1106.business.name.includes('bazar') && after1106.business.products.some(p => p.id === prod1106.product.id && p.name === 'Producto Mut 1106')
     && after1106.business.services.some(s => s.id === svc1106.service.id)
     && after1106.business.photos.some(p => p.id === photo1106.photo.id)
@@ -9439,7 +9440,7 @@ async function api(path, body) {
   const linkProd1106 = await page1106('/producto/' + prod1106.product.id);
   const linkSvc1106 = await page1106('/servicio/' + svc1106.service.id);
   const deepAdm1106 = await api('/api/business?id=' + mutBiz1106.id + '&token=' + ADM.token);
-  check('v1.10.6: enlace compartido — /negocio, /producto y /servicio llevan a /?negocio=:id sin controles de dueña, y el admin entra con is_owner=0',
+  check('v1.10.7: enlace compartido — /negocio, /producto y /servicio llevan a /?negocio=:id sin controles de dueña, y el admin entra con is_owner=0',
     [linkBiz1106, linkProd1106, linkSvc1106].every(h => h.includes('Ver en SanFerGo')
       && h.includes('https://sanfernandogo.com/?negocio=' + mutBiz1106.id)
       && !h.includes('Agregar producto') && !h.includes('>Editar</button>') && !h.includes('>Borrar</button>') && !h.includes('Configuración'))
@@ -9449,6 +9450,73 @@ async function api(path, body) {
     JSON.stringify(deepAdm1106.business.is_owner));
   await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: true }); // se deja como estaba
 
+
+
+  // ===== v1.10.7 (2026-12-11): carrusel horizontal en blanco + Negocios
+  // detrás del flotante. El horizontal llegaba con image=NULL,
+  // format=NULL y foto solo por endpoint de admin (403 cliente): la
+  // caja beige con puntos. Ahora image siempre usable + campos por
+  // superficie + /api/ad-photos y /api/business-ad-photos de cliente.
+  console.log('== v1.10.7: carrusel horizontal usable + carga detrás del flotante ==');
+  const h1107 = await api('/api/health');
+  check('v1.10.7: versión 1.10.7 en /api/health y en el cliente', h1107.ok && h1107.version === '1.10.7' && html.includes("const APP_VERSION = '1.10.7';"), JSON.stringify(h1107));
+  await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: false });
+  const acc1107 = await api('/api/register-account', { name: 'Cliente 1107', username: 'cli_' + RUN, phone: '961610' + RUN.slice(0, 4), password: 'secreta123' });
+  const own1107 = await api('/api/register-account', { name: 'Dueña 1107', username: 'own_' + RUN, phone: '961611' + RUN.slice(0, 4), password: 'secreta123' });
+  check('v1.10.7: cliente normal y dueña creados', acc1107.ok && !!acc1107.token && own1107.ok && !!own1107.token, JSON.stringify([acc1107, own1107]));
+  const biz1107 = await api('/api/request-business', { token: own1107.token, name: 'Negocio 1107 ' + RUN, type: 'entrega', whatsapp: '9610001107', category: 'Comida', colony: 'Centro', schedule: 'Lunes a sábado, 9 AM a 7 PM', delivery_fee: 20, description: 'Prueba 1107' });
+  await api('/api/approve-business', { token: ADM.token, business_id: biz1107.business.id });
+  await api('/api/subscribe-business', { token: ADM.token, business_id: biz1107.business.id }); // Premium: sale en toda la app
+  const ADH1107 = PHOTO + 'H'.repeat(140);
+  const ADV1107 = PHOTO + 'V'.repeat(140);
+  const VID1107 = 'data:video/mp4;base64,' + 'A'.repeat(160);
+  const upH1107 = await api('/api/upload-business-ad', { token: own1107.token, business_id: biz1107.business.id, format: 'horizontal', image: ADH1107, text: 'Horizontal 1107' });
+  const upV1107 = await api('/api/upload-business-ad', { token: own1107.token, business_id: biz1107.business.id, format: 'vertical', image: ADV1107, text: 'Vertical 1107' });
+  const upVid1107 = await api('/api/upload-business-ad', { token: own1107.token, business_id: biz1107.business.id, format: 'video', video: VID1107, text: 'Video 1107' });
+  check('v1.10.7: subir horizontal/vertical/video devuelve el contrato por superficie', upH1107.ok && upH1107.ad.banner_image === ADH1107 && upH1107.ad.carousel_image === ADH1107 && upV1107.ok && upV1107.ad.vertical_image === ADV1107 && upV1107.ad.entry_image === ADV1107 && upVid1107.ok && upVid1107.ad.video === VID1107 && upVid1107.ad.video_poster === null && upVid1107.ad.has_video === true, JSON.stringify([upH1107.ad, upV1107.ad, upVid1107.ad].map(a=>a&&({format:a.format,banner:!!a.banner_image,vertical:!!a.vertical_image,video:!!a.video,poster:a.video_poster}))));
+  // Payload del carrusel como cliente NORMAL: horizontal usable.
+  const ads1107 = await api('/api/ads?token=' + acc1107.token);
+  const car1107 = (ads1107.ads || []).find(a => a.business_id === biz1107.business.id && a.format === 'horizontal');
+  const ver1107 = (ads1107.ads || []).find(a => a.business_id === biz1107.business.id && a.format === 'vertical');
+  check('v1.10.7: /api/ads horizontal trae image usable (=banner) + carousel_image, sin vertical/entry', !!car1107 && car1107.image === ADH1107 && car1107.banner_image === ADH1107 && car1107.carousel_image === ADH1107 && car1107.horizontal_image === ADH1107 && !car1107.vertical_image && !car1107.entry_image && car1107.has_banner_image === true && car1107.photo_url === '/api/ad-photos?ids=' + car1107.id, JSON.stringify(car1107 && { id: car1107.id, format: car1107.format, image: !!car1107.image, banner: !!car1107.banner_image, entry: car1107.entry_image }));
+  check('v1.10.7: /api/ads vertical sigue ok (image/entry/home, sin banner/carousel)', !!ver1107 && ver1107.image === ADV1107 && ver1107.vertical_image === ADV1107 && ver1107.entry_image === ADV1107 && ver1107.home_image === ADV1107 && !ver1107.banner_image && !ver1107.carousel_image, JSON.stringify(ver1107 && { id: ver1107.id, format: ver1107.format }));
+  check('v1.10.7: el video nunca sale en /api/ads', !(ads1107.ads || []).some(a => a.business_id === biz1107.business.id && a.format === 'video'), '');
+  const surfCar1107 = await api('/api/ads?surface=carousel&token=' + acc1107.token);
+  check('v1.10.7: surface=carousel solo horizontales con imagen usable y sin medios verticales/video', surfCar1107.ok && surfCar1107.ads.length > 0 && surfCar1107.ads.every(a => a.carousel_image && a.image === a.carousel_image && !a.vertical_image && !a.video) && surfCar1107.ads.some(a => a.id === car1107.id), JSON.stringify(surfCar1107.ads.map(a=>a.id)));
+  const surfHome1107 = await api('/api/ads?surface=home&token=' + acc1107.token);
+  check('v1.10.7: surface=home solo verticales Premium con home_image', surfHome1107.ok && surfHome1107.ads.every(a => a.format === 'vertical' && a.home_image && !a.banner_image) && surfHome1107.ads.some(a => a.id === ver1107.id), JSON.stringify(surfHome1107.ads.map(a=>a.id)));
+  // Foto perezosa como cliente normal: 200 (antes 404 / 403 admin).
+  const ph1107 = await fetch(B + '/api/ad-photos?ids=' + car1107.id + ',' + ver1107.id + '&token=' + acc1107.token);
+  const ph1107j = await ph1107.json();
+  check('v1.10.7: GET /api/ad-photos como cliente normal da 200 con horizontal y vertical usables', ph1107.status === 200 && ph1107j.ok && ph1107j.ads.some(a => a.id === car1107.id && a.carousel_image === ADH1107 && a.image === ADH1107) && ph1107j.ads.some(a => a.id === ver1107.id && a.entry_image === ADV1107), 'status=' + ph1107.status + ' ' + JSON.stringify(ph1107j).slice(0, 200));
+  const bph1107 = await fetch(B + '/api/business-ad-photos?ids=' + upH1107.ad.id + ',' + upV1107.ad.id + ',' + upVid1107.ad.id + '&token=' + acc1107.token);
+  const bph1107j = await bph1107.json();
+  check('v1.10.7: GET /api/business-ad-photos como cliente normal da 200 (banner/popup/video)', bph1107.status === 200 && bph1107j.ok && bph1107j.ads.some(a => a.id === upH1107.ad.id && a.banner_image === ADH1107) && bph1107j.ads.some(a => a.id === upV1107.ad.id && a.vertical_image === ADV1107) && bph1107j.ads.some(a => a.id === upVid1107.ad.id && a.video === VID1107), 'status=' + bph1107.status);
+  const admPh1107 = await fetch(B + '/api/admin/ad-photos?ids=' + car1107.id + '&token=' + acc1107.token);
+  check('v1.10.7: el endpoint de fotos del admin sigue siendo solo admin (403 cliente)', admPh1107.status === 403, 'status=' + admPh1107.status);
+  // Flotante de entrada: solo vertical, nunca el horizontal.
+  let entryH1107 = false, entryV1107 = false;
+  for (let i = 0; i < 30; i++) {
+    const e1107 = await api('/api/entry-ad?entry=negocios&token=' + acc1107.token);
+    if (e1107.ad && e1107.ad.id === car1107.id) entryH1107 = true;
+    if (e1107.ad && e1107.ad.entry_image) entryV1107 = true;
+    if (e1107.ad && !e1107.ad.entry_image) entryH1107 = true;
+  }
+  check('v1.10.7: el flotante sigue solo vertical (entry_image siempre, horizontal nunca rota)', !entryH1107 && entryV1107, '');
+  // Perfil: banner y popups con alias.
+  const prof1107 = await api('/api/business?id=' + biz1107.business.id + '&token=' + acc1107.token);
+  const pb1107 = prof1107.business || {};
+  check('v1.10.7: perfil — approved_ad_banner trae banner_image/carousel_image e image', !!pb1107.approved_ad_banner && pb1107.approved_ad_banner.image === ADH1107 && pb1107.approved_ad_banner.banner_image === ADH1107 && pb1107.approved_ad_banner.carousel_image === ADH1107, JSON.stringify(pb1107.approved_ad_banner && { format: pb1107.approved_ad_banner.format }));
+  check('v1.10.7: perfil — approved_ad_popups trae vertical con entry_image y video con video/video_poster', Array.isArray(pb1107.approved_ad_popups) && pb1107.approved_ad_popups.some(a => a.format === 'vertical' && a.entry_image === ADV1107 && a.vertical_image === ADV1107) && pb1107.approved_ad_popups.some(a => a.format === 'video' && a.video === VID1107 && a.video_poster === null), JSON.stringify((pb1107.approved_ad_popups || []).map(a=>a.format)));
+  // Web: lámina que falla se esconde con su punto; sin caja en blanco.
+  check('v1.10.7 (web): el carrusel usa carousel_image y onerror esconde lámina+punto (sin caja beige)', html.includes('function bizCarouselImgError(img){') && html.includes('onerror="bizCarouselImgError(this)"') && html.includes("api('/api/ads?surface=carousel')") && html.includes('wrap._bizAds = ads;'), '');
+  // Web: Negocios/Viajes/Mandados cargan detrás del flotante, sin
+  // esperar su cierre; la precarga del siguiente flotante va al cerrar.
+  const rbm1107 = html.slice(html.indexOf('async function renderBizMain(){'), html.indexOf('function bizFeedItems'));
+  check('v1.10.7 (web): Negocios pinta cáscara y dispara carrusel+datos en paralelo (Promise.all), sin reconstruir el carrusel', rbm1107.includes("renderBizAdsCarousel(); // en paralelo con los datos, detrás del flotante") && rbm1107.includes('await Promise.all([mineP1107, listP1107])') && rbm1107.indexOf('id="biz-ads-carousel"') < rbm1107.indexOf('await Promise.all') && rbm1107.includes('optRow1107.outerHTML = bizOptionsHtml1107(mine)') && !rbm1107.includes('showEntryAd') && !rbm1107.includes('closeEntryAd'), '');
+  check('v1.10.7 (web): go() pinta la sección antes del flotante y nada se compuerta en su cierre', html.includes("if(view==='negocios'){ if(bizScreen==='detail') bizDetailStale = true; renderNegocios();") && html.includes('entryAdPreloadPending = entry;') && html.includes('if(entryAdPreloadPending){ const e = entryAdPreloadPending; entryAdPreloadPending = null; preloadEntryAdNext(e); }') && html.includes('function preloadEntryAdNext(entry){'), '');
+  check('v1.10.7 (web): Viajes y Mandados también cargan en paralelo detrás del flotante', html.includes('const viajesBoot1107 = await Promise.all([') && html.includes('const mandBoot1107 = await Promise.all(['), '');
+  await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: true }); // se deja como estaba
 
 
   console.log('== Listados ==');

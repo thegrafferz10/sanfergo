@@ -1707,7 +1707,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.6' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.7' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2259,11 +2259,62 @@ async function api(req, res, pathname) {
     try { const e = JSON.parse(a.entries || 'null'); if (Array.isArray(e) && e.length) return e.filter(x => AD_ENTRIES.includes(x)); } catch (e) {}
     return AD_ENTRIES.slice(); // anuncios viejos (sin entradas): rotan en todas
   }
+  // v1.10.7: contrato de medios de un anuncio app-wide (tabla ads).
+  // Causa del carrusel en blanco (foto del usuario 2026-12-11): el
+  // anuncio horizontal guardaba su imagen SOLO en banner_image, con
+  // image=NULL y format=NULL (slot panel del admin), y las fotos solo
+  // se servían por /api/admin/ad-photos (403 para un cliente normal,
+  // tras el aligeramiento v1.10.5). Un cliente que lee `image` (el
+  // campo histórico) pintaba la caja beige vacía con puntos. Ahora
+  // TODO anuncio trae campos explícitos por superficie y `image`
+  // SIEMPRE trae una imagen usable (alias del banner en horizontal,
+  // para clientes viejos); la superficie manda por format/campo:
+  //   carrusel Negocios/chofer: carousel_image (= banner_image)
+  //   flotante de entrada:      entry_image  (= vertical_image)
+  //   inicio:                   home_image   (solo vertical Premium)
+  //   foto perezosa cliente:    photo_url -> GET /api/ad-photos?ids=
+  // OJO: en un horizontal, image es alias del banner SOLO para
+  // compatibilidad; NO es vertical (vertical_image/entry_image van
+  // en null y /api/entry-ad sigue filtrando la fila cruda, así el
+  // horizontal nunca rota como flotante).
   function adWithBusiness(a) {
     if (!a) return null;
     let businessName = null;
     if (a.business_id) { const b = db.prepare('SELECT name FROM businesses WHERE id=?').get(a.business_id); businessName = b ? b.name : null; }
-    return { ...a, entries: adEntries(a), business_name: businessName };
+    const vertical = (a.format === 'vertical' || !a.format) ? (a.image || null) : null;
+    const horizontal = a.banner_image || null;
+    const format = a.format || (horizontal && !vertical ? 'horizontal' : (vertical && !horizontal ? 'vertical' : null));
+    return { ...a, format,
+      image: vertical || horizontal, banner_image: horizontal,
+      vertical_image: vertical, horizontal_image: horizontal,
+      carousel_image: horizontal, entry_image: vertical,
+      home_image: a.format === 'vertical' ? vertical : null,
+      video: a.video || null, video_poster: vertical,
+      has_image: !!(vertical || horizontal), has_banner_image: !!horizontal,
+      has_video: !!a.video,
+      photo_url: '/api/ad-photos?ids=' + a.id,
+      entries: adEntries(a), business_name: businessName };
+  }
+  // v1.10.7: mismo contrato para la publicidad propia del negocio
+  // (tabla business_ads: UNA imagen en `image` según format, o el
+  // video). El banner del perfil ahora también trae banner_image /
+  // horizontal_image / carousel_image; el popup trae vertical_image /
+  // entry_image y video_poster (null en video: no hay póster guardado,
+  // el cliente pinta el video o nada, nunca una caja vacía).
+  function bizAdPublic(ba) {
+    if (!ba) return null;
+    const fmt = ba.format || 'horizontal';
+    const img = ba.image || null;
+    const vertical = fmt === 'vertical' ? img : null;
+    const horizontal = fmt === 'horizontal' ? img : null;
+    return { ...ba, format: fmt, image: img,
+      banner_image: horizontal, vertical_image: vertical,
+      horizontal_image: horizontal, carousel_image: horizontal,
+      entry_image: vertical, home_image: vertical,
+      video: ba.video || null, video_poster: vertical,
+      has_image: !!img, has_banner_image: !!horizontal,
+      has_video: !!ba.video,
+      photo_url: '/api/business-ad-photos?ids=' + ba.id };
   }
   // v1.6.8: un anuncio de un negocio sale en toda la app (carrusel,
   // flotante de entrada, inicio) si está aprobado y el negocio es
@@ -2283,7 +2334,40 @@ async function api(req, res, pathname) {
     return businessIsPremium(b);
   }
   if (pathname === '/api/ads') {
-    return send(res, 200, { ok: true, ads: db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id DESC').all().filter(adVisibleAppWide).map(adWithBusiness) });
+    // v1.10.7: ?surface=carousel|home|entry recorta los medios que
+    // esa superficie no usa (el payload completo traía vertical +
+    // banner + video en base64 y competía con la carga de Negocios
+    // detrás del flotante). Sin surface: payload completo de siempre.
+    const surface = String(q.get('surface') || '');
+    let ads = db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id DESC').all().filter(adVisibleAppWide).map(adWithBusiness);
+    if (surface === 'carousel') ads = ads.filter(a => a.carousel_image).map(a => ({ ...a, image: a.carousel_image, vertical_image: null, entry_image: null, home_image: null, video: null, video_poster: null }));
+    else if (surface === 'home') ads = ads.filter(a => a.home_image && a.business_id).map(a => ({ ...a, banner_image: null, horizontal_image: null, carousel_image: null, video: null }));
+    else if (surface === 'entry') ads = ads.filter(a => a.entry_image).map(a => ({ ...a, banner_image: null, horizontal_image: null, carousel_image: null, video: null }));
+    return send(res, 200, { ok: true, ads });
+  }
+  // v1.10.7: fotos de anuncios app-wide para un cliente NORMAL (antes
+  // solo existía /api/admin/ad-photos, 403 sin admin: un cliente que
+  // pidiera la foto perezosa se quedaba con la caja en blanco). Solo
+  // anuncios activos y visibles en toda la app; sin ids, todos ellos.
+  if (pathname === '/api/ad-photos') {
+    const ids = parseIdsParam(q, body);
+    let rows = db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id DESC').all().filter(adVisibleAppWide);
+    if (ids.length) rows = rows.filter(a => ids.includes(a.id));
+    return send(res, 200, { ok: true, ads: rows.map(a => { const p = adWithBusiness(a);
+      return { id: p.id, format: p.format, image: p.image, banner_image: p.banner_image,
+        vertical_image: p.vertical_image, horizontal_image: p.horizontal_image,
+        carousel_image: p.carousel_image, entry_image: p.entry_image,
+        home_image: p.home_image, video: p.video, video_poster: p.video_poster,
+        has_image: p.has_image, has_banner_image: p.has_banner_image, has_video: p.has_video }; }) });
+  }
+  // v1.10.7: fotos de la publicidad propia aprobada (perfil: banner /
+  // popup / video) para un cliente normal; la de admin sigue igual.
+  if (pathname === '/api/business-ad-photos') {
+    const ids = parseIdsParam(q, body);
+    if (!ids.length) return send(res, 200, { ok: true, ads: [] });
+    const rows = db.prepare(`SELECT * FROM business_ads WHERE status='aprobado' AND id IN (${inPlaceholders(ids)})`).all(...ids);
+    const byId = new Map(rows.map(r => [r.id, bizAdPublic(r)]));
+    return send(res, 200, { ok: true, ads: ids.filter(id => byId.has(id)).map(id => byId.get(id)) });
   }
   if (pathname === '/api/entry-ad') {
     const entry = String(q.get('entry') || 'viajes');
@@ -2506,13 +2590,13 @@ async function api(req, res, pathname) {
     // perfil; la horizontal sale como banner dentro del perfil.
     // (v1.6.8) Bienvenida al azar: si el negocio tiene vertical Y video,
     // cada vez que se abre el perfil se sortea UNO solo (nunca los dos).
-    out.approved_ad_popup = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY RANDOM() LIMIT 1`).get(b.id) || null;
+    out.approved_ad_popup = bizAdPublic(db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY RANDOM() LIMIT 1`).get(b.id) || null);
     // (v1.7.2) Todos los anuncios de popup aprobados (vertical + video):
     // el cliente sortea uno en CADA apertura del perfil. Antes el
     // servidor sorteaba uno solo por carga y el caché (v1.7.0) lo
     // congelaba, así el video nunca salía al entrar y salir del perfil.
-    out.approved_ad_popups = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY id`).all(b.id);
-    out.approved_ad_banner = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format='horizontal' ORDER BY id DESC LIMIT 1`).get(b.id) || null;
+    out.approved_ad_popups = db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format IN ('vertical','video') ORDER BY id`).all(b.id).map(bizAdPublic);
+    out.approved_ad_banner = bizAdPublic(db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status='aprobado' AND format='horizontal' ORDER BY id DESC LIMIT 1`).get(b.id) || null);
     // (v1.6.9) Formatos con anuncio activo: la pantalla de subir
     // publicidad avisa debajo de cada tarjeta si ya hay uno en ese
     // formato (en Free, subir otro lo reemplaza).
@@ -3112,7 +3196,7 @@ async function api(req, res, pathname) {
       const adsId = publishBizAdAppWide(ad);
       if (adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, ad.id);
     }
-    return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid), replaced });
+    return send(res, 200, { ok: true, ad: bizAdPublic(db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid)), replaced });
   }
   if (pathname === '/api/admin-business-ads') {
     const a = accountFromToken(q.get('token') || body.token);
@@ -3176,7 +3260,7 @@ async function api(req, res, pathname) {
       // aprobada del mismo formato haya vuelto a publicarse.
       db.prepare(`UPDATE business_ads SET status='rechazado', ads_id=NULL WHERE id=?`).run(ba.id);
     }
-    return send(res, 200, { ok: true, ad: db.prepare('SELECT * FROM business_ads WHERE id=?').get(ba.id) });
+    return send(res, 200, { ok: true, ad: bizAdPublic(db.prepare('SELECT * FROM business_ads WHERE id=?').get(ba.id)) });
   }
   // ---- Apartados del menú (v1.6.0): mover un producto/servicio de apartado ----
   // El apartado nace al subir el platillo con su nombre (el formulario
