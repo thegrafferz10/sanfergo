@@ -74,6 +74,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib'); // v1.10.5: gzip en send() para las listas del admin
 const { DatabaseSync } = require('node:sqlite');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -495,6 +496,27 @@ addCol('businesses', 'promo_cita_30_until', 'TEXT'); // v1.10.4: hasta cuándo d
 addCol('requests', 'promo_credit_id', 'INTEGER'); // v1.10.4: crédito de promo cita apartado/usado en este servicio
 addCol('requests', 'promo_discount', 'REAL'); // v1.10.4: lo que cubre SanFerGo (min($30, precio))
 addCol('requests', 'client_pays', 'REAL'); // v1.10.4: lo que paga el cliente (precio - descuento; el sobrante NO se guarda)
+// v1.10.5: índices para las listas del admin (y consultas frecuentes).
+// CREATE INDEX IF NOT EXISTS: en bases viejas se crean al arrancar, en
+// las nuevas ya existen y no pasa nada. Van DESPUÉS de los addCol para
+// que todas las columnas referenciadas ya existan.
+db.exec(`
+CREATE INDEX IF NOT EXISTS idx_drivers_status ON drivers (status);
+CREATE INDEX IF NOT EXISTS idx_businesses_status ON businesses (status);
+CREATE INDEX IF NOT EXISTS idx_requests_kind_created ON requests (kind, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_requests_driver ON requests (driver_id);
+CREATE INDEX IF NOT EXISTS idx_requests_passenger ON requests (passenger_id);
+CREATE INDEX IF NOT EXISTS idx_accounts_passenger ON accounts (passenger_id);
+CREATE INDEX IF NOT EXISTS idx_accounts_driver ON accounts (driver_id);
+CREATE INDEX IF NOT EXISTS idx_payment_claims_driver ON payment_claims (kind, status, driver_id);
+CREATE INDEX IF NOT EXISTS idx_payment_claims_business ON payment_claims (kind, status, business_id);
+CREATE INDEX IF NOT EXISTS idx_promo_credits_business_status ON promo_credits (business_id, status);
+CREATE INDEX IF NOT EXISTS idx_business_products_business ON business_products (business_id);
+CREATE INDEX IF NOT EXISTS idx_business_services_business ON business_services (business_id);
+CREATE INDEX IF NOT EXISTS idx_business_photos_business ON business_photos (business_id);
+CREATE INDEX IF NOT EXISTS idx_business_ads_business ON business_ads (business_id);
+CREATE INDEX IF NOT EXISTS idx_ads_active ON ads (active);
+`);
 
 // ---- Cuentas e inicio de sesión (desde v1.2.0) ----
 // Contraseñas con scrypt (nunca en texto plano). La sesión es un token
@@ -896,6 +918,15 @@ function maybeEarnReferral(r){
 
 function send(res, code, obj) {
   const body = JSON.stringify(obj);
+  // v1.10.5: gzip cuando el cliente lo acepta y el cuerpo pasa de
+  // 2 KB (las listas del admin bajan de MB a KB); si no, igual que antes.
+  const ae = res.req && res.req.headers ? String(res.req.headers['accept-encoding'] || '') : '';
+  if (ae.includes('gzip') && Buffer.byteLength(body) > 2048) {
+    const gz = zlib.gzipSync(body, { level: 6 });
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding' });
+    res.end(gz);
+    return;
+  }
   res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
   res.end(body);
 }
@@ -1118,6 +1149,162 @@ function publicBusinessLight(b) {
     products: (full.products || []).map(p => ({ ...p, image: null, has_image: !!p.image })),
     services: (full.services || []).map(s => ({ ...s, image: null, has_image: !!s.image })),
     photos: [], photos_count: (full.photos || []).length };
+}
+
+// ---- v1.10.5: listas LIGERAS del admin ----
+// El panel bajaba decenas de MB: cada lista traía las fotos base64 de
+// TODOS (selfies, portadas, productos, galería, anuncios) y consultas
+// N+1 por fila. Ahora las listas traen solo metadatos + banderas
+// has_*; las fotos se piden aparte por ids (máx. 50) cuando la
+// pantalla las necesita. publicDriver/publicBusiness NO cambian:
+// siguen completos para respuestas de una sola fila / acciones.
+function adminPageParams(q, body, defaultLimit) {
+  const rawQ = q.get('q') != null ? q.get('q') : (body ? body.q : null);
+  const rawLimit = q.get('limit') != null ? q.get('limit') : (body ? body.limit : null);
+  const rawOffset = q.get('offset') != null ? q.get('offset') : (body ? body.offset : null);
+  let limit = defaultLimit != null ? defaultLimit : null;
+  if (rawLimit != null && String(rawLimit).trim() !== '') {
+    const n = parseInt(rawLimit, 10);
+    if (Number.isFinite(n)) limit = Math.min(500, Math.max(1, n));
+  }
+  let offset = 0;
+  if (rawOffset != null && String(rawOffset).trim() !== '') {
+    const n = parseInt(rawOffset, 10);
+    if (Number.isFinite(n)) offset = Math.max(0, n);
+  }
+  return { search: String(rawQ || '').trim(), limit, offset };
+}
+function likePattern(search) {
+  return '%' + String(search).replace(/[\\%_]/g, ch => '\\' + ch) + '%';
+}
+function parseIdsParam(q, body) {
+  let raw = q.get('ids') != null ? q.get('ids') : (body ? body.ids : null);
+  if (Array.isArray(raw)) raw = raw.join(',');
+  const seen = new Set(); const ids = [];
+  for (const part of String(raw || '').split(',')) {
+    const n = parseInt(part, 10);
+    if (Number.isFinite(n) && n > 0 && !seen.has(n)) { seen.add(n); ids.push(n); }
+    if (ids.length >= 50) break;
+  }
+  return ids;
+}
+function inPlaceholders(ids) { return ids.map(() => '?').join(','); }
+// Estadísticas de choferes EN LOTE (antes: 3 consultas por chofer).
+function driverStatsMap(ids) {
+  const map = new Map();
+  for (const id of ids) map.set(id, { services_done: 0, taxi_runs_total: 0, taxi_runs_today: 0 });
+  if (!ids.length) return map;
+  const ph = inPlaceholders(ids);
+  for (const r of db.prepare(`SELECT driver_id, COUNT(*) c FROM requests WHERE driver_id IN (${ph}) AND status IN ('aceptado','finalizado') GROUP BY driver_id`).all(...ids)) {
+    const e = map.get(r.driver_id); if (e) e.services_done = r.c;
+  }
+  for (const r of db.prepare(`SELECT driver_id, COUNT(*) total, SUM(CASE WHEN substr(datetime(created_at,'-6 hours'),1,10)=? THEN 1 ELSE 0 END) today FROM taxi_runs WHERE driver_id IN (${ph}) GROUP BY driver_id`).all(todayStr(), ...ids)) {
+    const e = map.get(r.driver_id); if (e) { e.taxi_runs_total = r.total; e.taxi_runs_today = r.today || 0; }
+  }
+  return map;
+}
+// Reclamos de pago pendientes EN LOTE (el más reciente por id, igual
+// que pendingClaimFor de una sola fila).
+function pendingClaimsMap(kind, ids) {
+  const map = new Map();
+  if (!ids.length) return map;
+  const col = kind === 'driver' ? 'driver_id' : 'business_id';
+  const rows = db.prepare(`SELECT * FROM payment_claims WHERE kind=? AND status='pendiente' AND ${col} IN (${inPlaceholders(ids)}) ORDER BY id DESC`).all(kind, ...ids);
+  for (const r of rows) if (!map.has(r[col])) map.set(r[col], r);
+  return map;
+}
+// Estadísticas de la promo cita EN LOTE (igual que promoStatsForBusiness).
+function promoStatsMap(ids) {
+  const map = new Map();
+  for (const id of ids) map.set(id, { granted: 0, available: 0, reserved: 0, used: 0, revoked: 0 });
+  if (!ids.length) return map;
+  const rows = db.prepare(`SELECT business_id, status, COUNT(*) c FROM promo_credits WHERE business_id IN (${inPlaceholders(ids)}) GROUP BY business_id, status`).all(...ids);
+  for (const r of rows) {
+    const e = map.get(r.business_id); if (!e) continue;
+    if (r.status === 'available' || r.status === 'reserved' || r.status === 'used' || r.status === 'revoked') e[r.status] = r.c;
+    e.granted += r.c;
+  }
+  return map;
+}
+// Colecciones de negocios EN LOTE (nombres en orden de creación).
+function businessCollectionsMap(ids) {
+  const map = new Map();
+  for (const id of ids) map.set(id, []);
+  if (!ids.length) return map;
+  const rows = db.prepare(`SELECT business_id, name FROM business_collections WHERE business_id IN (${inPlaceholders(ids)}) ORDER BY id ASC`).all(...ids);
+  for (const r of rows) { const e = map.get(r.business_id); if (e) e.push(r.name); }
+  return map;
+}
+// Fila ligera de chofer: todos los campos de publicDriver menos las
+// fotos (selfie/vehicle_photo van en null + has_*).
+const ADMIN_DRIVER_COLS = `id, name, phone, vehicle, unit, online, plan, subscription_until,
+  subscription_start, is_blocked, block_reason, blocked_at, status, reject_reason, created_at,
+  (selfie IS NOT NULL AND selfie <> '') AS has_selfie,
+  (vehicle_photo IS NOT NULL AND vehicle_photo <> '') AS has_vehicle_photo`;
+function publicDriverLight(d, stats) {
+  if (!d) return null;
+  const st = stats || { services_done: 0, taxi_runs_total: 0, taxi_runs_today: 0 };
+  return { id: d.id, name: d.name, phone: d.phone, vehicle: d.vehicle, unit: d.unit,
+    online: d.online, plan: d.plan, subscription_until: d.subscription_until,
+    subscription_start: d.subscription_start != null ? d.subscription_start : null,
+    is_blocked: d.is_blocked, block_reason: d.block_reason, blocked_at: d.blocked_at,
+    status: d.status, reject_reason: d.reject_reason != null ? d.reject_reason : null,
+    created_at: d.created_at,
+    selfie: null, vehicle_photo: null,
+    has_selfie: !!d.has_selfie, has_vehicle_photo: !!d.has_vehicle_photo,
+    services_done: st.services_done, taxi_runs_total: st.taxi_runs_total, taxi_runs_today: st.taxi_runs_today,
+    subscription_price: SUB_PLANS.weekly.price,
+    subscription_price_monthly: SUB_PLANS.monthly.price,
+    subscription_price_yearly: SUB_PLANS.yearly.price };
+}
+// Fila ligera de negocio para el admin: escalares + conteos, SIN
+// arreglos de productos/servicios/fotos ni portada/logo en base64.
+const ADMIN_BUSINESS_COLS = `b.id, b.owner_account_id, b.name, b.type, b.description, b.whatsapp,
+  b.status, b.open, b.open_manual_at, b.category, b.colony, b.schedule, b.delivery_fee,
+  b.views, b.premium_until, b.created_at, b.style, b.accent_color, b.lat, b.lng,
+  b.promo_cita_30, b.promo_cita_30_until,
+  (b.photo IS NOT NULL AND b.photo <> '') AS has_photo,
+  (b.logo IS NOT NULL AND b.logo <> '') AS has_logo,
+  (SELECT COUNT(*) FROM business_follows bf WHERE bf.business_id=b.id) AS followers,
+  (SELECT COUNT(*) FROM business_likes bl WHERE bl.business_id=b.id) AS likes,
+  (SELECT COUNT(*) FROM business_products bp WHERE bp.business_id=b.id) AS products_count,
+  (SELECT COUNT(*) FROM business_services bs WHERE bs.business_id=b.id) AS services_count,
+  (SELECT COUNT(*) FROM business_photos bph WHERE bph.business_id=b.id) AS photos_count`;
+function publicBusinessAdminLight(b, extras) {
+  if (!b) return null;
+  const premium = businessIsPremium(b);
+  const effectiveOpen = bizEffectiveOpen(b);
+  const ex = extras || {};
+  return { id: b.id, owner_account_id: b.owner_account_id, name: b.name, type: b.type,
+    description: b.description, whatsapp: b.whatsapp, status: b.status,
+    category: b.category != null ? b.category : null, colony: b.colony != null ? b.colony : null,
+    schedule: b.schedule != null ? b.schedule : null,
+    delivery_fee: b.delivery_fee != null ? b.delivery_fee : null,
+    views: b.views != null ? b.views : 0, premium_until: b.premium_until || null,
+    created_at: b.created_at, style: b.style != null ? b.style : null,
+    accent_color: b.accent_color != null ? b.accent_color : null,
+    lat: b.lat != null ? b.lat : null, lng: b.lng != null ? b.lng : null,
+    latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
+    open_manual_at: b.open_manual_at != null ? b.open_manual_at : null,
+    photo: null, logo: null, has_photo: !!b.has_photo, has_logo: !!b.has_logo,
+    open: effectiveOpen, open_manual: effectiveOpen,
+    is_premium: premium ? 1 : 0, premium_badge: premium ? '★ Premium · Verificado' : null,
+    promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null,
+    followers: b.followers || 0, likes: b.likes || 0,
+    collections: ex.collections || [],
+    products_count: b.products_count || 0, services_count: b.services_count || 0,
+    photos_count: b.photos_count || 0,
+    payment_claim: ex.payment_claim || null,
+    promo_stats: ex.promo_stats || { granted: 0, available: 0, reserved: 0, used: 0, revoked: 0 } };
+}
+function adminBusinessList(rows) {
+  const ids = rows.map(b => b.id);
+  const claims = pendingClaimsMap('business', ids);
+  const promos = promoStatsMap(ids);
+  const colls = businessCollectionsMap(ids);
+  return rows.map(b => publicBusinessAdminLight(b, {
+    collections: colls.get(b.id) || [], payment_claim: claims.get(b.id) || null,
+    promo_stats: promos.get(b.id) }));
 }
 function businessMonthCount(bid) {
   const since = new Date(); since.setDate(1); since.setHours(0, 0, 0, 0);
@@ -1510,7 +1697,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.4' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.5' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1734,16 +1921,30 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin/trips') {
     const a = accountFromToken(q.get('token') || body.token);
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const rows = db.prepare(`SELECT id, kind, passenger_id, passenger_name, passenger_phone,
-      origin_zone, origin_detail, dest_zone, dest_detail, distance_km, eta_minutes,
-      price, final_price, payment_method, status, trip_stage, trip_started_at, finished_at,
-      driver_id, driver_name, driver_phone, driver_unit, driver_vehicle, is_free_trip, promo_credit_id, promo_discount, client_pays, created_at
-      FROM requests WHERE kind='viaje' ORDER BY created_at DESC, id DESC`).all();
-    const trips = rows.map(r => ({
-      ...decorateRequest(r),
-      passenger_name: r.passenger_name || (r.passenger_id ? (db.prepare('SELECT name FROM passengers WHERE id=?').get(r.passenger_id) || {}).name : null) || 'Pasajero',
-      driver_name: r.driver_name || (r.driver_id ? (db.prepare('SELECT name FROM drivers WHERE id=?').get(r.driver_id) || {}).name : null) || null,
-    }));
+    // v1.10.5: paginado (limit 100 por defecto, tope 500) y nombres
+    // por LEFT JOIN, sin consultas por fila.
+    const pg = adminPageParams(q, body, 100);
+    const rows = db.prepare(`SELECT r.id, r.kind, r.passenger_id, r.passenger_name, r.passenger_phone,
+      r.origin_zone, r.origin_detail, r.dest_zone, r.dest_detail, r.distance_km, r.eta_minutes,
+      r.price, r.final_price, r.payment_method, r.status, r.trip_stage, r.trip_started_at, r.finished_at,
+      r.driver_id, r.driver_name, r.driver_phone, r.driver_unit, r.driver_vehicle, r.is_free_trip, r.promo_credit_id, r.promo_discount, r.client_pays, r.created_at,
+      p.name AS _passenger_join_name, d.name AS _driver_join_name, b.name AS promo_business_name
+      FROM requests r
+      LEFT JOIN passengers p ON p.id=r.passenger_id
+      LEFT JOIN drivers d ON d.id=r.driver_id
+      LEFT JOIN promo_credits pc ON pc.id=r.promo_credit_id
+      LEFT JOIN businesses b ON b.id=pc.business_id
+      WHERE r.kind='viaje' ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`).all(pg.limit, pg.offset);
+    const trips = rows.map(r => {
+      const { _passenger_join_name, _driver_join_name, ...rest } = r;
+      return { ...rest,
+        promo_credit_id: r.promo_credit_id != null ? r.promo_credit_id : null,
+        promo_discount: r.promo_discount != null ? r.promo_discount : null,
+        client_pays: r.client_pays != null ? r.client_pays : null,
+        promo_business_name: r.promo_business_name || null,
+        passenger_name: r.passenger_name || _passenger_join_name || 'Pasajero',
+        driver_name: r.driver_name || _driver_join_name || null };
+    });
     const requested = db.prepare(`SELECT COUNT(*) c FROM requests WHERE kind='viaje'`).get().c;
     const accepted = db.prepare(`SELECT COUNT(*) c FROM requests WHERE kind='viaje' AND status IN ('aceptado','finalizado')`).get().c;
     return send(res, 200, { ok: true, requested, accepted, trips });
@@ -2094,7 +2295,27 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-ads') {
     const a = accountFromToken(q.get('token') || body.token);
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    return send(res, 200, { ok: true, ads: db.prepare('SELECT * FROM ads ORDER BY id DESC').all().map(adWithBusiness) });
+    // v1.10.5: ligero, sin imágenes/video en base64 (van por
+    // /api/admin/ad-photos cuando la pantalla las necesita).
+    const rows = db.prepare(`SELECT ads.id, ads.title, ads.text, ads.business_id, ads.label, ads.entries,
+      ads.active, ads.created_at, ads.format, b.name AS business_name,
+      (ads.image IS NOT NULL AND ads.image <> '') AS has_image,
+      (ads.banner_image IS NOT NULL AND ads.banner_image <> '') AS has_banner_image,
+      (ads.video IS NOT NULL AND ads.video <> '') AS has_video
+      FROM ads LEFT JOIN businesses b ON b.id=ads.business_id ORDER BY ads.id DESC`).all();
+    const ads = rows.map(r => ({ ...r, image: null, banner_image: null, video: null,
+      has_image: !!r.has_image, has_banner_image: !!r.has_banner_image, has_video: !!r.has_video,
+      entries: adEntries(r), business_name: r.business_name || null }));
+    return send(res, 200, { ok: true, ads, total: ads.length });
+  }
+  if (pathname === '/api/admin/ad-photos') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const ids = parseIdsParam(q, body);
+    if (!ids.length) return send(res, 200, { ok: true, ads: [] });
+    const rows = db.prepare(`SELECT id, image, banner_image FROM ads WHERE id IN (${inPlaceholders(ids)})`).all(...ids);
+    const byId = new Map(rows.map(r => [r.id, r]));
+    return send(res, 200, { ok: true, ads: ids.filter(id => byId.has(id)).map(id => byId.get(id)) });
   }
   if (pathname === '/api/create-ad') {
     const a = accountFromToken(body.token);
@@ -2228,8 +2449,11 @@ async function api(req, res, pathname) {
     // negocio en Administrar aunque esté suspendido, para no perderla
     // al guardar la ficha.
     let rows;
-    if (a) rows = db.prepare(`SELECT * FROM businesses WHERE status='activo' OR owner_account_id=? ORDER BY id ASC`).all(a.id);
-    else rows = db.prepare(`SELECT * FROM businesses WHERE status='activo' ORDER BY id ASC`).all();
+    // v1.10.5: el admin recibe negocios de CUALQUIER estado (también
+    // pendiente/suspendido, para las fotos del panel); los demás igual.
+    if (a && a.role === 'admin') rows = db.prepare(`SELECT id, photo, logo FROM businesses ORDER BY id ASC`).all();
+    else if (a) rows = db.prepare(`SELECT id, photo, logo FROM businesses WHERE status='activo' OR owner_account_id=? ORDER BY id ASC`).all(a.id);
+    else rows = db.prepare(`SELECT id, photo, logo FROM businesses WHERE status='activo' ORDER BY id ASC`).all();
     if (ids.length) rows = rows.filter(b => ids.includes(b.id));
     return send(res, 200, { ok: true, businesses: rows.map(b => ({
       id: b.id, photo: b.photo || null, logo: b.logo || null,
@@ -2361,14 +2585,36 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-business-requests') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const list = db.prepare(`SELECT * FROM businesses WHERE status='pendiente' ORDER BY id ASC`).all().map(publicBusiness);
-    return send(res, 200, { ok: true, businesses: list });
+    // v1.10.5: ligero (sin fotos ni catálogo); el catálogo va por
+    // /api/admin/business-catalog y las fotos por /api/business-photos.
+    const rows = db.prepare(`SELECT ${ADMIN_BUSINESS_COLS} FROM businesses b WHERE b.status='pendiente' ORDER BY b.id ASC`).all();
+    return send(res, 200, { ok: true, businesses: adminBusinessList(rows), total: rows.length });
   }
   if (pathname === '/api/admin-businesses') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const list = db.prepare('SELECT * FROM businesses ORDER BY id DESC').all().map(b => ({ ...publicBusiness(b), payment_claim: pendingClaimFor('business', b.id), promo_stats: promoStatsForBusiness(b.id) }));
-    return send(res, 200, { ok: true, businesses: list });
+    const rows = db.prepare(`SELECT ${ADMIN_BUSINESS_COLS} FROM businesses b ORDER BY b.id DESC`).all();
+    return send(res, 200, { ok: true, businesses: adminBusinessList(rows), total: rows.length });
+  }
+  // v1.10.5: catálogo de UN negocio para el admin, cualquier estado
+  // (activo/pendiente/suspendido), sin imágenes (solo has_image).
+  if (pathname === '/api/admin/business-catalog') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const bid = q.get('id') != null ? q.get('id') : body.id;
+    if (!validId(bid)) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    const b = db.prepare('SELECT id, name, type, status, premium_until FROM businesses WHERE id=?').get(bid);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    const products = db.prepare(`SELECT id, business_id, name, price, available, description, section, created_at,
+      (image IS NOT NULL AND image <> '') AS has_image
+      FROM business_products WHERE business_id=? ORDER BY id ASC`).all(b.id)
+      .map(r => ({ ...r, image: null, has_image: !!r.has_image }));
+    const services = db.prepare(`SELECT id, business_id, name, price, duration_minutes, available, description, section, created_at,
+      (image IS NOT NULL AND image <> '') AS has_image
+      FROM business_services WHERE business_id=? ORDER BY id ASC`).all(b.id)
+      .map(r => ({ ...r, image: null, has_image: !!r.has_image }));
+    return send(res, 200, { ok: true, business: { id: b.id, name: b.name, type: b.type, status: b.status,
+      is_premium: businessIsPremium(b) ? 1 : 0, premium_until: b.premium_until || null, products, services } });
   }
   // v1.10.4: el admin prende/apaga la promo cita $30 de un negocio
   // (Administrador → Negocios/Tiendas). Apagarla no quita los créditos
@@ -2855,8 +3101,25 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-business-ads') {
     const a = accountFromToken(q.get('token') || body.token);
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const list = db.prepare(`SELECT ba.*, b.name AS business_name FROM business_ads ba LEFT JOIN businesses b ON b.id = ba.business_id ORDER BY ba.id DESC`).all();
-    return send(res, 200, { ok: true, ads: list });
+    // v1.10.5: ligero, sin imagen/video (van por
+    // /api/admin/business-ad-photos).
+    const rows = db.prepare(`SELECT ba.id, ba.business_id, ba.text, ba.status, ba.ads_id, ba.created_at,
+      ba.format, ba.scope, b.name AS business_name,
+      (ba.image IS NOT NULL AND ba.image <> '') AS has_image,
+      (ba.video IS NOT NULL AND ba.video <> '') AS has_video
+      FROM business_ads ba LEFT JOIN businesses b ON b.id = ba.business_id ORDER BY ba.id DESC`).all();
+    const ads = rows.map(r => ({ ...r, image: null, video: null,
+      has_image: !!r.has_image, has_video: !!r.has_video, business_name: r.business_name || null }));
+    return send(res, 200, { ok: true, ads, total: ads.length });
+  }
+  if (pathname === '/api/admin/business-ad-photos') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const ids = parseIdsParam(q, body);
+    if (!ids.length) return send(res, 200, { ok: true, ads: [] });
+    const rows = db.prepare(`SELECT id, image, video FROM business_ads WHERE id IN (${inPlaceholders(ids)})`).all(...ids);
+    const byId = new Map(rows.map(r => [r.id, r]));
+    return send(res, 200, { ok: true, ads: ids.filter(id => byId.has(id)).map(id => byId.get(id)) });
   }
   if (pathname === '/api/set-business-ad-status') {
     const a = accountFromToken(body.token);
@@ -3242,14 +3505,49 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-accounts') {
     const a = accountFromToken(q.get('token') || body.token);
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    return send(res, 200, { ok: true, accounts: db.prepare('SELECT * FROM accounts ORDER BY id DESC').all().map(publicAccount) });
+    // v1.10.5: búsqueda q + paginado opcional (sin limit, todos).
+    const pg = adminPageParams(q, body, null);
+    const where = pg.search ? `WHERE (name LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\')` : '';
+    const params = pg.search ? [likePattern(pg.search), likePattern(pg.search), likePattern(pg.search), likePattern(pg.search)] : [];
+    const total = db.prepare(`SELECT COUNT(*) c FROM accounts ${where}`).get(...params).c;
+    const pageSql = pg.limit != null ? ' LIMIT ? OFFSET ?' : (pg.offset ? ' LIMIT -1 OFFSET ?' : '');
+    const pageParams = pg.limit != null ? [pg.limit, pg.offset] : (pg.offset ? [pg.offset] : []);
+    const accounts = db.prepare(`SELECT id, name, username, phone, email, email_verified, role, status,
+      suspend_reason, passenger_id, driver_id, created_at FROM accounts ${where} ORDER BY id DESC${pageSql}`)
+      .all(...params, ...pageParams).map(publicAccount);
+    return send(res, 200, { ok: true, accounts, total });
   }
   if (pathname === '/api/admin-passengers') {
     const a = accountFromToken(q.get('token') || body.token);
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
     // v1.4.30: cada pasajero trae su cuenta (para buscar por usuario,
     // ver su estado y suspender/bloquear/eliminar/reactivar).
-    return send(res, 200, { ok: true, passengers: db.prepare(`SELECT p.*, a.id AS account_id, a.username AS account_username, COALESCE(a.status,'activo') AS account_status, a.suspend_reason AS account_suspend_reason, a.role AS account_role, CASE WHEN a.driver_id IS NOT NULL THEN 1 ELSE 0 END AS account_has_driver FROM passengers p LEFT JOIN accounts a ON a.passenger_id = p.id ORDER BY p.id DESC`).all() });
+    // v1.10.5: ligero, sin face_photo (va por
+    // /api/admin/passenger-photos), con q + paginado opcional.
+    const pg = adminPageParams(q, body, null);
+    const where = pg.search ? `WHERE (p.name LIKE ? ESCAPE '\\' OR a.username LIKE ? ESCAPE '\\' OR p.phone LIKE ? ESCAPE '\\' OR a.phone LIKE ? ESCAPE '\\')` : '';
+    const params = pg.search ? [likePattern(pg.search), likePattern(pg.search), likePattern(pg.search), likePattern(pg.search)] : [];
+    const total = db.prepare(`SELECT COUNT(*) c FROM passengers p LEFT JOIN accounts a ON a.passenger_id = p.id ${where}`).get(...params).c;
+    const pageSql = pg.limit != null ? ' LIMIT ? OFFSET ?' : (pg.offset ? ' LIMIT -1 OFFSET ?' : '');
+    const pageParams = pg.limit != null ? [pg.limit, pg.offset] : (pg.offset ? [pg.offset] : []);
+    const passengers = db.prepare(`SELECT p.id, p.name, p.phone, p.created_at, p.free_trips,
+      (p.face_photo IS NOT NULL AND p.face_photo <> '') AS has_face_photo,
+      a.id AS account_id, a.username AS account_username, COALESCE(a.status,'activo') AS account_status,
+      a.suspend_reason AS account_suspend_reason, a.role AS account_role,
+      CASE WHEN a.driver_id IS NOT NULL THEN 1 ELSE 0 END AS account_has_driver
+      FROM passengers p LEFT JOIN accounts a ON a.passenger_id = p.id ${where} ORDER BY p.id DESC${pageSql}`)
+      .all(...params, ...pageParams)
+      .map(r => ({ ...r, face_photo: null, has_face_photo: !!r.has_face_photo }));
+    return send(res, 200, { ok: true, passengers, total });
+  }
+  if (pathname === '/api/admin/passenger-photos') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const ids = parseIdsParam(q, body);
+    if (!ids.length) return send(res, 200, { ok: true, passengers: [] });
+    const rows = db.prepare(`SELECT id, face_photo FROM passengers WHERE id IN (${inPlaceholders(ids)})`).all(...ids);
+    const byId = new Map(rows.map(r => [r.id, r]));
+    return send(res, 200, { ok: true, passengers: ids.filter(id => byId.has(id)).map(id => byId.get(id)) });
   }
   // ---- Administrar pasajeros: suspender / bloquear / eliminar / reactivar (v1.4.30) ----
   // Salvaguardas (regla del usuario: sus cuentas nunca se tocan): la
@@ -3298,8 +3596,30 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-drivers') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const drivers = db.prepare('SELECT * FROM drivers ORDER BY id DESC').all().map(d => ({ ...publicDriver(d), payment_claim: pendingClaimFor('driver', d.id) }));
-    return send(res, 200, { ok: true, drivers });
+    // v1.10.5: ligero (fotos por /api/admin/driver-photos), stats y
+    // reclamos en lote, q + paginado opcional (sin limit, todos).
+    const pg = adminPageParams(q, body, null);
+    const where = pg.search ? `WHERE (name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR unit LIKE ? ESCAPE '\\')` : '';
+    const params = pg.search ? [likePattern(pg.search), likePattern(pg.search), likePattern(pg.search)] : [];
+    const total = db.prepare(`SELECT COUNT(*) c FROM drivers ${where}`).get(...params).c;
+    const pageSql = pg.limit != null ? ' LIMIT ? OFFSET ?' : (pg.offset ? ' LIMIT -1 OFFSET ?' : '');
+    const pageParams = pg.limit != null ? [pg.limit, pg.offset] : (pg.offset ? [pg.offset] : []);
+    const rows = db.prepare(`SELECT ${ADMIN_DRIVER_COLS} FROM drivers ${where} ORDER BY id DESC${pageSql}`)
+      .all(...params, ...pageParams);
+    const ids = rows.map(d => d.id);
+    const stats = driverStatsMap(ids);
+    const claims = pendingClaimsMap('driver', ids);
+    const drivers = rows.map(d => ({ ...publicDriverLight(d, stats.get(d.id)), payment_claim: claims.get(d.id) || null }));
+    return send(res, 200, { ok: true, drivers, total });
+  }
+  if (pathname === '/api/admin/driver-photos') {
+    const a = accountFromToken(q.get('token') || body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const ids = parseIdsParam(q, body);
+    if (!ids.length) return send(res, 200, { ok: true, drivers: [] });
+    const rows = db.prepare(`SELECT id, selfie, vehicle_photo FROM drivers WHERE id IN (${inPlaceholders(ids)})`).all(...ids);
+    const byId = new Map(rows.map(r => [r.id, r]));
+    return send(res, 200, { ok: true, drivers: ids.filter(id => byId.has(id)).map(id => byId.get(id)) });
   }
   // (v1.9.2) Reclamos de pago pendientes para el panel del admin:
   // quién dice que ya transfirió (chofer o negocio), plan y cuándo.
@@ -3338,8 +3658,11 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-driver-requests') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const drivers = db.prepare(`SELECT * FROM drivers WHERE status='pendiente' ORDER BY id ASC`).all().map(publicDriver);
-    return send(res, 200, { ok: true, drivers });
+    // v1.10.5: ligero (fotos por /api/admin/driver-photos), stats en lote.
+    const rows = db.prepare(`SELECT ${ADMIN_DRIVER_COLS} FROM drivers WHERE status='pendiente' ORDER BY id ASC`).all();
+    const stats = driverStatsMap(rows.map(d => d.id));
+    const drivers = rows.map(d => publicDriverLight(d, stats.get(d.id)));
+    return send(res, 200, { ok: true, drivers, total: drivers.length });
   }
   if (pathname === '/api/approve-driver') {
     const a = accountFromToken(body.token);
