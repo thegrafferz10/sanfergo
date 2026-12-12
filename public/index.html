@@ -408,15 +408,15 @@ input[type=file]{padding:8px}
    ceñida a la imagen (width:max-content, max-height:56dvh, ~266 px de
    ancho) y el usuario dijo que en la app está súper bien y la web debe
    verse así: por eso ahora es 340 px como en la app. */
-#entry-ad-overlay,#biz-ad-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding-top:7dvh;pointer-events:auto}
-#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:85dvh;overflow-y:auto;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
-#entry-ad-overlay .adfloat img,#biz-ad-popup .adfloat img{width:100%;max-height:none;object-fit:contain;background:#fff;display:block;cursor:pointer}
-#entry-ad-overlay .adfloat video,#biz-ad-popup .adfloat video{width:100%;display:block;background:#000;cursor:pointer}
-#entry-ad-overlay .adx,#biz-ad-popup .adx{position:absolute;top:12px;right:12px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
-#entry-ad-overlay .adfoot,#biz-ad-popup .adfoot{padding:16px}
-#entry-ad-overlay .adfoot .pub,#biz-ad-popup .adfoot .pub{font-size:11px;color:#b45309;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
-#entry-ad-overlay .adfoot h2,#biz-ad-popup .adfoot h2{font-size:22px;margin-top:2px}
-#entry-ad-overlay .adfoot .btn,#biz-ad-popup .adfoot .btn{background:#14532d;margin-top:10px}
+#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding-top:7dvh;pointer-events:auto}
+#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:85dvh;overflow-y:auto;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#entry-ad-overlay .adfloat img,#biz-ad-popup .adfloat img,#biz-ad-config-popup .adfloat img{width:100%;max-height:none;object-fit:contain;background:#fff;display:block;cursor:pointer}
+#entry-ad-overlay .adfloat video,#biz-ad-popup .adfloat video,#biz-ad-config-popup .adfloat video{width:100%;display:block;background:#000;cursor:pointer}
+#entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx{position:absolute;top:12px;right:12px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
+#entry-ad-overlay .adfoot,#biz-ad-popup .adfoot,#biz-ad-config-popup .adfoot{padding:16px}
+#entry-ad-overlay .adfoot .pub,#biz-ad-popup .adfoot .pub,#biz-ad-config-popup .adfoot .pub{font-size:11px;color:#b45309;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+#entry-ad-overlay .adfoot h2,#biz-ad-popup .adfoot h2,#biz-ad-config-popup .adfoot h2{font-size:22px;margin-top:2px}
+#entry-ad-overlay .adfoot .btn,#biz-ad-popup .adfoot .btn,#biz-ad-config-popup .adfoot .btn{background:#14532d;margin-top:10px}
 /* (v1.7.3) Bienvenida estilo NIVO, aprobado por el usuario: botones
    BLANCOS, imagen vertical más chica y pie con icono de tienda. Solo el
    popup propio (#biz-ad-popup): las reglas compartidas de arriba quedan
@@ -745,7 +745,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.10'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.11'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -8260,7 +8260,7 @@ function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail
   closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
   // diálogos de edición empiezan cerrados.
-  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; bizAskCollection = false; bizPresetCollection = null; bizProfileShowAddPhoto = null; bizProductScreen = null; bizDetailStale = true; go('negocios'); }
+  bizGearOpen = false; bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdPopupShownFor = null; bizAdConfigPopupShownFor = null; bizProfileEditDesc = false; bizProfileEditContact = false; bizProfileEditSchedule = false; bizPinPending = null; bizAskCollection = false; bizPresetCollection = null; bizProfileShowAddPhoto = null; bizProductScreen = null; bizDetailStale = true; go('negocios'); }
 // (v1.6.2) "Administrar" va directo al perfil del negocio, sin la pantalla
 // intermedia: con 1 negocio abre su perfil; sin negocio abre el registro;
 // con varios muestra la lista para elegir (y ahí "Administrar" también
@@ -8911,7 +8911,7 @@ async function renderBizDetail(force){
     // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
     // Premium): la vertical o el video de inicio salen como popup, una
     // sola vez por cada vez que se abre el perfil (no en cada repintado).
-    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } }
+    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } } bizMaybeAdConfigPopup(cached);
     paintBizDetail(cached);
     return;
   }
@@ -8922,7 +8922,7 @@ async function renderBizDetail(force){
   // se borró en otra pantalla o dispositivo, desaparece solo.
   if(cached && bizDetailStale && bizScreen === 'detail'){
     if(!document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"></div>';
-    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } }
+    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } } bizMaybeAdConfigPopup(cached);
     paintBizDetail(cached);
   }
   if(!cached && !document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"><p class="muted mt">Cargando…</p></div>';
@@ -8936,7 +8936,7 @@ async function renderBizDetail(force){
     // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
     // Premium): la vertical o el video de inicio salen como popup, una
     // sola vez por cada vez que se abre el perfil (no en cada repintado).
-    if(bizAdPopupShownFor !== b.id){ const pop = bizPickAdPopup(b); if(pop){ bizAdPopupShownFor = b.id; bizShowOwnAdPopup(pop, b); } }
+    if(bizAdPopupShownFor !== b.id){ const pop = bizPickAdPopup(b); if(pop){ bizAdPopupShownFor = b.id; bizShowOwnAdPopup(pop, b); } } bizMaybeAdConfigPopup(b);
     if(bizScreen !== 'detail' || bizCurrent !== id) return;
     if(!document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"></div>';
     paintBizDetail(b);
@@ -8956,6 +8956,38 @@ async function renderBizDetail(force){
 // quedaba congelado en la primera carga y el video nunca salía). Si
 // solo hay uno, sale ese; si no hay, no hay popup. Con cliente viejo
 // (sin el arreglo) se usa el sorteo único del servidor como respaldo.
+// v1.10.11 (usuario): dueña sin anuncio vertical → aviso COMO ANUNCIO
+// flotante (estilo flotante de entrada: SanFerGo, PUBLICIDAD, X) al
+// entrar a su negocio. X cierra y vuelve la próxima entrada hasta que
+// suba su vertical. Cliente/admin jamás lo ve.
+var bizAdConfigPopupShownFor = null;
+function bizOpenAdConfig(){
+  bizAdStep = 1; bizAdText = ''; bizAdPhoto = null; bizAdVideo = null;
+  bizAdFormat = 'vertical'; bizScreen = 'ad'; bizAdOpen = true; bizGearOpen = false;
+  closeBizAdConfigPopup(); renderNegocios();
+}
+function closeBizAdConfigPopup(){ const ov = document.getElementById('biz-ad-config-popup'); if(ov) ov.remove(); }
+function bizMaybeAdConfigPopup(b){
+  if(!b || bizAdConfigPopupShownFor === b.id) return;
+  const isOwner = !!(myAccount && b.owner_account_id === myAccount.id && b.is_owner);
+  if(!isOwner) return;
+  const hasVertical = b.has_vertical_ad != null ? !!b.has_vertical_ad
+    : (Array.isArray(b.active_ad_formats) ? b.active_ad_formats.includes('vertical') : null);
+  if(hasVertical !== false) return; // con vertical (o sin dato) no se avisa
+  bizAdConfigPopupShownFor = b.id;
+  closeBizAdConfigPopup();
+  const ov = document.createElement('div');
+  ov.id = 'biz-ad-config-popup';
+  ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeBizAdConfigPopup()">✕</button>'
+    + '<div class="adfoot"><div style="font-size:26px;font-weight:900">San<span style="color:#f97316">Fer</span>Go</div>'
+    + '<h2 style="margin-top:10px">📣 Configura tu anuncio</h2>'
+    + '<p class="mt">Tu negocio todavía no tiene anuncio vertical. Súbelo y se mostrará como anuncio flotante cuando los clientes entren a las secciones de la app y a tu perfil. Es gratis.</p>'
+    + '<p class="muted mt">En Configuración → Configurar mi anuncio eliges la foto vertical de tu promoción.</p>'
+    + '<button class="btn" onclick="bizOpenAdConfig()">Ir a Configuración</button>'
+    + '<div class="pub" style="margin-top:12px">Publicidad</div></div></div>';
+  ov.addEventListener('click', e=>{ if(e.target === ov) closeBizAdConfigPopup(); });
+  document.body.appendChild(ov);
+}
 function bizPickAdPopup(b){
   const arr = (b && Array.isArray(b.approved_ad_popups) && b.approved_ad_popups.length) ? b.approved_ad_popups : (b && b.approved_ad_popup ? [b.approved_ad_popup] : []);
   if(!arr.length) return null;
@@ -9734,11 +9766,11 @@ function bizGearMenuHtml(pos){
   // lista ni caer en el panel de Pedidos.
   const canCreateMore = !!((typeof myAccount !== 'undefined' && myAccount && myAccount.role==='admin') || b.is_premium);
   return '<div id="biz-gear-menu" style="position:absolute;'+pos+';z-index:50;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.18);min-width:250px;padding:6px;text-align:left">'
-    + bizGearItem('📣','Promoción del negocio',"bizAdStep=1;bizAdText='';bizAdPhoto=null;bizAdVideo=null;bizScreen='ad';bizAdOpen=true;bizGearOpen=false;renderNegocios()")
+    + bizGearItem('📣','Configurar mi anuncio',"bizOpenAdConfig()")
     + bizGearItem('🎨','Cambiar estilo del perfil',"bizGearOpen=false;bizStylePick=(bizDetailBiz&&bizDetailBiz.style)||'restaurante';bizScreen='style';renderNegocios()")
     + bizGearItem('💳','Administrar suscripción',"bizGearGo('premium')")
     + bizGearItem('📦','Ver pedidos',"bizGearGo(bizDetailBiz.type==='citas'?'citas':'pedidos')")
-    + bizGearItem('🛍️', b.type==='citas' ? 'Servicios' : 'Productos', "bizGearGo(bizDetailBiz.type==='citas'?'servicios':'productos')")
+    + (b.type==='citas' ? '' : bizGearItem('🛍️','Productos',"bizGearGo('productos')")) // v1.10.11: citas sin Servicios (se editan en el perfil)
     + bizGearItem('📊','Estadísticas',"bizGearGo('stats')")
     + (canCreateMore ? bizGearItem('➕','Crear otro negocio',"bizGearOpen=false;bizScreen='create';renderNegocios()") : '')
     + bizGearItem('🔗','Compartir mi negocio',"bizGearOpen=false;renderBizDetail();bizShare()")
@@ -10504,6 +10536,8 @@ function bizGearToggle(){
 }
 function bizGearGo(tab){
   const b = bizDetailBiz; if(!b) return;
+  // v1.10.11: en citas ya no hay pestañas Servicios/Mi negocio.
+  if(b.type==='citas' && (tab==='servicios' || tab==='ficha')) tab = 'citas';
   bizGearOpen = false; bizTab = tab; openBusinessManage(b.id, false);
 }
 // (v1.7.4) Selector de estilo: 4 tarjetas con su imagen HD y nombre.
@@ -10953,6 +10987,16 @@ function bizPremiumCard(b){
     html += '<p class="mt">Con $100 al mes tu cuenta pasa a Premium y tus negocios ganan todo esto:</p>'
       + '<ul style="margin:8px 0 8px 18px;line-height:1.7"><li>Crear más negocios</li><li>Destacado al inicio de Negocios</li><li>Productos y servicios ilimitados</li><li>Pedidos y citas ilimitados</li><li>Estadísticas de tu negocio</li><li>Insignia ★ PREMIUM · VERIFICADO</li><li>Publicidad gratis en la app</li></ul>'
       + '<p class="muted">En la versión gratis: 1 negocio, hasta 10 productos y 10 servicios por negocio, 30 pedidos y 30 citas al mes, sin destacado ni estadísticas.</p>';
+  }
+  // v1.10.11: estado de la colaboración (promo cita $30) en Premium.
+  if(b){
+    const colabUntil = b.promo_cita_30_until ? new Date(b.promo_cita_30_until) : null;
+    const colabActive = !!b.promo_cita_30 && colabUntil && colabUntil > new Date();
+    const ps = b.promo_stats || null;
+    html += colabActive
+      ? '<div class="card" style="background:#fef3c7;border:1px solid #f59e0b"><b>🎉 Colaboración activa hasta '+colabUntil.toLocaleDateString('es-MX')+': tus clientas ganan viaje/mandado de $30 al aceptar su cita</b>'
+        + (ps ? '<p class="muted mt">Créditos otorgados: '+(ps.granted||0)+' · usados: '+(ps.used||0)+'</p>' : '') + '</div>'
+      : '<div class="card" style="background:#f9fafb;border:1px solid var(--line)"><b>Sin colaboración activa</b></div>';
   }
   if(step && b){
     html += '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b"><b>'+(prem?'Renovar · $100 por 30 días más':'Paquete Premium · $100 al mes')+'</b>'
@@ -11589,9 +11633,12 @@ async function renderBizManage(){
     bizManageBiz = b; // (v1.7.8) para editar productos/servicios desde aquí
     const tabs = [];
     if(b.type==='entrega'){ tabs.push(['pedidos','Pedidos'],['productos','Productos']); }
-    if(b.type==='citas'){ tabs.push(['citas','Citas'],['servicios','Servicios']); }
+    // v1.10.11 (usuario): en citas fuera Servicios y Mi negocio — se
+    // editan desde el perfil/Configuración. Quedan Citas/Estadísticas/Premium.
+    if(b.type==='citas'){ tabs.push(['citas','Citas']); }
     if(b.type==='catalogo'){ tabs.push(['productos','Productos'],['servicios','Servicios']); }
-    tabs.push(['ficha','Mi negocio'],['stats','Estadísticas'],['premium','Premium']);
+    if(b.type!=='citas') tabs.push(['ficha','Mi negocio']);
+    tabs.push(['stats','Estadísticas'],['premium','Premium']);
     const valid = tabs.map(t=>t[0]);
     if(!valid.includes(bizTab)) bizTab = valid[0];
     let html = '<h2>'+esc(b.name)+'</h2>'
