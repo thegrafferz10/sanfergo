@@ -770,7 +770,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.24'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.25'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -1006,8 +1006,8 @@ const store = {
 let PLACES = [];
 let LANDMARKS = []; // negocios y lugares con nombre (rótulos del mapa)
 let myPassenger = null, myDriver = null, myAccount = null;
-let negociosLocked = true; // v1.4.64: candado de Negocios — por defecto BLOQUEADO hasta que /api/me diga lo contrario; solo el perfil del dueño (@thegrafferz10) y el admin entran, y el admin lo abre/cierra desde el panel.
-let mandadosLocked = true; // v1.4.79: candado de Mandados — espejo exacto del de Negocios (v1.4.64): por defecto BLOQUEADO mientras se afina el flujo; solo el perfil del dueño (@thegrafferz10) y el admin entran a pedir mandados nuevos, y el admin lo abre/cierra desde el panel.
+let negociosLocked = false; // v1.10.25: abierto por defecto, /api/me manda // v1.4.64: candado de Negocios — por defecto BLOQUEADO hasta que /api/me diga lo contrario; solo el perfil del dueño (@thegrafferz10) y el admin entran, y el admin lo abre/cierra desde el panel.
+let mandadosLocked = false; // v1.10.25: abierto por defecto, /api/me manda // v1.4.79: candado de Mandados — espejo exacto del de Negocios (v1.4.64): por defecto BLOQUEADO mientras se afina el flujo; solo el perfil del dueño (@thegrafferz10) y el admin entran a pedir mandados nuevos, y el admin lo abre/cierra desde el panel.
 let referralEnabled = true; // v1.4.67: la promo de viajes gratis por recomendación — prendida por defecto; el admin la apaga desde el panel y /api/me dice cómo está
 let myPromoCredits = []; // v1.10.4: créditos disponibles de la promo cita $30 (de /api/me o /api/promo-credits)
 let myPromoUsedCount = 0; // v1.10.4: créditos ya usados (para el aviso de recomendación)
@@ -2287,8 +2287,8 @@ async function applySession(j){
   // bloqueado (o de lo que traiga la respuesta) y /api/me dice la
   // verdad antes de pintar el inicio. Antes, un perfil nuevo veía
   // Mandados y Negocios con 🔒 hasta cerrar y reabrir la app.
-  negociosLocked = j.negocios_locked == null ? true : !!j.negocios_locked;
-  mandadosLocked = j.mandados_locked == null ? true : !!j.mandados_locked;
+  negociosLocked = j.negocios_locked == null ? false : !!j.negocios_locked;
+  mandadosLocked = j.mandados_locked == null ? false : !!j.mandados_locked;
   if(j.referral_enabled != null) referralEnabled = j.referral_enabled !== false;
   if(j.promo_credits) myPromoCredits = j.promo_credits; if(j.promo_used_count != null) myPromoUsedCount = j.promo_used_count; // v1.10.4
   sectionLocksLoadedFor = null;
@@ -2305,7 +2305,7 @@ async function doLogout(){
   try { await api('/api/logout', { token: store.token }); } catch(e){}
   stopDriverGpsWatch(); // v1.4.65: sin sesión ya no hay servicio activo que reportar
   store.token = null; myAccount = null; myPassenger = null; myDriver = null; myPromoCredits = []; myPromoUsedCount = 0; // v1.10.4
-  negociosLocked = true; mandadosLocked = true; sectionLocksLoadedFor = null; // (v1.9.0) la próxima sesión parte de bloqueado hasta que /api/me diga lo contrario
+  negociosLocked = false; mandadosLocked = false; sectionLocksLoadedFor = null; // (v1.9.0) la próxima sesión parte de bloqueado hasta que /api/me diga lo contrario
   store.pid = null; store.did = null; // v1.4.20: no dejar el id del chofer/pasajero en el teléfono para la próxima cuenta
   await loadMe();
   openLogin('login');
@@ -8587,9 +8587,25 @@ function showVisitToast(n){
   const el = document.createElement('div');
   el.className = 'notice green';
   el.style.cursor = 'pointer';
-  el.innerHTML = '<div class="txt"><b>'+esc(n.type!=='visit' ? n.title : '👀 ¡Están viendo tu negocio!')+'</b><br>'+esc(n.type!=='visit' ? n.body : 'Alguien entró a ver '+(n.business_name||'tu negocio')+' hace un momento.')+'</div><button type="button" aria-label="Cerrar aviso">✕</button>';
-  el.querySelector('button').onclick = (e)=>{ e.stopPropagation(); el.remove(); };
-  el.onclick = ()=>{ el.remove(); openNotifTarget(n); };
+  el.innerHTML = '<div class="txt"><b>'+esc(n.type!=='visit' ? n.title : '👀 ¡Están viendo tu negocio!')+'</b><br>'+esc(n.type!=='visit' ? n.body : 'Alguien entró a ver '+(n.business_name||'tu negocio')+' hace un momento.')+'</div>';
+  // v1.10.25: sin X; deslizar hacia arriba descarta, tap abre el destino.
+  el.style.touchAction = 'none';
+  let startY = null, dy = 0;
+  el.addEventListener('pointerdown', e=>{ startY = e.clientY; dy = 0; });
+  el.addEventListener('pointermove', e=>{
+    if(startY == null) return;
+    dy = e.clientY - startY;
+    if(dy < 0) el.style.transform = 'translateY(' + dy + 'px)';
+  });
+  el.addEventListener('pointerup', ()=>{
+    if(dy < -40){
+      el.style.transition = 'transform .18s, opacity .18s';
+      el.style.transform = 'translateY(-120%)'; el.style.opacity = '0';
+      setTimeout(()=>el.remove(), 190);
+    } else { el.style.transform = ''; }
+    startY = null;
+  });
+  el.onclick = ()=>{ if(dy < -40) return; el.remove(); openNotifTarget(n); };
   box.appendChild(el);
   setTimeout(()=>{ if(el.parentNode) el.remove(); }, 8000); // v1.10.21: flotante 8 s
 }
