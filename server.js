@@ -496,6 +496,8 @@ addCol('businesses', 'promo_cita_30_until', 'TEXT'); // v1.10.4: hasta cuándo d
 addCol('requests', 'promo_credit_id', 'INTEGER'); // v1.10.4: crédito de promo cita apartado/usado en este servicio
 addCol('requests', 'promo_discount', 'REAL'); // v1.10.4: lo que cubre SanFerGo (min($30, precio))
 addCol('requests', 'client_pays', 'REAL'); // v1.10.4: lo que paga el cliente (precio - descuento; el sobrante NO se guarda)
+addCol('requests', 'cancel_reason', 'TEXT'); // v1.10.8: 'sin_chofer' = expiró a los 15 min buscando
+addCol('requests', 'expired_at', 'TEXT'); // v1.10.8: cuándo expiró buscando
 // v1.10.5: índices para las listas del admin (y consultas frecuentes).
 // CREATE INDEX IF NOT EXISTS: en bases viejas se crean al arrancar, en
 // las nuevas ya existen y no pasa nada. Van DESPUÉS de los addCol para
@@ -800,6 +802,9 @@ function negotiatedPriceError(p, r) {
     const pax = Math.min(3, Math.max(1, Number(r.passenger_count) || 1));
     const min = minForPax(pax);
     if (!Number.isFinite(p) || p < min) return `El mínimo para ${pax} ${pax === 1 ? 'persona' : 'personas'} es $${min}.`;
+    const cap = maxTripPrice(r.distance_km, pax);
+    if (p > cap) return `El precio máximo para este viaje es $${cap}.`;
+    return validNegotiatedPriceFor(p, pax) ? null : GRID_ERROR;
   }
   if (r && r.kind === 'mandado') {
     if (!Number.isFinite(p) || p < MIN_MANDADO) return 'El mínimo para un mandado es $20.';
@@ -810,6 +815,13 @@ function negotiatedPriceError(p, r) {
 const GRID_ERROR = 'El precio debe ir de cinco en cinco: $20, $25, $30, $35…';
 // Precio sugerido: la tarifa redondeada hacia arriba a múltiplo de $5.
 function suggestedPrice(km) { return roundUp5(fareFor(km)); }
+// v1.10.8 (usuario 2026-12-11: un viaje de 0.8 km llegó a $240;
+// corrección: "Deja el límite de 200"): tope SOLO para viajes = $200
+// fijo; si el sugerido de un viaje muy largo pasa de $200, el tope es
+// el sugerido (no se bloquea el viaje legítimo). La tarifa no cambia.
+// Mandados: precio libre como hasta hoy (mínimo $20, rejilla $5,
+// tope general $1000).
+function maxTripPrice(km, pax) { return Math.max(200, roundUp5For(fareFor(Number(km) || 0), pax)); }
 // Día en hora de Chiapas (America/Mexico_City = UTC-6 todo el año, sin
 // horario de verano desde 2022): el "día" no debe cambiar a las 18:00 CST
 // como pasaba con toISOString() (UTC).
@@ -1065,6 +1077,41 @@ function syncPromoForRequestPrice(requestId, price) {
   db.prepare('UPDATE requests SET promo_discount=?, client_pays=? WHERE id=?')
     .run(discount, Math.max(0, (Number(price) || 0) - discount), requestId);
 }
+// v1.10.8 (usuario 2026-12-11): una solicitud 'buscando' sin aceptar se
+// cancela sola a los 15 MINUTOS del envío original (viajes y mandados,
+// también con contraoferta pendiente o precio mejorado: el reloj no se
+// reinicia). Aviso al pasajero en la app + push web si hay VAPID; el
+// crédito promo apartado se libera y el viaje gratis deja de contar
+// como apartado (su reserva es implícita: cuenta buscando/aceptado).
+const REQUEST_EXPIRY_MS = 15 * 60 * 1000;
+function expiryNoticeFor(kind) {
+  return kind === 'mandado'
+    ? { title: '😔 No se encontró chofer', body: 'Tu mandado se canceló automáticamente porque en 15 minutos ningún conductor lo aceptó. Puedes pedirlo de nuevo cuando quieras.' }
+    : { title: '😔 No se encontró chofer', body: 'Tu viaje se canceló automáticamente porque en 15 minutos ningún chofer lo aceptó. Puedes pedirlo de nuevo cuando quieras.' };
+}
+function expireStaleRequests() {
+  try {
+    const stale = db.prepare(`SELECT * FROM requests WHERE status='buscando'
+      AND created_at <= datetime('now','-15 minutes') ORDER BY id ASC LIMIT 100`).all();
+    let n = 0;
+    for (const r of stale) {
+      const upd = db.prepare(`UPDATE requests SET status='cancelado', cancel_reason='sin_chofer',
+        expired_at=datetime('now') WHERE id=? AND status='buscando'`).run(r.id);
+      if (!upd.changes) continue;
+      n++;
+      db.prepare(`UPDATE offers SET status='expirada' WHERE request_id=? AND status='pendiente'`).run(r.id);
+      releasePromoForRequest(r.id);
+      const notice = expiryNoticeFor(r.kind);
+      const acc = r.passenger_id ? db.prepare('SELECT id FROM accounts WHERE passenger_id=?').get(r.passenger_id) : null;
+      if (acc) {
+        try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key)
+          VALUES (?, 0, 'sin_chofer', ?, ?, ?)`).run(acc.id, notice.title, notice.body, 'req:' + r.id); } catch (e) {}
+        try { sendPushToAccount(acc.id, notice.body, 'sin-chofer-' + r.id, notice.title); } catch (e) {}
+      }
+    }
+    return n;
+  } catch (e) { console.error('expireStaleRequests:', (e && e.message) || e); return 0; }
+}
 function decorateRequest(r) {
   if (!r) return r;
   let promoBusinessName = null;
@@ -1073,10 +1120,20 @@ function decorateRequest(r) {
       LEFT JOIN businesses b ON b.id=pc.business_id WHERE pc.id=?`).get(r.promo_credit_id);
     promoBusinessName = c ? c.business_name : null;
   }
+  const sentMs = r.created_at ? Date.parse(String(r.created_at).replace(' ', 'T') + 'Z') : NaN;
+  const expired = r.cancel_reason === 'sin_chofer';
   return { ...r, promo_credit_id: r.promo_credit_id != null ? r.promo_credit_id : null,
     promo_discount: r.promo_discount != null ? r.promo_discount : null,
     client_pays: r.client_pays != null ? r.client_pays : null,
-    promo_business_name: promoBusinessName };
+    promo_business_name: promoBusinessName,
+    // v1.10.8: horario de envío + vencimiento (15 min desde el envío
+    // ORIGINAL; subir precio/contraoferta no reinicia el reloj).
+    sent_at: r.created_at || null,
+    expires_at: Number.isFinite(sentMs) ? new Date(sentMs + REQUEST_EXPIRY_MS).toISOString() : null,
+    cancel_reason: r.cancel_reason || null,
+    expired_at: r.expired_at || null,
+    expiry_notice: expired ? expiryNoticeFor(r.kind) : null,
+    max_price: r.kind === 'viaje' ? maxTripPrice(r.distance_km, r.passenger_count) : null };
 }
 // (v1.9.2) Reclamo de pago pendiente: se registra (o se refresca si ya
 // había uno pendiente igual) SIN activar nada. El admin lo ve en su
@@ -1619,6 +1676,8 @@ function checkAppointmentReminders() {
   } catch (e) { console.error('checkAppointmentReminders:', (e && e.message) || e); }
 }
 setInterval(checkAppointmentReminders, 60 * 1000);
+expireStaleRequests(); // v1.10.8: al arrancar vencen las viejas (p. ej. pruebas de horas)
+setInterval(expireStaleRequests, 60 * 1000);
 
 // v1.4.76 (arreglo del crash de Railway 2026-11-25): los ids que llegan
 // del cliente (query o body) se validan ANTES de atarlos a un `?` de
@@ -1707,7 +1766,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.7' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.8' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2669,7 +2728,7 @@ async function api(req, res, pathname) {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
     const list = db.prepare(`SELECT n.id, n.business_id, b.name AS business_name, n.type, n.title, n.body, n.read_at, n.created_at
-      FROM owner_notifications n JOIN businesses b ON b.id=n.business_id
+      FROM owner_notifications n LEFT JOIN businesses b ON b.id=n.business_id
       WHERE n.owner_account_id=? ORDER BY n.id DESC LIMIT 50`).all(a.id);
     const unread = db.prepare(`SELECT COUNT(*) c FROM owner_notifications WHERE owner_account_id=? AND read_at IS NULL`).get(a.id).c;
     return send(res, 200, { ok: true, notifications: list, unread });
@@ -3983,6 +4042,7 @@ async function api(req, res, pathname) {
     const stopsFee = kind === 'mandado' ? MANDADO_EXTRA_STOP * (extra_stops || 0) : 0;
     const finalPrice = price ?? (kind === 'viaje' ? roundUp5For(fareFor(km), pax) : Math.max(MIN_MANDADO, suggestedPrice(km)) + stopsFee);
     if (price != null) {
+      if (kind === 'viaje' && finalPrice > maxTripPrice(km, pax)) return send(res, 400, { ok: false, error: `El precio máximo para este viaje es $${maxTripPrice(km, pax)}.` });
       if (kind === 'viaje' && !validNegotiatedPriceFor(finalPrice, pax)) return send(res, 400, { ok: false, error: finalPrice < minForPax(pax) ? `El mínimo para ${pax} ${pax === 1 ? 'persona' : 'personas'} es $${minForPax(pax)}.` : GRID_ERROR });
       if (kind === 'mandado' && !validNegotiatedPriceMandado(finalPrice)) return send(res, 400, { ok: false, error: finalPrice < MIN_MANDADO ? 'El mínimo para un mandado es $20.' : GRID_ERROR });
     }
@@ -4078,6 +4138,7 @@ async function api(req, res, pathname) {
     return send(res, 200, { ok: true, request: decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(r.lastInsertRowid)) });
   }
   if (pathname === '/api/requests') {
+    expireStaleRequests(); // v1.10.8: barrido en lecturas relevantes
     let rows;
     // Los filtros por id son opcionales, pero si vienen con un valor que
     // no es un id válido (vacío, texto, objeto) es 400, no una lista
@@ -4237,6 +4298,7 @@ async function api(req, res, pathname) {
     return send(res, 200, { ok: true, attempts: PUSH_LOG });
   }
   if (pathname === '/api/driver-respond') {
+    expireStaleRequests(); // v1.10.8: vencida a los 15 min ya no se responde
     const { driver_id, request_id, price, eta_minutes } = body;
     if (!validId(driver_id) || !validId(request_id)) return badId(res);
     // kind (o action): 'aceptar_precio' y 'acepta' confirman AL INSTANTE
@@ -4341,6 +4403,7 @@ async function api(req, res, pathname) {
     return send(res, 200, { ok: true, offer });
   }
   if (pathname === '/api/respond-offer') {
+    expireStaleRequests(); // v1.10.8: vencida a los 15 min ya no se responde
     const { passenger_id, request_id, offer_id, price } = body;
     if (!validId(request_id) || !validId(offer_id)) return badId(res);
     // La acción puede venir como `action` ('acepta'/'rechaza'/'contraoferta',
@@ -4389,6 +4452,7 @@ async function api(req, res, pathname) {
     return send(res, 400, { ok: false, error: 'Acción no válida.' });
   }
   if (pathname === '/api/raise-price') {
+    expireStaleRequests(); // v1.10.8: vencida a los 15 min ya no se responde
     const { passenger_id, request_id, price } = body;
     if (!validId(request_id)) return badId(res);
     const r = db.prepare('SELECT * FROM requests WHERE id=?').get(request_id);
