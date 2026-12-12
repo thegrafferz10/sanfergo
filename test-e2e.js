@@ -396,7 +396,7 @@ async function api(path, body) {
 
   console.log('== v1.3.0: pago al publicar y confirmación automática ==');
   const h = await api('/api/health');
-  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.10.16', JSON.stringify(h));
+  check('versión 1.7.4 en /api/health', h.ok && h.version === '1.10.17', JSON.stringify(h));
   const drvList = await api('/api/drivers');
   check('choferes exponen precios de suscripción 50/150/500', drvList.ok && drvList.drivers.every(d => d.subscription_price === 50 && d.subscription_price_monthly === 150 && d.subscription_price_yearly === 500), JSON.stringify(drvList.drivers && drvList.drivers[0]));
   const noPay = await api('/api/create-request', { passenger_id: pax.passenger.id, kind: 'viaje', origin_zone: 'Centro', origin_lat: 16.8709, origin_lng: -93.2063, dest_zone: 'Mercado', dest_lat: 16.87018, dest_lng: -93.20777, distance_km: 1.0, price: 25 });
@@ -501,7 +501,7 @@ async function api(path, body) {
 
   console.log('== v1.3.4: rótulos con nombre, ojo en contraseñas, reclamo amigable ==');
   const h134 = await api('/api/health');
-  check('versión 1.7.4', h134.ok && h134.version === '1.10.16', JSON.stringify(h134));
+  check('versión 1.7.4', h134.ok && h134.version === '1.10.17', JSON.stringify(h134));
   const pl = await api('/api/places');
   check('lugares con nombre (Meta) en /api/places', pl.ok && Array.isArray(pl.landmarks) && pl.landmarks.length >= 10, JSON.stringify((pl.landmarks || []).map(l => l.name)));
   for (const must of ['Clínica · Centro de Salud', 'Parque Central', 'Mercado Municipal', 'Arco de bienvenida', 'Carnicería Progreso', 'Farmacias Similares', 'Carnicería La Central']) {
@@ -663,7 +663,7 @@ async function api(path, body) {
   // enlace "Mi cuenta" sale "Versión X" en texto pequeño y discreto, de la
   // única constante APP_VERSION del cliente; el check compara con
   // /api/health para que ambas coincidan al subir de versión.
-  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.10.16';") && h.version === '1.10.16', 'health=' + JSON.stringify(h));
+  check('pie de versión en inicio (v1.7.4)', html.includes('id="home-version"') && html.includes("ver.textContent = 'Versión ' + APP_VERSION;") && html.includes("const APP_VERSION = '1.10.17';") && h.version === '1.10.17', 'health=' + JSON.stringify(h));
   // Ícono de la app (v1.4.24): el logo final (pin dorado con la mototaxi
   // de frente, "SanFerGo") como icon.png; el manifest y el favicon lo
   // referencian, y el icon.svg viejo queda en su lugar sin usarse.
@@ -966,7 +966,7 @@ async function api(path, body) {
   // dejaba ceñida a la imagen (width:max-content, 56dvh, ~266 px de ancho).
   // El pie (padding 16 px) y la X (top/right 12 px) no cambian; la
   // verificación visual está en la captura del navegador real (README).
-  check('anuncio flotante: geometría exacta de la app, tarjeta 340 px e imagen a todo lo ancho (v1.4.13)', html.includes('#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:88dvh;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}') && html.includes('#entry-ad-overlay .adfloat img,#biz-ad-popup .adfloat img,#biz-ad-config-popup .adfloat img{width:100%;max-height:none;object-fit:contain;background:#fff;display:block;cursor:pointer}') && !html.includes('width:max-content;max-width:min(92vw,400px)') && !html.includes('#entry-ad-overlay .adfloat img{width:auto;max-width:100%;max-height:56dvh;object-fit:contain;') && html.includes("#entry-ad-overlay .adfoot,#biz-ad-popup .adfoot,#biz-ad-config-popup .adfoot{padding:16px}") && html.includes('#entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx{position:absolute;top:12px;right:12px;'));
+  check('anuncio flotante: geometría exacta de la app, tarjeta 340 px e imagen a todo lo ancho (v1.4.13)', html.includes('#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:92dvh;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}') && html.includes('#entry-ad-overlay .adfloat img,#biz-ad-popup .adfloat img,#biz-ad-config-popup .adfloat img{width:100%;max-height:none;object-fit:contain;background:#fff;display:block;cursor:pointer}') && !html.includes('width:max-content;max-width:min(92vw,400px)') && !html.includes('#entry-ad-overlay .adfloat img{width:auto;max-width:100%;max-height:56dvh;object-fit:contain;') && html.includes("#entry-ad-overlay .adfoot,#biz-ad-popup .adfoot,#biz-ad-config-popup .adfoot{padding:16px}") && html.includes('#entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx{position:absolute;top:12px;right:12px;'));
   // Paso de destino igual a la app real (v1.4.13, capturas del usuario
   // 6:35): fila compacta Regresar + píldora de origen (con Cambiar dentro)
   // y tarjeta de búsqueda aparte; el chip ya no se aplasta en tirita
@@ -1328,7 +1328,7 @@ async function api(path, body) {
   // los servicios =====
   console.log('== v1.8.5: letras bajo la portada, logo cuadrado, sin Apartado en servicios ==');
   const h185 = await api('/api/health');
-  check('v1.8.5: versión 1.8.5 en /api/health', h185.ok && h185.version === '1.10.16', JSON.stringify(h185));
+  check('v1.8.5: versión 1.8.5 en /api/health', h185.ok && h185.version === '1.10.17', JSON.stringify(h185));
   // (a) Cabecera en vm: las letras quedan debajo de la portada (el
   // texto lleva padding-top que salva el solape de -52px) y el logo es
   // cuadrado con curvas, sin aro verde/naranja.
@@ -1770,7 +1770,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: sin "se mandó a revisión", sin selector
   // de alcance, botón "Publicar anuncio", aviso "ya está activa".
   const h168 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.10.16', JSON.stringify(h168));
+  check('v1.6.9: versión 1.7.4 en /api/health', h168.ok && h168.version === '1.10.17', JSON.stringify(h168));
   const dlg168 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.8: el diálogo ya no tiene selector de alcance (ni "Solo en mi negocio" ni "En toda la aplicación", ni bizAdScope)', !dlg168.includes('Solo en mi negocio') && !dlg168.includes('En toda la aplicación') && !dlg168.includes('¿Dónde se ve tu anuncio?') && !html.includes('bizAdScope'));
   check('v1.6.8: el diálogo explica las reglas nuevas y el botón dice "Publicar anuncio" (v1.7.7: Premium hasta 3, horizontal+vertical en toda la app, video solo en su negocio; Free solo horizontal y vertical)', dlg168.includes('Tu anuncio sale en tu negocio desde ahorita, sin revisión.') && dlg168.includes('Con Premium ($100 al mes) puedes tener hasta 3 anuncios') && dlg168.includes('el video solo sale en tu negocio') && dlg168.includes('Con la versión gratis, solo horizontal y vertical.') && dlg168.includes('Publicar anuncio'));
@@ -1844,7 +1844,7 @@ async function api(path, body) {
   // (a) Versión y textos nuevos: aviso de reemplazo debajo de cada
   // tarjeta del diálogo y en el aviso tras subir.
   const h169 = await api('/api/health');
-  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.10.16', JSON.stringify(h169));
+  check('v1.6.9: versión 1.7.4 en /api/health', h169.ok && h169.version === '1.10.17', JSON.stringify(h169));
   const dlg169 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
   check('v1.6.9: el diálogo avisa debajo de cada tarjeta que subir uno nuevo reemplaza el anterior', dlg169.includes('Ya tienes un ') && dlg169.includes('se reemplaza el anterior.'));
   check('v1.6.9: el aviso tras subir menciona el reemplazo (anuncio anterior en vertical/horizontal, video de inicio anterior)', html.includes('Reemplazó ') && html.includes('tu anuncio anterior en ') && html.includes('tu video de inicio anterior') && html.includes('if(r.replaced)'));
@@ -1926,7 +1926,7 @@ async function api(path, body) {
   console.log('== v1.7.0: sin parpadeo en blanco al picar el engranaje, Seguir o Me gusta; menú ordenado; promoción por pasos ==');
   // (a) Versión y textos nuevos.
   const h170 = await api('/api/health');
-  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.10.16', JSON.stringify(h170));
+  check('v1.7.0: versión 1.7.4 en /api/health', h170.ok && h170.version === '1.10.17', JSON.stringify(h170));
   check('v1.7.0: el menú del engranaje ya no tiene la opción de editar la ficha y se llama "Promoción del negocio"', !html.includes('Editar ficha del negocio') && html.includes("bizGearItem('📣','Configurar mi anuncio'"));
   check('v1.7.0: filas del menú uniformes (icono en columna fija, color oscuro del estilo de la app)', html.includes('color:var(--dark);border-radius:10px') && html.includes('width:26px;text-align:center'));
   // (b) renderBizDetail pinta desde el caché: la primera carga muestra
@@ -2329,7 +2329,7 @@ async function api(path, body) {
   // siguen funcionando de punta a punta.
   console.log('== v1.4.27: formularios de registro por pasos ==');
   const h27 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.10.16', JSON.stringify(h27));
+  check('versión 1.7.4 en /api/health (sección)', h27.ok && h27.version === '1.10.17', JSON.stringify(h27));
   check('asistente de crear cuenta: 3 pasos, Terminar registro, Siguiente/Regresar y validación por paso', html.includes('id="rc-step0"') && html.includes('id="rc-step1"') && html.includes('id="rc-step2"') && html.includes('id="rc-steps-ind"') && html.includes('onclick="rcNext(0)"') && html.includes('onclick="rcNext(1)"') && html.includes('onclick="showRcStep(0)"') && html.includes('onclick="showRcStep(1)"') && html.includes('>Terminar registro</button>') && html.includes('function showRcStep(') && html.includes('function validateRegStep(') && html.includes('function wizSteps('));
   check('asistente de chofer: 4 pasos, Mandar mi solicitud de chofer, Siguiente/Regresar y validación por paso', html.includes('id="rd-step0"') && html.includes('id="rd-step1"') && html.includes('id="rd-step2"') && html.includes('id="rd-step3"') && html.includes('id="rd-steps-ind"') && html.includes('onclick="rdNext(0)"') && html.includes('onclick="rdNext(1)"') && html.includes('onclick="rdNext(2)"') && html.includes('onclick="showRegStep(0)"') && html.includes('onclick="showRegStep(1)"') && html.includes('onclick="showRegStep(2)"') && html.includes('>Mandar mi solicitud de chofer</button>') && html.includes('function showRegStep(') && html.includes('function validateDriverStep('));
   check('asistente de negocio: 4 pasos (v1.9.7: paso 1 categoría, paso 2 nombre/datos, paso 3 vista previa + horario, paso 4 elige el estilo), Enviar la solicitud de mi negocio, Siguiente/Regresar y validación por paso', html.includes('id="nb-step0"') && html.includes('id="nb-step1"') && html.includes('id="nb-step2"') && html.includes('id="nb-step3"') && !html.includes('id="nb-step4"') && html.includes('id="nb-steps-ind"') && html.includes('onclick="nbNext(0)"') && html.includes('onclick="nbNext(1)"') && html.includes('onclick="nbNext(2)"') && html.includes('onclick="showBizStep(0)"') && html.includes('onclick="showBizStep(1)"') && html.includes('onclick="showBizStep(2)"') && html.includes('>Enviar la solicitud de mi negocio</button>') && html.includes('Elige el estilo de tu negocio') && html.includes('function showBizStep(') && html.includes('function validateBizStep(') && html.includes('function bizTypeForCat('));
@@ -2374,7 +2374,7 @@ async function api(path, body) {
   // tarjetas no cambian.
   console.log('== v1.4.28: Negocios, opciones arriba y compactas ==');
   const h28 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.10.16', JSON.stringify(h28));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h28.ok && h28.version === '1.10.17', JSON.stringify(h28));
   const rbm = html.indexOf('async function renderBizMain(){');
   const rbmBody = html.slice(rbm, html.indexOf('/* Carrusel de anuncios', rbm));
   check('Negocios: el orden en renderBizMain es buscador → atajos → carrusel → feed (v1.4.57)', rbmBody.indexOf('biz-search-input') !== -1 && rbmBody.indexOf('id="biz-options-row"') !== -1 && rbmBody.indexOf('id="biz-ads-carousel"') !== -1 && rbmBody.indexOf('id="biz-feed"') !== -1 && rbmBody.indexOf('biz-search-input') < rbmBody.indexOf('bizOptionsHtml1107([])') && rbmBody.indexOf('bizOptionsHtml1107([])') < rbmBody.indexOf('id="biz-ads-carousel"') && rbmBody.indexOf('id="biz-ads-carousel"') < rbmBody.indexOf('id="biz-feed"'));
@@ -2388,7 +2388,7 @@ async function api(path, body) {
   // abierta con el error. El endpoint y los campos no cambian.
   console.log('== v1.4.29: tarjeta de credenciales colapsada ==');
   const h29 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.10.16', JSON.stringify(h29));
+  check('versión 1.7.4 en /api/health (sección v1.4.29)', h29.ok && h29.version === '1.10.17', JSON.stringify(h29));
   const rag = html.slice(html.indexOf('function renderAdminGrid(){'), html.indexOf('function downloadBackup(){'));
   check('credenciales colapsadas por defecto: fila compacta con toggle y formulario condicional', rag.includes('Cambiar usuario y contraseña') && rag.includes('onclick="adminCredsOpen=!adminCredsOpen;renderAdminGrid()"') && rag.includes("(adminCredsOpen ? '<div id=\"admin-creds-form\">'") && html.includes('let adminScreen = null, adminDrivers = [], adminIdx = 0, adminDetail = null, adminPoll = null, adminCredsOpen = false;') && html.includes("if(!adminScreen){ adminCredsOpen = false; renderAdminGrid(); return; }"));
   check('al expandir, el formulario muestra los cuatro campos y el botón de guardar', rag.includes("pwInput('adm-cur-pass'") && rag.includes('id="adm-new-user"') && rag.includes("pwInput('adm-new-pass'") && rag.includes("pwInput('adm-new-pass2'") && rag.includes('onclick="saveAdminCredentials()"'));
@@ -2397,7 +2397,7 @@ async function api(path, body) {
 
   console.log('== v1.4.30: anuncios por ubicación + administrar pasajeros ==');
   const h30 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.10.16', JSON.stringify(h30));
+  check('versión 1.7.4 en /api/health (sección v1.4.30)', h30.ok && h30.version === '1.10.17', JSON.stringify(h30));
   // --- Anuncios: dos imágenes por anuncio (v1.4.30) ---
   const ADIMG2 = PHOTO + 'B'.repeat(120); // segunda imagen, distinta de ADIMG
   const adF = await api('/api/create-ad', { token: admLogin.token, label: 'Flotante ' + RUN, image: ADIMG, entries: ['viajes', 'mandados'] });
@@ -5733,7 +5733,7 @@ async function api(path, body) {
   // ===== v1.4.85 (2026-11-26): mandado mínimo $20 + dinero para comprar mínimo $50 =====
   console.log('== v1.4.85: mandado mínimo $20, dinero para comprar mínimo $50 ==');
   const h85 = await api('/api/health');
-  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.10.16', JSON.stringify(h85));
+  check('versión 1.7.4 en /api/health (sección v1.4.85)', h85.ok && h85.version === '1.10.17', JSON.stringify(h85));
   // El candado de Mandados quedó cerrado al final de la sección v1.4.79:
   // se abre para estas pruebas en vivo y se vuelve a cerrar al final.
   const lockOpen85 = await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
@@ -6479,7 +6479,7 @@ async function api(path, body) {
   // ===== v1.7.5 (2026-12-10): estilos del perfil tal cual los modelos aprobados (cabecera, botones, pestañas, secciones) =====
   console.log('== v1.7.5: estilos del perfil tal cual los modelos ==');
   const h174 = await api('/api/health');
-  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.10.16', JSON.stringify(h174));
+  check('v1.7.5: versión 1.7.5 en /api/health', h174.ok && h174.version === '1.10.17', JSON.stringify(h174));
   // (a) API: el estilo se guarda al crear, se devuelve en /api/business y se cambia con update-business.
   const acc174 = await api('/api/register-account', { name: 'Estilo Negocio', username: 'est_' + RUN, phone: '961402' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.7.5: cuenta nueva para el negocio con estilo', acc174.ok && !!acc174.token, JSON.stringify(acc174));
@@ -6594,7 +6594,7 @@ async function api(path, body) {
   // ===== v1.7.6 (2026-12-10): "Administrar" con 1 negocio Premium (o admin) abre la lista con "+ Crear otro negocio" =====
   console.log('== v1.7.6: Administrar con 1 negocio Premium abre la lista ==');
   const h176 = await api('/api/health');
-  check('v1.7.6: versión 1.7.6 en /api/health', h176.ok && h176.version === '1.10.16', JSON.stringify(h176));
+  check('v1.7.6: versión 1.7.6 en /api/health', h176.ok && h176.version === '1.10.17', JSON.stringify(h176));
   // (a) API: el dueño Premium con 1 negocio SÍ puede pedir un segundo negocio (el servidor ya lo permitía; la UI lo bloqueaba).
   const acc176 = await api('/api/register-account', { name: 'Premium Uno', username: 'prem_' + RUN, phone: '961405' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.7.6: cuenta nueva para el dueño Premium', acc176.ok && !!acc176.token, JSON.stringify(acc176));
@@ -6637,7 +6637,7 @@ async function api(path, body) {
   // ===== v1.7.7 (2026-12-10): nuevas reglas de anuncios — Premium máx. 3 (uno por formato, con reemplazo), Free solo horizontal+vertical (sin video), video nunca en toda la app, inicio con vertical Premium =====
   console.log('== v1.7.7: tope Premium/Free, video solo en su perfil, inicio con vertical ==');
   const h177 = await api('/api/health');
-  check('v1.7.7: versión 1.7.7 en /api/health', h177.ok && h177.version === '1.10.16', JSON.stringify(h177));
+  check('v1.7.7: versión 1.7.7 en /api/health', h177.ok && h177.version === '1.10.17', JSON.stringify(h177));
   // (a) Cliente: diálogo con las reglas nuevas, tarjeta de video
   // bloqueada en Free, aviso de reemplazo para todos.
   const dlg177 = html.slice(html.indexOf('function bizAdDialogHtml'), html.indexOf('async function bizAdUpload'));
@@ -6729,7 +6729,7 @@ async function api(path, body) {
   // ===== v1.7.8 (2026-12-10): borrar con diálogo en la app, entradas de archivo que sí abren el selector, editar producto/servicio con foto, abierto/cerrado por horario, orden Premium-abierto / normal-abierto / cerrados =====
   console.log('== v1.7.8: borrar, archivos, editar con foto, horario, orden ==');
   const h178 = await api('/api/health');
-  check('v1.7.8: versión 1.7.8 en /api/health', h178.ok && h178.version === '1.10.16', JSON.stringify(h178));
+  check('v1.7.8: versión 1.7.8 en /api/health', h178.ok && h178.version === '1.10.17', JSON.stringify(h178));
   // (a) Cliente: borrar ya no usa confirm() nativo (en la nube se cierra
   // solo y parecía que no borraba); diálogo en la app con Sí/No. Las
   // entradas de archivo usan la técnica visible-oculta.
@@ -6850,7 +6850,7 @@ async function api(path, body) {
   // ===== v1.7.9 (2026-12-10): el flotante de entrada ya no se pinta encima del perfil (carrera al abrir el negocio), el carrusel solo horizontal, entradas de archivo encima del botón, editar parchea el caché, la lista no se vacía si falla la carga =====
   console.log('== v1.7.9: flotante, carrusel, archivos, editar, lista ==');
   const h179 = await api('/api/health');
-  check('v1.7.9: versión 1.7.9 en /api/health', h179.ok && h179.version === '1.10.16', JSON.stringify(h179));
+  check('v1.7.9: versión 1.7.9 en /api/health', h179.ok && h179.version === '1.10.17', JSON.stringify(h179));
   // (a) Cliente: el flotante de entrada se revisa tras el fetch y al
   // pintar; al abrir un negocio se cierra si quedó abierto. (v1.8.1: la
   // regla vive ahora en bizEntryAdAllowed — solo Viajes, Mandados y la
@@ -7028,8 +7028,8 @@ async function api(path, body) {
   // ===== v1.8.0 (2026-12-10): Ofertas del día ROTA — cada día, al abrir la app y al volver al inicio; Premium primero (mezclado en su nivel), normales desde el 4º lugar (mezclados en el suyo); todos con oportunidad de salir arriba; la cuadrícula NO cambia =====
   console.log('== v1.8.0: rotación de Ofertas del día ==');
   const h180 = await api('/api/health');
-  check('v1.8.0: versión 1.8.0 en /api/health', h180.ok && h180.version === '1.10.16', JSON.stringify(h180));
-  check('v1.8.0: el cliente tiene la rotación (orden por semilla en la fila, contador guardado al abrir la app, +1 al volver al inicio, fecha de Chiapas)', html.includes("const APP_VERSION = '1.10.16';") && html.includes('function bizOfertasOrder(items, seed){') && html.includes('function bizOfertasSeed(){') && html.includes('function bizOfertasDateChiapas(){') && html.includes("localStorage.getItem('sfg_ofertas_nonce')") && html.includes("localStorage.setItem('sfg_ofertas_nonce'") && html.includes("if(view==='home'){ bizOfertasNonce++;") && html.includes('const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));'));
+  check('v1.8.0: versión 1.8.0 en /api/health', h180.ok && h180.version === '1.10.17', JSON.stringify(h180));
+  check('v1.8.0: el cliente tiene la rotación (orden por semilla en la fila, contador guardado al abrir la app, +1 al volver al inicio, fecha de Chiapas)', html.includes("const APP_VERSION = '1.10.17';") && html.includes('function bizOfertasOrder(items, seed){') && html.includes('function bizOfertasSeed(){') && html.includes('function bizOfertasDateChiapas(){') && html.includes("localStorage.getItem('sfg_ofertas_nonce')") && html.includes("localStorage.setItem('sfg_ofertas_nonce'") && html.includes("if(view==='home'){ bizOfertasNonce++;") && html.includes('const items = bizOfertasOrder(allItems.filter(x=>x.biz.open));'));
   // (a) En caja vm: el orden por semilla es determinista, cambia con
   // la semilla (día y nonce), Premium siempre antes que normales, no se
   // pierde ningún artículo y el primero de cada nivel va rotando.
@@ -7102,8 +7102,8 @@ async function api(path, body) {
   // permitía en Administrar/Crear/cita/pedido) =====
   console.log('== v1.8.1: sesión, lista ligera, flotante ==');
   const h181 = await api('/api/health');
-  check('v1.8.1: versión 1.8.1 en /api/health', h181.ok && h181.version === '1.10.16', JSON.stringify(h181));
-  check('v1.8.1: el cliente lleva APP_VERSION 1.8.1', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.8.1: versión 1.8.1 en /api/health', h181.ok && h181.version === '1.10.17', JSON.stringify(h181));
+  check('v1.8.1: el cliente lleva APP_VERSION 1.8.1', html.includes("const APP_VERSION = '1.10.17';"), '');
   // (a) api() lleva el status HTTP en el error, y loadMe() solo borra
   // el token con 401 o 403 suspendida/bloqueada.
   check('v1.8.1: api() adjunta el status HTTP al error y loadMe() solo cierra sesión con 401 o 403 suspendida/bloqueada', html.includes('e.status = r.status') && html.includes("if(st === 401 || blocked)") && html.includes("const blocked = st === 403 && /suspendida|bloqueada/.test(e.message||'')"), '');
@@ -7222,8 +7222,8 @@ async function api(path, body) {
   // Ofertas (Premium primero, cerrados abajo) =====
   console.log('== v1.8.2: flotante solo vertical, Buscar visible, cuadrícula rota ==');
   const h182 = await api('/api/health');
-  check('v1.8.2: versión 1.8.2 en /api/health', h182.ok && h182.version === '1.10.16', JSON.stringify(h182));
-  check('v1.8.2: el cliente lleva APP_VERSION 1.8.2', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.8.2: versión 1.8.2 en /api/health', h182.ok && h182.version === '1.10.17', JSON.stringify(h182));
+  check('v1.8.2: el cliente lleva APP_VERSION 1.8.2', html.includes("const APP_VERSION = '1.10.17';"), '');
   // (a) Servidor: /api/entry-ad solo admite anuncios con vertical.
   const BAN182 = PHOTO + 'N'.repeat(120);
   const VER182 = PHOTO + 'V'.repeat(120);
@@ -7296,8 +7296,8 @@ async function api(path, body) {
   // en la fila (dueña), y panel de TONOS persistente por negocio =====
   console.log('== v1.8.6: citas/barbería + tono del perfil ==');
   const h186 = await api('/api/health');
-  check('v1.8.6: versión 1.8.6 en /api/health', h186.ok && h186.version === '1.10.16', JSON.stringify(h186));
-  check('v1.8.6: el cliente lleva APP_VERSION 1.8.6', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.8.6: versión 1.8.6 en /api/health', h186.ok && h186.version === '1.10.17', JSON.stringify(h186));
+  check('v1.8.6: el cliente lleva APP_VERSION 1.8.6', html.includes("const APP_VERSION = '1.10.17';"), '');
   const acc186 = await api('/api/register-account', { name: 'Uñas 186', username: 'unas186_' + RUN, phone: '961186' + RUN.slice(0, 4), password: 'secreta123' });
   check('v1.8.6: cuenta dueña para el tono', acc186.ok && !!acc186.token, JSON.stringify(acc186));
   const biz186 = await api('/api/request-business', { token: acc186.token, name: 'Uñas Tono 186 ' + RUN, type: 'citas', whatsapp: '9610000186', category: 'Uñas', schedule: 'Lunes a sábado, 9 AM a 7 PM', description: 'Manicura y gelish.', style: 'unas' });
@@ -7338,8 +7338,8 @@ async function api(path, body) {
   // apertura/cierre; las filas viejas sin sello siguen el horario. =====
   console.log('== v1.8.7: override manual vence en el límite del horario ==');
   const h187 = await api('/api/health');
-  check('v1.8.7: versión 1.8.7 en /api/health', h187.ok && h187.version === '1.10.16', JSON.stringify(h187));
-  check('v1.8.7: el cliente lleva APP_VERSION 1.8.7', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.8.7: versión 1.8.7 en /api/health', h187.ok && h187.version === '1.10.17', JSON.stringify(h187));
+  check('v1.8.7: el cliente lleva APP_VERSION 1.8.7', html.includes("const APP_VERSION = '1.10.17';"), '');
   check('v1.8.7: el servidor guarda open_manual_at y calcula el último límite del horario',
     srv.includes("addCol('businesses', 'open_manual_at', 'TEXT')")
     && srv.includes('function bizLastScheduleBoundary(p, nowMs)')
@@ -7448,8 +7448,8 @@ async function api(path, body) {
   // reseñas" vive solo en la pestaña Reseñas. =====
   console.log('== v1.8.8: pestañas de barbería Cortes/Productos/Galería/Reseñas ==');
   const h188 = await api('/api/health');
-  check('v1.8.8: versión 1.8.8 en /api/health', h188.ok && h188.version === '1.10.16', JSON.stringify(h188));
-  check('v1.8.8: el cliente lleva APP_VERSION 1.8.8', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.8.8: versión 1.8.8 en /api/health', h188.ok && h188.version === '1.10.17', JSON.stringify(h188));
+  check('v1.8.8: el cliente lleva APP_VERSION 1.8.8', html.includes("const APP_VERSION = '1.10.17';"), '');
   const tabs188 = html.slice(html.indexOf("citas: [ { id:'cortes'"), html.indexOf('unas: ['));
   check('v1.8.8: pestañas de barbería en orden Cortes/Productos/Galería/Reseñas, sin Servicios',
     tabs188.indexOf("label:'Cortes'") > -1
@@ -7527,8 +7527,8 @@ async function api(path, body) {
   // con "Guardar contacto" y "Ubicación/Cómo llegar" al punto exacto.
   console.log('== v1.8.9: pin exacto del negocio en el mapa ==');
   const h189 = await api('/api/health');
-  check('v1.8.9: versión 1.8.9 en /api/health', h189.ok && h189.version === '1.10.16', JSON.stringify(h189));
-  check('v1.8.9: el cliente lleva APP_VERSION 1.8.9', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.8.9: versión 1.8.9 en /api/health', h189.ok && h189.version === '1.10.17', JSON.stringify(h189));
+  check('v1.8.9: el cliente lleva APP_VERSION 1.8.9', html.includes("const APP_VERSION = '1.10.17';"), '');
   check('v1.8.9: el servidor crea las columnas lat/lng del negocio',
     srv.includes("addCol('businesses', 'lat', 'REAL')") && srv.includes("addCol('businesses', 'lng', 'REAL')"), '');
   // (a) Cliente: URL de llegada con pin exacto y respaldo por colonia.
@@ -7629,8 +7629,8 @@ async function api(path, body) {
   // página). La cuadrícula muestra negocio + máximo 2 (el mismo par).
   console.log('== v1.9.0: máximo 2 por negocio en Ofertas y cuadrícula ==');
   const h190 = await api('/api/health');
-  check('v1.9.0: versión 1.9.0 en /api/health', h190.ok && h190.version === '1.10.16', JSON.stringify(h190));
-  check('v1.9.0: el cliente lleva APP_VERSION 1.9.0', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.9.0: versión 1.9.0 en /api/health', h190.ok && h190.version === '1.10.17', JSON.stringify(h190));
+  check('v1.9.0: el cliente lleva APP_VERSION 1.9.0', html.includes("const APP_VERSION = '1.10.17';"), '');
   check('v1.9.7: la cuadrícula se capa a 1 producto por negocio, se mezcla (bizGridMixOrder) y Ofertas usa 1 por negocio',
     html.includes('function bizCapGridFeed(feed, seed){') && html.includes('const feedCap = bizCapGridFeed(feedAll);') && html.includes('bizGridMixOrder(feedCap)')
     && html.includes("const allItems = feedAll.filter(x=>x.kind==='item');")
@@ -7754,8 +7754,8 @@ async function api(path, body) {
   // de horario sí pasa si al agendar está abierto. =====
   console.log('== v1.9.1: guardas de cerrado usan el abierto efectivo ==');
   const h191 = await api('/api/health');
-  check('v1.9.1: versión 1.9.1 en /api/health', h191.ok && h191.version === '1.10.16', JSON.stringify(h191));
-  check('v1.9.1: el cliente lleva APP_VERSION 1.9.1', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.9.1: versión 1.9.1 en /api/health', h191.ok && h191.version === '1.10.17', JSON.stringify(h191));
+  check('v1.9.1: el cliente lleva APP_VERSION 1.9.1', html.includes("const APP_VERSION = '1.10.17';"), '');
   check('v1.10.13: solo create-order conserva la guarda de cerrado (citas ya no)',
     (srv.split('if (!bizEffectiveOpen(b)) return send(res, 400').length - 1) === 1
     && !srv.includes('if (!b.open) return send'), '');
@@ -7960,8 +7960,8 @@ async function api(path, body) {
   // con Sobre nosotros dentro de Reseñas.
   console.log('== v1.9.2: bazar acomodado ==');
   const h192 = await api('/api/health');
-  check('v1.9.2: versión 1.9.2 en /api/health', h192.ok && h192.version === '1.10.16', JSON.stringify(h192));
-  check('v1.9.2: el cliente lleva APP_VERSION 1.9.2', html.includes("const APP_VERSION = '1.10.16';"), '');
+  check('v1.9.2: versión 1.9.2 en /api/health', h192.ok && h192.version === '1.10.17', JSON.stringify(h192));
+  check('v1.9.2: el cliente lleva APP_VERSION 1.9.2', html.includes("const APP_VERSION = '1.10.17';"), '');
   // (a) Pestañas: bazar 2 (Catálogo/Reseñas); Reseñas trae reseñas +
   // seguidores + Sobre este negocio; un tab viejo cae a Catálogo.
   vm.runInContext("bizProfileTab = 'resenas'", sbSty174);
@@ -8110,7 +8110,7 @@ async function api(path, body) {
   // pulido del formulario agregar/editar producto =====
   console.log('== v1.9.3: borrar sin fantasma, colecciones persistentes, formulario ==');
   const h193 = await api('/api/health');
-  check('v1.9.3: versión 1.9.3 en /api/health y en el cliente', h193.ok && h193.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h193));
+  check('v1.9.3: versión 1.9.3 en /api/health y en el cliente', h193.ok && h193.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h193));
   check('v1.9.3: panel admin sin tarjeta Solicitudes de negocio; Tiendas ahora es Administrar negocios con el conteo de solicitudes',
     !html.includes("card('sol-negocios'") && html.includes("card('tiendas','🏪','Administrar negocios','Negocios de SanFerGo: solicitudes, Premium y catálogo.','cnt-sol-negocios'")
     && html.includes("adminBack('Administrar negocios')")
@@ -8238,7 +8238,7 @@ async function api(path, body) {
   // (van en la descripción) y logo de WhatsApp en Contactar/Reservar.
   console.log('== v1.9.5: foto solo producto, portada/logo, sin tallas, WhatsApp ==');
   const h195 = await api('/api/health');
-  check('v1.9.5: versión 1.9.5 en /api/health y en el cliente', h195.ok && h195.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h195));
+  check('v1.9.5: versión 1.9.5 en /api/health y en el cliente', h195.ok && h195.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h195));
   // (a) API: producto sin foto se rechaza; servicio sin foto SÍ se guarda.
   const noPhotoProd195 = await api('/api/add-product', { token: acc193.token, business_id: biz193.business.id, name: 'Sin Foto 195', price: 50, __noPhoto: true });
   const noPhotoSvc195 = await api('/api/add-service', { token: acc193.token, business_id: biz193.business.id, name: 'Servicio Sin Foto 195', price: 50, __noPhoto: true });
@@ -8462,7 +8462,7 @@ async function api(path, body) {
   // destacados y cuadrícula mezclada.
   console.log('== v1.9.7: categorías, contacto con enlace, destacados ==');
   const h197 = await api('/api/health');
-  check('v1.9.7: versión 1.9.7 en /api/health y en el cliente', h197.ok && h197.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h197));
+  check('v1.9.7: versión 1.9.7 en /api/health y en el cliente', h197.ok && h197.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h197));
   check('v1.9.7: 21 categorías en orden del mockup y sin página de tipo ni secciones al crear',
     html.includes("const BIZ_CATEGORIES = ['Panadería','Comida','Tienda / Abarrotes','Bazar / Ropa','Carnicería','Frutas y Verduras','Farmacia','Ferretería','Papelería','Uñas','Pestañas','Peluquería / Barbería','Belleza','Taller / Mecánico','Lavandería','Florería y Regalos','Mascotas','Celulares','Servicios y Oficios','Gimnasio','Otro'];")
     && !html.includes('¿De qué tipo es tu negocio?') && !html.includes('nb-sections-box')
@@ -8510,7 +8510,7 @@ async function api(path, body) {
   // descripción ya no se aprieta entre Editar/Borrar).
   console.log('== v1.9.8: agregar trabajo/foto y fila de servicio ==');
   const h198 = await api('/api/health');
-  check('v1.9.8: versión 1.9.8 en /api/health y en el cliente', h198.ok && h198.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h198));
+  check('v1.9.8: versión 1.9.8 en /api/health y en el cliente', h198.ok && h198.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h198));
   const trabSrc198 = html.slice(html.indexOf('function bizProfileTrabajosHtml('), html.indexOf('// (v1.6.0) Cabecera del perfil'));
   const fotosSrc198 = html.slice(html.indexOf('function bizProfilePhotosHtml('), html.indexOf('async function bizProfileAddPhoto('));
   const formSrc198 = html.slice(html.indexOf('function bizProfileAddPhotoFormHtml('), html.indexOf('function bizProfileTrabajosHtml('));
@@ -8590,7 +8590,7 @@ async function api(path, body) {
   // dentro del apartado abierto al tocar uno, con Cancelar.
   console.log('== v1.9.9: botones Agregar portada/logo en el registro ==');
   const h199 = await api('/api/health');
-  check('v1.9.9: versión 1.9.9 en /api/health y en el cliente', h199.ok && h199.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h199));
+  check('v1.9.9: versión 1.9.9 en /api/health y en el cliente', h199.ok && h199.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h199));
   const nbSrc199 = html.slice(html.indexOf('function renderNbPreview(){'), html.indexOf('function nbToggleDay('));
   check('v1.9.9/v1.10.1: vista previa sin cuatro botones viejos, Agregar portada/logo DIRECTO a galería sin Cámara ni apartado',
     nbSrc199.includes('Agregar portada') && nbSrc199.includes('Agregar logo')
@@ -8635,7 +8635,7 @@ async function api(path, body) {
   // perfil) con Agregar logo dentro del recuadro, sin fila de botones.
   console.log('== v1.10.1: portada con botón dentro y logo cuadrado izquierdo ==');
   const h1100 = await api('/api/health');
-  check('v1.10.1: versión 1.10.1 en /api/health y en el cliente', h1100.ok && h1100.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1100));
+  check('v1.10.1: versión 1.10.1 en /api/health y en el cliente', h1100.ok && h1100.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1100));
   const nbSrc1100 = html.slice(html.indexOf('function renderNbPreview(){'), html.indexOf('function nbToggleDay('));
   check('v1.10.1: Agregar portada dentro de la portada, logo cuadrado 128 izquierdo, sin fila punteada ni círculo centrado',
     nbSrc1100.includes("position:relative") && nbSrc1100.includes('coverBtn')
@@ -8695,7 +8695,7 @@ async function api(path, body) {
   // al perfil (no al panel de Pedidos).
   console.log('== v1.10.2: pantalla de producto + vista previa, apartados, Administrar al perfil ==');
   const h1102 = await api('/api/health');
-  check('v1.10.2: versión 1.10.2 en /api/health y en el cliente', h1102.ok && h1102.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1102));
+  check('v1.10.2: versión 1.10.2 en /api/health y en el cliente', h1102.ok && h1102.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1102));
   check('v1.10.2: ninguna casilla abre el formulario de producto abajo en el perfil (todo va a bizOpenAddProduct)',
     !html.includes("bizProfileShowAdd='product'") && !html.includes('bizProfileShowAdd = \'product\'')
     && !html.includes("bizProfileShowAdd==='product'") && !html.includes('bizProfileAddFormHtml(b, bizProfileShowAdd)')
@@ -8875,7 +8875,7 @@ async function api(path, body) {
   // borra productos, los mueve al Menú general.
   console.log('== v1.10.3: lapicito editar/borrar apartado ==');
   const h1103 = await api('/api/health');
-  check('v1.10.3: versión 1.10.3 en /api/health y en el cliente', h1103.ok && h1103.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1103));
+  check('v1.10.3: versión 1.10.3 en /api/health y en el cliente', h1103.ok && h1103.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1103));
   const apiStatus1103 = async (path, body) => {
     const r = await fetch(B + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return { status: r.status, j: await r.json() };
@@ -9053,7 +9053,7 @@ async function api(path, body) {
   // aparta al publicar, se gasta al terminar y se libera al cancelar.
   console.log('== v1.10.4: promoción cita $30 (un mes) ==');
   const h1104 = await api('/api/health');
-  check('v1.10.4: versión 1.10.4 en /api/health y en el cliente', h1104.ok && h1104.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1104));
+  check('v1.10.4: versión 1.10.4 en /api/health y en el cliente', h1104.ok && h1104.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1104));
   const apiStatus1104 = async (path1104, body1104) => {
     const r = await fetch(B + path1104, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body1104) });
     return { status: r.status, j: await r.json() };
@@ -9235,7 +9235,7 @@ async function api(path, body) {
   // ===== v1.10.5 (2026-12-11): panel de administrador ligero =====
   console.log('== v1.10.5: panel admin ligero (listas sin base64, fotos perezosas) ==');
   const h1105 = await api('/api/health');
-  check('v1.10.5: versión 1.10.5 en /api/health y en el cliente', h1105.ok && h1105.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1105));
+  check('v1.10.5: versión 1.10.5 en /api/health y en el cliente', h1105.ok && h1105.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1105));
   const BIG1105 = 'data:image/jpeg;base64,' + 'Q'.repeat(60000);
   let seed1105 = {};
   {
@@ -9330,7 +9330,7 @@ async function api(path, body) {
   // endpoints de contenido responden 403 a cliente Y admin.
   console.log('== v1.10.7: cliente/admin sin controles de dueña (todos los estilos) ==');
   const h1106 = await api('/api/health');
-  check('v1.10.7: versión 1.10.7 en /api/health y en el cliente', h1106.ok && h1106.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1106));
+  check('v1.10.7: versión 1.10.7 en /api/health y en el cliente', h1106.ok && h1106.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1106));
   const apiStatus1106 = async (path1106, body1106) => {
     const r = await fetch(B + path1106, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body1106) });
     return { status: r.status, j: await r.json() };
@@ -9483,7 +9483,7 @@ async function api(path, body) {
   // superficie + /api/ad-photos y /api/business-ad-photos de cliente.
   console.log('== v1.10.7: carrusel horizontal usable + carga detrás del flotante ==');
   const h1107 = await api('/api/health');
-  check('v1.10.7: versión 1.10.7 en /api/health y en el cliente', h1107.ok && h1107.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1107));
+  check('v1.10.7: versión 1.10.7 en /api/health y en el cliente', h1107.ok && h1107.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1107));
   await api('/api/admin/set-negocios-locked', { token: ADM.token, locked: false });
   const acc1107 = await api('/api/register-account', { name: 'Cliente 1107', username: 'cli_' + RUN, phone: '961610' + RUN.slice(0, 4), password: 'secreta123' });
   const own1107 = await api('/api/register-account', { name: 'Dueña 1107', username: 'own_' + RUN, phone: '961611' + RUN.slice(0, 4), password: 'secreta123' });
@@ -9549,7 +9549,7 @@ async function api(path, body) {
   // viaje $200 fijo (si el sugerido pasa de $200, tope = sugerido).
   console.log('== v1.10.8: horario de envío + expiración 15 min + tope $200 ==');
   const h1108 = await api('/api/health');
-  check('v1.10.8: versión en /api/health y en el cliente (actual 1.10.9)', h1108.ok && h1108.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1108));
+  check('v1.10.8: versión en /api/health y en el cliente (actual 1.10.9)', h1108.ok && h1108.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1108));
   await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
   const acc1108 = await api('/api/register-account', { name: 'Cliente 1108', username: 'cli1108_' + RUN, phone: '961612' + RUN.slice(0, 4), password: 'secreta123' });
   const me1108 = await api('/api/me?token=' + acc1108.token);
@@ -9660,7 +9660,7 @@ async function api(path, body) {
   // espera (Panel de administrador → Viajes → "En espera ahora").
   console.log('== v1.10.9: aviso manual por WhatsApp al chofer ==');
   const h1109 = await api('/api/health');
-  check('v1.10.9: versión 1.10.9 en /api/health y en el cliente', h1109.ok && h1109.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h1109));
+  check('v1.10.9: versión 1.10.9 en /api/health y en el cliente', h1109.ok && h1109.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h1109));
   await api('/api/admin/set-mandados-locked', { token: ADM.token, locked: false });
   const waitTrip = await trip1108(45, 1.2);
   const waitMan = await api('/api/create-request', { passenger_id: pid1108, token: acc1108.token, kind: 'mandado', origin_zone: 'Mercado', origin_lat: 16.8675, origin_lng: -93.2105, dest_zone: 'Centro', dest_lat: 16.8709, dest_lng: -93.2063, distance_km: 1.0, eta_minutes: 5, price: 40, payment_method: 'efectivo', description: 'Comprar tortillas 1109', type: 'quiero', order_payment: 'por_pagar', order_amount: 100 });
@@ -9710,7 +9710,7 @@ async function api(path, body) {
   // latido; con servicio aceptado nunca se fuerza fuera de línea.
   console.log('== v1.10.10: presencia del chofer (1 h) ==');
   const h11010 = await api('/api/health');
-  check('v1.10.10: versión 1.10.10 en /api/health y en el cliente', h11010.ok && h11010.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h11010));
+  check('v1.10.10: versión 1.10.10 en /api/health y en el cliente', h11010.ok && h11010.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h11010));
   const phone11010 = '961614' + RUN.slice(0, 4);
   const acc11010 = await api('/api/register-account', { name: 'Chofer 11010', username: 'cho11010_' + RUN, phone: phone11010, password: 'secreta123' });
   const drv11010 = await api('/api/register-driver', { name: 'Chofer Presencia', phone: phone11010, vehicle: 'mototaxi', unit: 'U-11010', selfie: PHOTO, vehicle_photo: PHOTO });
@@ -9895,7 +9895,7 @@ async function api(path, body) {
 
   console.log('== v1.10.13: WhatsApp al dueño (admin) + un solo WhatsApp de perfil + Sin ubicación + Reseñas al final ==');
   const h11012 = await api('/api/health');
-  check('v1.10.13: versión 1.10.13 en /api/health y en el cliente', h11012.ok && h11012.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h11012));
+  check('v1.10.13: versión 1.10.13 en /api/health y en el cliente', h11012.ok && h11012.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h11012));
   // (a) Admin: teléfono del dueño solo en el payload admin, con
   // prioridad al WhatsApp del negocio y respaldo al de la cuenta.
   const own11012 = await api('/api/register-account', { name: 'Dueña 11012', username: 'own11012_' + RUN, phone: '961720' + RUN.slice(0, 4), password: 'secreta123' });
@@ -10358,7 +10358,7 @@ async function api(path, body) {
     && html.includes("entryChk('home','Inicio','(al entrar a la app)')")
     && html.includes("['home','viajes','negocios','mandados']"), '');
   check('v1.10.14: flotante centrado 92dvh, imagen scrolleable (.admedia) y pie/X fijos',
-    html.includes('align-items:center;padding:9dvh 0 3dvh') && html.includes('max-height:88dvh;overflow:hidden;display:flex;flex-direction:column')
+    html.includes('align-items:center;padding:4dvh 0') && html.includes('max-height:92dvh;overflow:hidden;display:flex;flex-direction:column')
     && html.includes('.admedia{flex:1 1 auto;min-height:0;overflow-y:auto')
     && (html.match(/class="admedia"/g) || []).length >= 3, '');
 
@@ -10416,7 +10416,7 @@ async function api(path, body) {
   // SOLO web, SOLO panel de administrador, hasta abajo, para probarlo.
   console.log('== v1.10.16: acceso directo en el panel de administrador ==');
   const h11016 = await api('/api/health');
-  check('v1.10.16: versión en /api/health y en el cliente', h11016.ok && h11016.version === '1.10.16' && html.includes("const APP_VERSION = '1.10.16';"), JSON.stringify(h11016));
+  check('v1.10.16: versión en /api/health y en el cliente', h11016.ok && h11016.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h11016));
   const mf16Res = await fetch(B + '/manifest.webmanifest');
   const mf16 = await mf16Res.json().catch(() => null);
   check('v1.10.16: manifest instalable (SanFerGo, standalone, start_url /, iconos 192/512)',
@@ -10481,6 +10481,20 @@ async function api(path, body) {
     JSON.stringify({ seen: [...seenHome16].length, adm: adAdmLibre16.ad.id, prem: rowRotP16 && rowRotP16.id, noHome: adAdmNoHome16.ad.id }));
   check('v1.10.16: el cliente pide entry-ad con cache-bust (rotación real al recargar)',
     (html.match(/entry-ad\?entry='\+(e|entry)\+'&token='\+encodeURIComponent\(store\.token\|\|''\)\+'&_='\+Date\.now\(\)/g) || []).length === 3, '');
+
+  // v1.10.17 (usuario 2026-12-11 23:19): en la web el flotante se
+  // veía súper bien antes de bajarlo; vuelve centrado 92dvh sin
+  // offset. Pie/X fijos e imagen scrolleable se quedan. La app
+  // conserva su posición baja (sin APK en esta versión).
+  console.log('== v1.10.17: flotante web centrado como antes ==');
+  const h11017 = await api('/api/health');
+  check('v1.10.17: versión en /api/health y en el cliente', h11017.ok && h11017.version === '1.10.17' && html.includes("const APP_VERSION = '1.10.17';"), JSON.stringify(h11017));
+  check('v1.10.17: flotante web centrado 92dvh sin offset, pie/X fijos e imagen scrolleable',
+    html.includes('align-items:center;padding:4dvh 0;pointer-events:auto')
+    && html.includes('width:min(92vw,340px);max-height:92dvh;overflow:hidden;display:flex;flex-direction:column')
+    && !html.includes('padding:9dvh 0 3dvh')
+    && html.includes('.admedia{flex:1 1 auto;min-height:0;overflow-y:auto')
+    && html.includes('.adfoot,#biz-ad-popup .adinfo,#biz-ad-config-popup .adfoot{flex:none}'), '');
 
   console.log('== Listados ==');
   const all = await api('/api/requests');
