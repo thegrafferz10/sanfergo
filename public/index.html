@@ -749,7 +749,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.20'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.21'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -893,15 +893,19 @@ async function api(path, body){
     throw e;
   } finally { clearTimeout(timer); }
 }
-function toast(msg){ showNotice(msg, ''); }
-function showNotice(html, kind, btnText, btnFn){
-  const box = document.getElementById('notices');
+// v1.10.21: UN solo toast visible (el nuevo reemplaza al anterior,
+// nada de pilas de 'Notificación borrada.'). Confirmación simple 2 s;
+// notificación flotante (fireAlert/showVisitToast) 8 s, tap/X cierra.
+function toast(msg){ showNotice(msg, '', null, null, 2000); }
+function showNotice(html, kind, btnText, btnFn, ms){
+  const box = document.getElementById('notices'); if(!box) return;
+  box.innerHTML = '';
   const el = document.createElement('div');
   el.className = 'notice ' + (kind||'');
   el.innerHTML = '<div class="txt">'+html+'</div>' + (btnText ? '<button type="button">'+btnText+'</button>' : '<button type="button">✕</button>');
   el.querySelector('button').onclick = ()=>{ el.remove(); if(btnFn) btnFn(); };
   box.appendChild(el);
-  setTimeout(()=>{ if(el.parentNode) el.remove(); }, 15000);
+  setTimeout(()=>{ if(el.parentNode) el.remove(); }, ms || 2000);
 }
 /* ===== Alertas centralizadas: todos los avisos de eventos nacen en fireAlert =====
    Al empaquetar la app como nativa, estos mismos disparadores se conectan a
@@ -934,7 +938,7 @@ function fireAlert(kind, opts){
   try { if(navigator.vibrate) navigator.vibrate(strong ? [300,100,300,100,500] : [200,100,200]); } catch(e){}
   const title = opts.title || 'SanFerGo';
   const body = opts.body || '';
-  if(opts.notice !== false) showNotice('<b>'+esc(title)+'</b><br>'+esc(body), opts.kind||'green', opts.btnText, opts.btnFn);
+  if(opts.notice !== false) showNotice('<b>'+esc(title)+'</b><br>'+esc(body), opts.kind||'green', opts.btnText, opts.btnFn, 8000);
   try {
     if('Notification' in window && Notification.permission==='granted'){
       const n = new Notification(title, { body, tag: 'sfg-'+kind });
@@ -7216,11 +7220,18 @@ async function renderAdminNotifications(){
     + '<div id="an-people" style="display:none"><label class="mt">Buscar persona (nombre, usuario o teléfono)</label>'
     + '<input id="an-search" placeholder="Buscar…" oninput="admNotifSearch(this.value)"><div id="an-results"></div>'
     + '<div id="an-chosen" class="muted mt">Nadie elegido todavía.</div></div>'
+    + '<label class="mt">Al tocarla, abrir (opcional)</label><select id="an-link" onchange="document.getElementById(\'an-link-biz\').style.display=this.value===\'negocio\'?\'block\':\'none\'">'
+    + '<option value="">Ninguno</option><option value="negocio">Un negocio</option><option value="viajes">Viaje</option><option value="mandados">Mandado</option></select>'
+    + '<div id="an-link-biz" style="display:none"><label class="mt">Negocio</label><select id="an-link-id"><option value="">Cargando negocios…</option></select></div>'
     + '<label class="mt">Programar (opcional, hora de Chiapas)</label><input id="an-when" type="datetime-local">'
     + '<p class="muted" style="font-size:12px">Vacío = se manda ahorita. Llega como aviso flotante en la app/web y queda en Avisos.</p>'
     + '<button class="btn mt" onclick="sendAdminNotification()">Enviar notificación</button></div>'
     + '<h2 class="mt">Programadas y enviadas</h2><div id="an-list"><p class="muted mt">Cargando…</p></div>';
   admNotifAudience = 'todos'; admNotifPeople = [];
+  api('/api/admin-businesses?token=' + encodeURIComponent(store.token)).then(j=>{
+    const sel = document.getElementById('an-link-id'); if(!sel) return;
+    sel.innerHTML = (j.businesses||[]).map(b=>'<option value="'+b.id+'">'+esc(b.name)+'</option>').join('') || '<option value="">Sin negocios</option>';
+  }).catch(()=>{});
   try {
     const j = await api('/api/admin/notifications?token=' + encodeURIComponent(store.token));
     const list = j.notifications || [];
@@ -7263,6 +7274,8 @@ async function sendAdminNotification(){
   const payload = { token: store.token, title, body, audience: admNotifAudience,
     account_ids: admNotifPeople.map(p=>p.id) };
   if(when) payload.scheduled_at = new Date(when + ':00-06:00').toISOString(); // hora Chiapas
+  const link = document.getElementById('an-link').value;
+  if(link){ payload.link_target = link; if(link==='negocio') payload.link_id = parseInt(document.getElementById('an-link-id').value,10)||0; }
   try {
     const j = await api('/api/admin/notifications', payload);
     toast(j.notification && j.notification.status==='pendiente' ? 'Notificación programada.' : 'Notificación enviada a ' + (j.recipients||0) + ' persona(s).');
@@ -8445,16 +8458,29 @@ let bizPinMap = null, bizPinMarker = null, bizPinGpsMarkers = [], bizPinPos = nu
 // dueña/admin; el aviso nunca dice quién fue.
 let bizNotifUnread = 0;
 let bizNotifSeenId = null; // v1.10.20: última visita ya avisada con toast (null = aún sin sembrar)
+function openNotifTarget(n){
+  const t = n.link_target || (n.type==='visit' ? 'negocio' : n.type==='promo_cita' ? 'viajes' : 'avisos');
+  const bid = n.business_id || n.link_id;
+  if(t==='agenda' && bid){ bizTab='citas'; openBusinessManage(bid); return; }
+  if(t==='pedidos' && bid){ bizTab='pedidos'; openBusinessManage(bid); return; }
+  if(t==='mis_citas'){ bizScreen='my-appts'; go('negocios'); return; }
+  if(t==='mi_pedido'){ bizScreen='my-orders'; go('negocios'); return; }
+  if(t==='negocio' && bid){ go('negocios'); openBusiness(bid); return; }
+  if(t==='viajes'){ go('viajes'); return; }
+  if(t==='mandados'){ go('mandados'); return; }
+  bizScreen='notifications'; go('negocios'); renderNegocios();
+}
 function showVisitToast(n){
   const box = document.getElementById('notices'); if(!box) return;
+  box.innerHTML = '';
   const el = document.createElement('div');
   el.className = 'notice green';
   el.style.cursor = 'pointer';
   el.innerHTML = '<div class="txt"><b>'+esc(n.type!=='visit' ? n.title : '👀 ¡Están viendo tu negocio!')+'</b><br>'+esc(n.type!=='visit' ? n.body : 'Alguien entró a ver '+(n.business_name||'tu negocio')+' hace un momento.')+'</div><button type="button" aria-label="Cerrar aviso">✕</button>';
   el.querySelector('button').onclick = (e)=>{ e.stopPropagation(); el.remove(); };
-  el.onclick = ()=>{ el.remove(); bizScreen='notifications'; go('negocios'); renderNegocios(); };
+  el.onclick = ()=>{ el.remove(); openNotifTarget(n); };
   box.appendChild(el);
-  setTimeout(()=>{ if(el.parentNode) el.remove(); }, 5000);
+  setTimeout(()=>{ if(el.parentNode) el.remove(); }, 8000); // v1.10.21: flotante 8 s
 }
 function bizVisitorKey(){
   try {
@@ -8508,8 +8534,8 @@ async function renderBizNotifications(){
   const box = document.getElementById('biz-notifs'); if(!box) return;
   try {
     const j = await api('/api/owner-notifications', { token: store.token });
-    const list = j.notifications || [];
-    box.innerHTML = list.length ? list.map(n=>'<div class="swipe-wrap" data-notif="'+n.id+'" style="margin-top:10px"><button type="button" class="swipe-x" style="font-size:15px" onclick="deleteBizNotification('+n.id+',event)">Borrar</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)"><div class="card white" style="'+(n.read_at?'':'border:1.5px solid #f59e0b')+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b>'+esc(n.title)+'</b><button type="button" aria-label="Borrar notificación" title="Borrar" style="flex:none;font-size:17px;padding:2px 6px" onclick="deleteBizNotification('+n.id+',event)">🗑️</button></div><p class="mt">'+esc(n.body)+'</p><p class="muted mt">'+esc(fmtDateTime(n.created_at))+(n.read_at?'':' · <b style="color:#b45309">Nuevo</b>')+'</p></div></div></div>').join('')
+    const list = j.notifications || []; window.__bizNotifs = list;
+    box.innerHTML = list.length ? list.map(n=>'<div class="swipe-wrap" data-notif="'+n.id+'" style="margin-top:10px"><button type="button" class="swipe-x" style="font-size:15px" onclick="deleteBizNotification('+n.id+',event)">Borrar</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)"><div class="card white" style="'+(n.read_at?'':'border:1.5px solid #f59e0b')+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b>'+esc(n.title)+'</b><button type="button" aria-label="Borrar notificación" title="Borrar" style="flex:none;font-size:17px;padding:2px 6px" onclick="deleteBizNotification('+n.id+',event)">🗑️</button></div><p class="mt" style="cursor:pointer" onclick="openNotifTarget((window.__bizNotifs||[]).find(x=>x.id==='+n.id+')||{})">'+esc(n.body)+'</p><p class="muted mt">'+esc(fmtDateTime(n.created_at))+(n.read_at?'':' · <b style="color:#b45309">Nuevo</b>')+'</p></div></div></div>').join('')
       : '<div class="card white center" style="margin-top:10px;padding:28px 16px"><div style="font-size:40px">🔔</div><p class="muted mt">Todavía no tienes notificaciones. Aquí te avisamos de las visitas a tu negocio y de tus promociones.</p></div>';
     if(j.unread){ await api('/api/owner-notifications/read', { token: store.token }); bizNotifUnread = 0; paintBizNotifBadge(); }
   } catch(e){ box.innerHTML = '<div class="card white"><p class="muted">No se pudieron cargar las notificaciones.</p><button class="btn" style="margin-top:10px" onclick="renderBizNotifications()">Reintentar</button></div>'; }
@@ -12697,7 +12723,6 @@ function startPolling(){
     // (v1.7.9) Chequeo de abierto/cerrado cada ~60 s (cada 12 ciclos de
     // 5 s), sin esperar: es ligero y no estorba al sondeo de viajes.
     if(++bizOpenTickCount % 12 === 0) bizOpenTick();
-    if(bizOpenTickCount % 2 === 0) refreshBizNotifBadge(); // (v1.10.20) avisos de visita cada ~10 s para el toast
     try {
       if(myPassenger){
         const j = await api('/api/requests?passenger_id='+myPassenger.id+'&light=1');
@@ -12828,6 +12853,12 @@ document.addEventListener('visibilitychange', ()=>{
   else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else { renderHome(); showEntryAd('home'); } }
   else openLogin('login');
   startPolling();
+  // v1.10.21: sondeo de notificaciones GLOBAL e independiente (cada
+  // 5 s, en cualquier apartado incl. Inicio): el flotante aparece al
+  // llegar, sin esperar a cambiar de pantalla ni al ciclo de viajes.
+  refreshBizNotifBadge();
+  setInterval(refreshBizNotifBadge, 5000);
+  document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) refreshBizNotifBadge(); });
   startDriverPresenceHeartbeat(); // v1.10.10: latido cada ~60 s si el chofer está en línea
   // Si el taxímetro quedó corriendo, el motor de reloj de pared ya tiene el estado en localStorage.
 })();
