@@ -408,8 +408,12 @@ input[type=file]{padding:8px}
    ceñida a la imagen (width:max-content, max-height:56dvh, ~266 px de
    ancho) y el usuario dijo que en la app está súper bien y la web debe
    verse así: por eso ahora es 340 px como en la app. */
-#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding-top:7dvh;pointer-events:auto}
-#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:85dvh;overflow-y:auto;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:4dvh 0;pointer-events:auto} /* v1.10.14: tarjeta centrada, nunca descuadrada */
+#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:92dvh;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+/* v1.10.14 (diseño del usuario): pie (PUBLICIDAD/nombre/Ver negocio) y X FIJOS; la imagen alta se mueve/scrollea dentro de la tarjeta sin empujar el pie fuera. */
+#entry-ad-overlay .admedia,#biz-ad-popup .admedia,#biz-ad-config-popup .admedia{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#entry-ad-overlay .adfoot,#biz-ad-popup .adinfo,#biz-ad-config-popup .adfoot{flex:none}
+#entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx{z-index:3}
 #entry-ad-overlay .adfloat img,#biz-ad-popup .adfloat img,#biz-ad-config-popup .adfloat img{width:100%;max-height:none;object-fit:contain;background:#fff;display:block;cursor:pointer}
 #entry-ad-overlay .adfloat video,#biz-ad-popup .adfloat video,#biz-ad-config-popup .adfloat video{width:100%;display:block;background:#000;cursor:pointer}
 #entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx{position:absolute;top:12px;right:12px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
@@ -422,7 +426,7 @@ input[type=file]{padding:8px}
    popup propio (#biz-ad-popup): las reglas compartidas de arriba quedan
    para el flotante de entrada, que no cambia. */
 #biz-ad-popup .adx{background:#fff;color:#111827}
-#biz-ad-popup .adfloat img{max-height:48vh;object-fit:contain;background:#fff} /* v1.10.12: vertical completa, sin recorte */
+#biz-ad-popup .adfloat img{object-fit:contain;background:#fff} /* v1.10.14: completa y scrolleable dentro de .admedia */
 #biz-ad-popup .adinfo{padding:16px}
 #biz-ad-popup .adinfo-row{display:flex;gap:12px;align-items:center}
 #biz-ad-popup .adinfo-ic{flex:none;width:52px;height:52px;border-radius:50%;background:var(--green2);display:flex;align-items:center;justify-content:center}
@@ -744,7 +748,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.13'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.14'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1641,7 +1645,7 @@ function renderEntryAd(ad){
     media = '<div class="card white" style="margin:0"><b>'+esc(ad.label||'Anuncio')+'</b>'+(ad.text?'<p class="muted mt">'+esc(ad.text)+'</p>':'')+'</div>';
   }
   ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeEntryAd()">✕</button>'
-    + media
+    + '<div class="admedia">' + media + '</div>'
     + '<div class="adfoot"><div class="pub">Publicidad</div>'
     + (biz ? '<h2>'+esc(biz)+'</h2>' + prem : '')
     + (ad.business_id ? '<button class="btn" onclick="entryAdTap('+ad.id+','+ad.business_id+')">Ver negocio →</button>' : '')
@@ -8021,7 +8025,7 @@ async function renderAdminAds(){
           + (adBizList.length ? adBizList.map(b=>'<option value="'+b.id+'">'+esc(b.name)+' · '+esc(b.category||'')+' · '+(b.is_premium?'SUSCRITO (Premium)':'Gratis')+'</option>').join('') : '')
           + '</select><p class="muted mt">Al tocar el anuncio, el cliente llega a la ficha del negocio. Los negocios con suscripción llevan la insignia ★ PREMIUM · VERIFICADO.</p>')
       + '<label class="mt">¿Dónde se muestra?</label>'
-      + '<button type="button" class="adplace '+(adPlacement==='flotante'?'sel':'')+'" onclick="adPlacement=\'flotante\';renderAdminAds()"><b>Anuncio flotante</b><span>Vertical · al entrar a Viajes, Negocios o Mandados</span></button>'
+      + '<button type="button" class="adplace '+(adPlacement==='flotante'?'sel':'')+'" onclick="adPlacement=\'flotante\';renderAdminAds()"><b>Anuncio flotante</b><span>Vertical · al entrar a Inicio, Viajes, Negocios o Mandados</span></button>'
       + '<button type="button" class="adplace '+(adPlacement==='panel'?'sel':'')+'" onclick="adPlacement=\'panel\';renderAdminAds()"><b>Anuncio en el panel</b><span>Horizontal · arriba en Negocios</span></button>'
       + '<div class="photobox"><b>'+(adPlacement==='panel' ? 'Imagen horizontal del anuncio *' : 'Imagen vertical del anuncio *')+'</b><div class="muted">'
       + (adPlacement==='panel'
@@ -8032,6 +8036,7 @@ async function renderAdminAds(){
       + '<div class="muted" id="ad-filename" style="margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(adFileName?esc(adFileName):'Sin imagen elegida')+'</div></div>'
       + (adPlacement==='flotante'
         ? '<label class="mt">Mostrar como flotante al entrar a…</label>'
+          + '<label class="chk ad-entry"><input type="checkbox" id="ad-e-home" checked><span><b>Inicio</b> <span class="muted">(al entrar a la app)</span></span></label>'
           + '<label class="chk ad-entry"><input type="checkbox" id="ad-e-viajes" checked><span><b>Viajes</b> <span class="muted">(al pedir un viaje)</span></span></label>'
           + '<label class="chk ad-entry"><input type="checkbox" id="ad-e-negocios" checked><span><b>Negocios</b></span></label>'
           + '<label class="chk ad-entry"><input type="checkbox" id="ad-e-mandados" checked><span><b>Mandados</b> <span class="muted">(al pedir un mandado)</span></span></label>'
@@ -8054,7 +8059,7 @@ async function createAd(){
   const businessId = kind === 'negocio' ? parseInt(($('#ad-biz')||{}).value || '0', 10) : null;
   const label = ($('#ad-label')||{}).value ? $('#ad-label').value.trim() : '';
   const slot = adPlacement === 'panel' ? 'panel' : 'flotante';
-  const entries = slot === 'panel' ? ['negocios'] : ['viajes','negocios','mandados'].filter(e=>{ const el = document.getElementById('ad-e-'+e); return el && el.checked; });
+  const entries = slot === 'panel' ? ['negocios'] : ['home','viajes','negocios','mandados'].filter(e=>{ const el = document.getElementById('ad-e-'+e); return el && el.checked; });
   if(!adImgData) return toast('Sube la imagen del anuncio: es obligatoria para publicar.');
   if(kind === 'negocio' && !businessId) return toast('Elige el negocio para vincular el anuncio.');
   if(slot === 'flotante' && !entries.length) return toast('Elige al menos una entrada donde rote el anuncio.');
@@ -9033,12 +9038,12 @@ function bizMaybeAdConfigPopup(b){
   const ov = document.createElement('div');
   ov.id = 'biz-ad-config-popup';
   ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeBizAdConfigPopup()">✕</button>'
-    + '<div class="adfoot"><div style="font-size:26px;font-weight:900">San<span style="color:#f97316">Fer</span>Go</div>'
+    + '<div class="admedia"><div class="adfoot"><div style="font-size:26px;font-weight:900">San<span style="color:#f97316">Fer</span>Go</div>'
     + '<h2 style="margin-top:10px">📣 Configura tu anuncio</h2>'
     + '<p class="mt">Tu negocio todavía no tiene anuncio vertical. Súbelo y se mostrará como anuncio flotante cuando los clientes entren a las secciones de la app y a tu perfil. Es gratis.</p>'
     + '<p class="muted mt">En Configuración → Configurar mi anuncio eliges la foto vertical de tu promoción.</p>'
     + '<button class="btn" onclick="bizOpenAdConfig()">Ir a Configuración</button>'
-    + '<div class="pub" style="margin-top:12px">Publicidad</div></div></div>';
+    + '<div class="pub" style="margin-top:12px">Publicidad</div></div></div></div>';
   ov.addEventListener('click', e=>{ if(e.target === ov) closeBizAdConfigPopup(); });
   document.body.appendChild(ov);
 }
@@ -10120,7 +10125,7 @@ function bizShowOwnAdPopup(ad, b){
     : '<img src="'+(ad.vertical_image||ad.image)+'" alt="Publicidad" onerror="closeBizAdPopup()" onclick="closeBizAdPopup()">';
   ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeBizAdPopup()">✕</button>'
     + (isVideo ? '<button id="biz-ad-popup-mute" class="adx" style="right:68px" aria-label="Silenciar video" onclick="bizAdPopupMuteToggle(event)">🔊</button>' : '')
-    + media
+    + '<div class="admedia">' + media + '</div>'
     + '<div class="adinfo"><div class="adinfo-row"><span class="adinfo-ic"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 21v-6h6v6"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/></svg></span><p>Descubre uno de los mejores negocios de <b style="color:var(--green2)">SanFerGo</b>.</p></div>'
     + '<hr class="adinfo-div">'
     + '<button type="button" class="adinfo-cta" onclick="closeBizAdPopup()">Ver negocio →</button>'
@@ -11123,8 +11128,16 @@ function bizAdDialogHtml(b){
       + '<div class="btnrow"><button class="btn small" onclick="bizAdToText()">Continuar</button><button class="btn ghost small" onclick="bizAdStepBack()">‹ Regresar</button></div></div>';
   }
   // (v1.7.0) Paso 3 · Texto corto (opcional) y publicar.
+  const curEntries = b.vertical_ad_entries || ['home','viajes','negocios','mandados'];
+  const entryChk = (e, label, hint)=>'<label class="chk ad-entry"><input type="checkbox" id="biz-ad-e-'+e+'"'+(curEntries.includes(e)?' checked':'')+'><span><b>'+label+'</b>'+(hint?' <span class="muted">'+hint+'</span>':'')+'</span></label>';
   return '<div class="card white">'
     + '<h3 class="mt">Paso 3 · Texto corto (opcional)</h3>'
+    + (fmt==='vertical' ? '<label class="mt">Mostrar como flotante al entrar a…</label>'
+      + entryChk('home','Inicio','(al entrar a la app)')
+      + entryChk('viajes','Viajes','(al pedir un viaje)')
+      + entryChk('negocios','Negocios','')
+      + entryChk('mandados','Mandados','(al pedir un mandado)')
+      + '<p class="muted mt">En toda la app solo sale con Premium; sin Premium, tu anuncio sale solo en tu negocio.</p>' : '')
     + '<label class="mt">Texto corto (opcional)</label><input id="biz-ad-text" maxlength="120" placeholder="Ej. Pan recién horneado todos los días" value="'+esc(bizAdText||'')+'" oninput="bizAdText=this.value">'
     + '<div class="btnrow"><button class="btn small" onclick="bizAdUpload()">Publicar anuncio</button><button class="btn ghost small" onclick="bizAdBack()">Cancelar</button></div></div>';
 }
@@ -11139,7 +11152,9 @@ async function bizAdUpload(){
     // activo en su propio perfil desde ahorita; si el negocio es
     // Premium, también sale en toda la app solo (v1.7.7: solo
     // horizontal y vertical; el video solo en su perfil).
-    const r = await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt, image: fmt === 'video' ? null : bizAdPhoto, video: fmt === 'video' ? bizAdVideo : null, text });
+    const entries = fmt === 'vertical' ? ['home','viajes','negocios','mandados'].filter(e=>{ const el = document.getElementById('biz-ad-e-'+e); return el && el.checked; }) : undefined;
+  if(fmt === 'vertical' && !entries.length) return toast('Elige al menos una entrada donde rote el anuncio.');
+  const r = await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt, image: fmt === 'video' ? null : bizAdPhoto, video: fmt === 'video' ? bizAdVideo : null, text, entries });
     bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdStep = 1; bizAdText = '';
     // (v1.6.9) Si reemplazó el anuncio anterior del mismo formato
     // (v1.7.7: también en Premium), el aviso lo dice.
