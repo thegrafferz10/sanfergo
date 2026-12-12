@@ -584,7 +584,11 @@ addCol('requests', 'client_pays', 'REAL'); // v1.10.4: lo que paga el cliente (p
 addCol('requests', 'cancel_reason', 'TEXT'); // v1.10.8: 'sin_chofer' = expiró a los 15 min buscando
 addCol('requests', 'expired_at', 'TEXT'); // v1.10.8: cuándo expiró buscando
 addCol('drivers', 'last_seen_at', 'TEXT'); // v1.10.10: último latido de presencia del chofer (UTC 'YYYY-MM-DD HH:MM:SS', como datetime('now'))
-addCol('businesses', 'default_section_label', 'TEXT'); // v1.10.12: nombre personalizado del apartado general (sin apartado); NULL = el de siempre según estilo (Platos Populares / Otros productos)
+addCol('businesses', 'default_section_label', 'TEXT');
+addCol('businesses', 'bank_name', 'TEXT'); // v1.10.30 datos de transferencia del negocio
+addCol('businesses', 'bank_clabe', 'TEXT'); // v1.10.30 CLABE 18 digitos
+addCol('businesses', 'bank_holder', 'TEXT'); // v1.10.30 titular de la cuenta
+addCol('business_orders', 'prep_no_driver_warned', 'INTEGER DEFAULT 0'); // v1.10.30 aviso 10 min antes sin chofer // v1.10.12: nombre personalizado del apartado general (sin apartado); NULL = el de siempre según estilo (Platos Populares / Otros productos)
 // v1.10.9: avisos manuales por WhatsApp del supervisor (admin) a un
 // chofer por una solicitud en espera. Solo registro para no avisar dos
 // veces; el mensaje lo manda el admin a mano desde su WhatsApp.
@@ -1334,6 +1338,26 @@ function expireStaleOrders() {
         'El pedido de ' + (o.passenger_name || 'un cliente') + ' ($' + o.total + ') se canceló solo porque pasaron 10 minutos sin aceptarlo.',
         'pedido-sin-respuesta-negocio-' + o.id, 'pedidos', o.id);
     }
+    // v1.10.30: 10 min antes de que este listo y aun sin chofer:
+    // avisar al negocio que busque su chofer / Enviarlo por mi cuenta.
+    const soon = db.prepare(`SELECT o.* FROM business_orders o
+      LEFT JOIN requests r ON r.id=o.request_id
+      WHERE o.status IN ('aceptado','preparando','listo')
+        AND o.ready_at IS NOT NULL
+        AND o.ready_at <= datetime('now','+10 minutes')
+        AND o.ready_at > datetime('now','-30 minutes')
+        AND COALESCE(o.prep_no_driver_warned,0)=0
+        AND (o.request_id IS NULL OR r.status='buscando' OR r.driver_id IS NULL)
+      ORDER BY o.id ASC LIMIT 100`).all();
+    for (const o of soon) {
+      const upd = db.prepare(`UPDATE business_orders SET prep_no_driver_warned=1 WHERE id=? AND COALESCE(prep_no_driver_warned,0)=0`).run(o.id);
+      if (!upd.changes) continue;
+      const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
+      if (b && b.owner_account_id) notifyAccount(b.owner_account_id, b.id, 'pedido',
+        '⚠️ Tu pedido estará listo en 10 minutos y aún no hay chofer',
+        'El pedido de ' + (o.passenger_name || 'un cliente') + ' ($' + o.total + ') estará listo en unos 10 minutos y todavía no se encontró chofer en SanFerGo. Busca a tu chofer de confianza o usa «Enviarlo por mi cuenta» en Pedidos para concluirlo.',
+        'pedido-sin-chofer-10min-' + o.id, 'pedidos', o.id);
+    }
     return n;
   } catch (e) { console.error('expireStaleOrders:', (e && e.message) || e); return 0; }
 }
@@ -2072,7 +2096,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.29' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.30' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -3561,7 +3585,17 @@ async function api(req, res, pathname) {
         }
       }
     }
-    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, open_manual_at=?, category=?, type=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=?, lat=?, lng=? WHERE id=?`).run(
+    // v1.10.30: datos de transferencia (banco/CLABE/titular). CLABE
+    // vacia = borrar; si viene, 18 digitos exactos o se rechaza.
+    let bankName = b.bank_name || null, bankClabe = b.bank_clabe || null, bankHolder = b.bank_holder || null;
+    if (body.bank_name != null) bankName = String(body.bank_name).trim().slice(0, 60) || null;
+    if (body.bank_holder != null) bankHolder = String(body.bank_holder).trim().slice(0, 80) || null;
+    if (body.bank_clabe != null) {
+      const cl = String(body.bank_clabe).replace(/\D/g, '');
+      if (cl && cl.length !== 18) return send(res, 400, { ok: false, error: 'La CLABE debe tener 18 dígitos. Revísala y vuelve a guardar.' });
+      bankClabe = cl || null;
+    }
+    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, open_manual_at=?, category=?, type=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=?, lat=?, lng=?, bank_name=?, bank_clabe=?, bank_holder=? WHERE id=?`).run(
       String(body.name || b.name).trim(), body.description != null ? String(body.description).trim() : b.description,
       body.whatsapp != null ? String(body.whatsapp).trim() : b.whatsapp,
       body.photo != null ? body.photo : b.photo,
@@ -3570,7 +3604,7 @@ async function api(req, res, pathname) {
       newCategory, newType,
       body.colony != null ? String(body.colony).trim() : b.colony,
       body.schedule != null ? String(body.schedule).trim() : b.schedule,
-      fee, style, accentColor, bizLat, bizLng, body.business_id);
+      fee, style, accentColor, bizLat, bizLng, bankName, bankClabe, bankHolder, body.business_id);
     return send(res, 200, { ok: true, business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id)) });
   }
   // Productos y servicios (solo la dueña, v1.10.6). Topes gratis: 10 productos y
@@ -4073,10 +4107,31 @@ async function api(req, res, pathname) {
     const fee = (b.delivery_fee != null && Number.isFinite(Number(b.delivery_fee))) ? Number(b.delivery_fee) : BIZ_DELIVERY_FEE;
     return { fee, km: null, lat: valid ? la : null, lng: valid ? lo : null, byDistance: false };
   }
+  // v1.10.30: negocio sin ubicacion configurada NO recibe pedidos
+  // en la aplicacion (sin pin no hay envio por distancia ni punto
+  // de recogida para el chofer). Se bloquea cotizacion y pedido,
+  // se avisa al cliente y al dueno (max 1 aviso cada 6 h) para que
+  // la configure. Por WhatsApp el cliente si puede pedir.
+  function bizHasPin(b) {
+    return b && b.lat != null && b.lng != null && Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng))
+      && !(Number(b.lat) === 0 && Number(b.lng) === 0);
+  }
+  function notifyOwnerNoLocation(b) {
+    if (!b || !b.owner_account_id) return;
+    try {
+      const recent = db.prepare(`SELECT id FROM owner_notifications WHERE business_id=? AND type='sin_ubicacion' AND created_at > datetime('now','-6 hours') LIMIT 1`).get(b.id);
+      if (recent) return;
+    } catch (e) {}
+    notifyAccount(b.owner_account_id, b.id, 'sin_ubicacion', '📍 Configura tu ubicación para recibir pedidos',
+      'Un cliente quiso pedir en la aplicación en ' + b.name + ' pero tu negocio no tiene ubicación configurada. Configúrala en Configuración → Contacto y ubicación para poder recibir pedidos en la app. Por WhatsApp sí te pueden pedir.',
+      'sin-ubicacion-' + b.id, 'negocio', b.id);
+  }
+  const NO_LOCATION_ERROR = 'Este negocio aún no configura su ubicación, por eso no se puede pedir en la aplicación. Puedes pedir por WhatsApp.';
   if (pathname === '/api/order-delivery-quote') {
     if (!validId(body.business_id)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b || b.status !== 'activo') return send(res, 404, { ok: false, error: 'Negocio no encontrado o no activo.' });
+    if (!bizHasPin(b)) { notifyOwnerNoLocation(b); return send(res, 400, { ok: false, error: NO_LOCATION_ERROR, code: 'no_location' }); }
     const q = orderDeliveryQuote(b, body.delivery_lat, body.delivery_lng);
     return send(res, 200, { ok: true, delivery_fee: q.fee, delivery_km: q.km, by_distance: q.byDistance });
   }
@@ -4120,6 +4175,7 @@ async function api(req, res, pathname) {
     if (!b || b.status !== 'activo') return send(res, 404, { ok: false, error: 'Negocio no encontrado o no activo.' });
     if (b.type !== 'entrega') return send(res, 400, { ok: false, error: 'Este negocio no vende por entrega.' });
     if (!bizEffectiveOpen(b)) return send(res, 400, { ok: false, error: 'El negocio está cerrado por ahora.' }); // v1.9.1: abierto EFECTIVO (horario + override), no el crudo
+    if (!bizHasPin(b)) { notifyOwnerNoLocation(b); return send(res, 400, { ok: false, error: NO_LOCATION_ERROR, code: 'no_location' }); } // v1.10.30
     if (!businessIsPremium(b) && businessMonthCount(b.id) >= FREE_BIZ_MAX_MONTHLY) return send(res, 400, { ok: false, error: `Este negocio llegó a sus ${FREE_BIZ_MAX_MONTHLY} pedidos/citas gratis del mes. Activa el paquete Premium ($100 al mes) para pedidos ilimitados.` });
     // v1.10.29: un pedido activo por cliente+negocio.
     const dupPhone = cleanPhone(body.customer_phone || (a && a.phone) || '');
@@ -4147,6 +4203,7 @@ async function api(req, res, pathname) {
     const custPhone = String(body.customer_phone || (a && a.phone) || '').trim();
     const zoneTxt = String(body.delivery_zone || '').trim() || null;
     const addrTxt = String(body.delivery_address || body.detail || '').trim() || null;
+    if (!addrTxt) return send(res, 400, { ok: false, error: 'Pon una referencia de tu casa para que el chofer te encuentre.' }); // v1.10.30 referencia obligatoria
     const r = db.prepare(`INSERT INTO business_orders (business_id, account_id, passenger_name, passenger_phone, items_json, products_total, delivery_fee, total, status, detail, delivery_zone, delivery_address, payment_method, note, delivery_lat, delivery_lng, delivery_km)
       VALUES (?,?,?,?,?,?,?,?, 'pendiente', ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, a ? a.id : null, custName, custPhone, JSON.stringify(cleanItems), productsTotal, deliveryFee, productsTotal + deliveryFee,
       String(body.detail || body.delivery_address || '').trim() || null,
@@ -4164,7 +4221,7 @@ async function api(req, res, pathname) {
     expireStaleOrders();
     const ph = cleanPhone(q.get('phone') || body.phone);
     if (ph.length !== 10) return send(res, 400, { ok: false, error: 'Escribe tu número de 10 dígitos.' });
-    const list = db.prepare(`SELECT o.*, b.name AS business_name, (b.logo IS NOT NULL AND b.logo <> '') AS business_has_logo, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver, (SELECT o2.id FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_offer_id, (SELECT o2.price FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_price, (SELECT o2.driver_name FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.passenger_phone=? AND COALESCE(o.hidden_by_client,0)=0 ORDER BY o.id DESC LIMIT 50`).all(ph);
+    const list = db.prepare(`SELECT o.*, b.name AS business_name, b.bank_name AS business_bank_name, b.bank_clabe AS business_bank_clabe, b.bank_holder AS business_bank_holder, b.whatsapp AS business_whatsapp, (b.logo IS NOT NULL AND b.logo <> '') AS business_has_logo, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver, (SELECT o2.id FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_offer_id, (SELECT o2.price FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_price, (SELECT o2.driver_name FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.passenger_phone=? AND COALESCE(o.hidden_by_client,0)=0 ORDER BY o.id DESC LIMIT 50`).all(ph);
     return send(res, 200, { ok: true, orders: list });
   }
   if (pathname === '/api/cancel-order') {
@@ -4188,7 +4245,7 @@ async function api(req, res, pathname) {
     expireStaleOrders();
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
-    const list = db.prepare(`SELECT o.*, b.name AS business_name, (b.logo IS NOT NULL AND b.logo <> '') AS business_has_logo, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver, (SELECT o2.id FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_offer_id, (SELECT o2.price FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_price, (SELECT o2.driver_name FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.account_id=? AND COALESCE(o.hidden_by_client,0)=0 ORDER BY o.id DESC LIMIT 50`).all(a.id);
+    const list = db.prepare(`SELECT o.*, b.name AS business_name, b.bank_name AS business_bank_name, b.bank_clabe AS business_bank_clabe, b.bank_holder AS business_bank_holder, b.whatsapp AS business_whatsapp, (b.logo IS NOT NULL AND b.logo <> '') AS business_has_logo, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver, (SELECT o2.id FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_offer_id, (SELECT o2.price FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_price, (SELECT o2.driver_name FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.account_id=? AND COALESCE(o.hidden_by_client,0)=0 ORDER BY o.id DESC LIMIT 50`).all(a.id);
     return send(res, 200, { ok: true, orders: list });
   }
   // v1.10.29: cliente borra de SU lista pedido concluido/cancelado
@@ -4199,7 +4256,7 @@ async function api(req, res, pathname) {
     const ph = cleanPhone(q.get('phone') || body.phone || (a && a.phone) || '');
     const bid = q.get('business_id') || body.business_id;
     if (!validId(bid)) return badId(res);
-    const o = db.prepare(`SELECT o.*, b.name AS business_name, (b.logo IS NOT NULL AND b.logo <> '') AS business_has_logo, r.status AS request_status, r.driver_name AS request_driver, (SELECT o2.id FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_offer_id, (SELECT o2.price FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_price, (SELECT o2.driver_name FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.business_id=? AND o.status IN ('pendiente','aceptado','preparando','listo','en_camino') AND ((? IS NOT NULL AND o.account_id=?) OR (?<>'' AND o.passenger_phone=?)) ORDER BY o.id DESC LIMIT 1`).get(bid, a?a.id:null, a?a.id:null, ph, ph);
+    const o = db.prepare(`SELECT o.*, b.name AS business_name, b.bank_name AS business_bank_name, b.bank_clabe AS business_bank_clabe, b.bank_holder AS business_bank_holder, b.whatsapp AS business_whatsapp, (b.logo IS NOT NULL AND b.logo <> '') AS business_has_logo, r.status AS request_status, r.driver_name AS request_driver, (SELECT o2.id FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_offer_id, (SELECT o2.price FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_price, (SELECT o2.driver_name FROM offers o2 WHERE o2.request_id=o.request_id AND o2.kind='contraoferta' AND o2.status='pendiente' ORDER BY o2.id DESC LIMIT 1) AS counter_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.business_id=? AND o.status IN ('pendiente','aceptado','preparando','listo','en_camino') AND ((? IS NOT NULL AND o.account_id=?) OR (?<>'' AND o.passenger_phone=?)) ORDER BY o.id DESC LIMIT 1`).get(bid, a?a.id:null, a?a.id:null, ph, ph);
     return send(res, 200, { ok: true, order: o || null });
   }
   if (pathname === '/api/delete-my-order') {
