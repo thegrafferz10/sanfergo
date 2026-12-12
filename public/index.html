@@ -770,7 +770,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.30'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.31'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -3926,17 +3926,21 @@ async function renderLiveMap(){
       pinWrap.className = 'pickup-pin';
       const pinLbl = document.createElement('div');
       pinLbl.className = 'pickup-lbl';
-      pinLbl.textContent = 'Recoge aquí';
+      pinLbl.textContent = r.business_order_id ? (r.origin_zone||'Recoge aquí') : 'Recoge aquí'; // v1.10.31: el pin de recogida lleva el nombre del negocio
       const pinDot = document.createElement('div');
       pinDot.className = 'pickup-dot';
       pinWrap.appendChild(pinLbl); pinWrap.appendChild(pinDot);
       liveMarkers.pick = new maplibregl.Marker({ element: pinWrap, anchor: 'bottom' }).setLngLat([pick.lng, pick.lat]).addTo(liveMap);
     }
-    const destEl = document.createElement('div');
-    destEl.className = 'pass-pin';
-    destEl.style.background = '#14532d';
-    destEl.textContent = 'Destino · ' + (r.dest_zone||'');
-    liveMarkers.destLabel = new maplibregl.Marker({ element: destEl, anchor: 'bottom' }).setLngLat([dest.lng, dest.lat]).addTo(liveMap);
+    // v1.10.31: en pedidos, yendo a recoger no va la etiqueta Destino
+    // (confundia con el punto de recogida); sale ya en camino a entregar.
+    if(!(r.business_order_id && !inTrip)){
+      const destEl = document.createElement('div');
+      destEl.className = 'pass-pin';
+      destEl.style.background = '#14532d';
+      destEl.textContent = 'Destino · ' + (r.dest_zone||'');
+      liveMarkers.destLabel = new maplibregl.Marker({ element: destEl, anchor: 'bottom' }).setLngLat([dest.lng, dest.lat]).addTo(liveMap);
+    }
   } else {
     liveMarkers.pick = new maplibregl.Marker({ element: dotEl('#22c55e', 16) }).setLngLat([pick.lng, pick.lat]).addTo(liveMap);
   }
@@ -4197,7 +4201,7 @@ function renderLiveStrips(){
       else if(r.trip_stage==='llego') hintLine = 'Ya está en '+esc(r.origin_zone||'')+': reconócelo por su foto y su unidad.';
       else if(r.trip_stage==='en_viaje') hintLine = 'Vas rumbo a '+esc(r.dest_zone||'')+' con '+esc(r.driver_name||'tu chofer')+'.';
     } else {
-      hintLine = esc(r.driver_name||'Tu conductor')+' · '+stage.toLowerCase()+' · pago '+esc(pay)+'.';
+      hintLine = esc(r.driver_name||'Tu conductor')+' · '+stage.toLowerCase()+' · '+(r.business_order_id ? (pay==='transferencia'?'pago transferencia al negocio':'pago efectivo') : 'pago '+esc(pay))+'.';
     }
     // v1.4.82: FASE 1 de Quiero — la tarjeta de estado NO dice "va a
     // recoger" (no hay punto de recogida): dice que está comprando, con
@@ -4248,7 +4252,7 @@ function renderLiveStrips(){
       + '<div style="font-size:13px;opacity:.85">'+esc(r.driver_vehicle||'')+' · Unidad '+esc(r.driver_unit||'—')+'</div>'
       + '<div style="font-size:13px;opacity:.85">WhatsApp '+esc(r.driver_phone||'')+'</div></div>'
       + '<div style="text-align:right"><div style="font-size:11px;opacity:.75">Precio final</div><b class="big2">'+fmt$(r.final_price||r.price)+'</b></div></div>'
-      + '<div class="row" style="margin-top:8px"><span>Pagas con '+esc(pay)+' directo al conductor.</span></div>'
+      + '<div class="row" style="margin-top:8px"><span>'+(r.business_order_id ? bizOrderClientPayLine(r) : 'Pagas con '+esc(pay)+' directo al conductor.')+'</span></div>'
       + (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, false) : '') + '</div>' // v1.10.4
       + (r.kind==='mandado' ? chatWideBtnHtml() : ''); // v1.4.84: chat ancho abajo en mandados; en viajes sigue el redondo
     // v1.4.48: ya no hay "Cambiar" de pago en el viaje en curso: el pago
@@ -4835,7 +4839,7 @@ function chatMyRole(){ return liveAsDriver ? 'chofer' : 'pasajero'; }
    MANDADOS (mockup aprobado 2026-11-26): abre la misma hoja de chat
    (openChatSheet) y lleva el punto rojo si hay mensajes sin leer. */
 function chatWideBtnHtml(){
-  const label = liveAsDriver ? 'Chat con el pasajero' : 'Chat con el conductor';
+  const label = liveAsDriver ? ((liveReq && liveReq.business_order_id) ? 'Chat con el cliente' : 'Chat con el pasajero') : 'Chat con el conductor'; // v1.10.31: en pedidos de negocio es el cliente
   // v1.4.88: sin manejador en línea aquí — el tap lo atiende la delegación en
   // #live-bottom (la columna se repinta cada 2 s y el nodo nuevo se
   // tragaba el primer toque).
@@ -11733,7 +11737,18 @@ function bizCartTotals(b){
 function bizOrderDriverLine(r){
   if(!r || !r.business_order_id) return '';
   if(r.order_payment==='por_pagar') return 'Lleva '+fmt$(r.order_amount||0)+' para pagar al negocio · Cliente te paga '+fmt$(r.client_pays||0)+' en total';
-  return 'Pedido ya pagado · Cliente te paga el envío '+fmt$(r.client_pays!=null?r.client_pays:(r.price||0));
+  return 'Pedido ya pagado por transferencia al negocio · Cliente te paga el envío '+fmt$(r.client_pays!=null?r.client_pays:(r.price||0))+' en efectivo';
+}
+// v1.10.31: texto de pago del pedido para el CLIENTE: la transferencia
+// va directo al negocio (no al conductor) y el envio se paga en
+// efectivo al chofer; en efectivo el chofer lleva para pagar al negocio.
+function bizOrderClientPayLine(r){
+  if(!r || !r.business_order_id) return '';
+  if((r.payment_method||'')==='transferencia' || r.order_payment==='pagado') return 'Pagas con transferencia directo al negocio · el envío en efectivo al chofer.';
+  return 'Pagas en efectivo al chofer al recibir: él lleva para pagar al negocio.';
+}
+function bizOrderPayShort(method){
+  return method==='transferencia' ? 'transferencia directo al negocio · envío en efectivo al chofer' : 'efectivo al recibir';
 }
 // v1.10.30: cronometro en vivo mm:ss (negocio, cliente y chofer).
 function cdMmss(readyAt){
@@ -11909,7 +11924,7 @@ function bizOrderWizHtml(b, t){
   return bizOrderWizHead(3,'Pago')
     + '<h3>Método de pago</h3>'
     + opt('efectivo','Efectivo al recibir','El chofer lleva '+fmt$(t.sub)+' para pagar al negocio y tú le pagas '+fmt$(total)+' en total al recibir.')
-    + opt('transferencia','Transferencia','Pedido ya pagado: el chofer no lleva dinero; solo le pagas el envío '+fmt$(w.fee||0)+'.')
+    + opt('transferencia','Transferencia','Pagas los productos con transferencia directo al negocio; el chofer no lleva dinero y solo le pagas el envío '+fmt$(w.fee||0)+' en efectivo.')
     + (w.pay==='transferencia'
       ? (b.bank_clabe
         ? '<button type="button" class="btn ghost" style="margin-top:10px" onclick="bizOrderWiz.showBank=!bizOrderWiz.showBank;renderBizDetailCartOnly()">'+(w.showBank?'Ocultar datos':'Ver datos para transferir')+'</button>'
@@ -12619,19 +12634,20 @@ async function renderBizManage(){
           const st = or.status;
           let actions = '';
           if(st==='pendiente') actions = '<div style="display:flex;gap:8px;width:100%"><button class="btn" style="flex:1;margin:0" onclick="bizAcceptAsk('+or.id+')">Aceptar y preparar</button><button class="btn ghost" style="flex:1;margin:0" onclick="bizSetOrder('+or.id+',\'rechazado\')">Rechazar</button></div>';
-          else if(st==='aceptado') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'preparando\')">Preparando</button>';
-          else if(st==='preparando') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'listo\')">Listo</button>';
-          else if(st==='listo') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'en_camino\')">Pedir mototaxi</button>';
+          else if(st==='aceptado' || st==='preparando') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'listo\')">✅ Pedido listo</button>'; // v1.10.31: no Preparando; avisa a chofer y cliente
           else if(st==='en_camino') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'entregado\')">Entregado</button>';
-          if(['aceptado','preparando','listo','en_camino'].includes(st)) actions += '<button class="btn ghost small" onclick="bizOwnDeliveryAsk('+or.id+')">🛺 Enviarlo por mi cuenta</button>';
+          if(['aceptado','preparando','listo','en_camino'].includes(st)) actions += or.request_status==='aceptado'
+            ? '<button class="btn ghost small" disabled style="opacity:.45;filter:grayscale(1);cursor:not-allowed" title="Un chofer de SanFerGo ya aceptó este pedido">🛺 Enviarlo por mi cuenta</button>' // v1.10.31: chofer aceptado = gris deshabilitado
+            : '<button class="btn ghost small" onclick="bizOwnDeliveryAsk('+or.id+')">🛺 Enviarlo por mi cuenta</button>';
           return '<div class="card white"><b>'+esc(or.customer_name||or.passenger_name||'')+' · '+fmt$(or.total)+'</b>'
             + '<div class="muted">'+items.map(i=>esc(i.name)+' × '+i.qty+' · '+fmt$(i.price||0)).join(', ')+'</div>'
-            + '<div class="muted">Productos '+fmt$(or.products_total)+' + envío '+fmt$(or.delivery_fee)+' · Entrega en '+esc(or.delivery_zone||'')+' · '+esc(or.delivery_address||'')+' · Pagas con '+esc(or.payment_method||'efectivo')+'</div>'
+            + '<div class="muted">Productos '+fmt$(or.products_total)+' + envío '+fmt$(or.delivery_fee)+' · Entrega en '+esc(or.delivery_zone||'')+' · '+esc(or.delivery_address||'')+' · Pago: '+esc(bizOrderPayShort(or.payment_method||'efectivo'))+'</div>'
             + (or.note ? '<div class="muted">Nota: '+esc(or.note)+'</div>' : '')
             + '<div class="muted">Estado: <b>'+esc(bizOrderStatusText(or))+'</b> · '+fmtDateTime(or.created_at)+'</div>'
             + bizOrderEta(or)
             + (or.request_status==='buscando' && or.request_created_at ? '<div class="mt" style="background:#fef3c7;border-radius:10px;padding:8px 10px"><b>🔎 Buscando chofer · lleva '+Math.max(0,Math.floor((Date.now()-Date.parse(String(or.request_created_at).replace(' ','T')+'Z'))/60000))+' min</b></div>' : '')
-            + (or.request_status==='aceptado' ? '<div class="mt" style="background:#dcfce7;border-radius:10px;padding:8px 10px"><b>✅ Chofer aceptó'+(or.request_driver?' · '+esc(or.request_driver):'')+'</b></div>' : '')
+            + (or.request_stage==='llego' ? '<div class="mt" style="background:#dcfce7;border:2px solid #16a34a;border-radius:10px;padding:8px 10px"><b>🛺 ¡El mototaxi ya llegó a recoger el pedido!'+(or.request_driver?' · '+esc(or.request_driver):'')+'</b></div>'
+            : or.request_status==='aceptado' ? '<div class="mt" style="background:#dcfce7;border-radius:10px;padding:8px 10px"><b>✅ Chofer aceptó'+(or.request_driver?' · '+esc(or.request_driver):'')+'</b></div>' : '')
             + (or.request_status==='buscando' && or.request_id ? '<button class="btn" style="background:#25D366;color:#fff;margin-top:10px" onclick="hurryOrderOpen('+or.id+')">⚡ ¿Tienes prisa? Notifica a un chofer ahora mismo</button>' : '')
             + (actions ? '<div class="btnrow">'+actions+'</div>' : '')+'</div>';
         }).join('') : '<p class="muted center mt">Sin pedidos todavía.</p>');
@@ -13026,7 +13042,7 @@ function bizOrderCard(o){
     + '<div class="kv"><span>Productos (para el negocio)</span><b>'+fmt$(o.products_total)+'</b></div>'
     + '<div class="kv"><span>Envío (para el mototaxista)</span><b>'+fmt$(o.delivery_fee)+'</b></div>'
     + '<div class="kv"><span>Total</span><b>'+fmt$(o.total)+'</b></div>'
-    + '<div class="muted">Entrega en '+esc(o.delivery_zone||'')+' · '+esc(o.delivery_address||'')+' · Pagas con '+(o.payment_method==='transferencia'?'transferencia':'efectivo')+' al recibir.</div>'
+    + '<div class="muted">Entrega en '+esc(o.delivery_zone||'')+' · '+esc(o.delivery_address||'')+' · Pagas con '+bizOrderPayShort(o.payment_method)+'.</div>'
     + (o.payment_method==='transferencia' ? bizBankHtml(o.business_bank_name, o.business_bank_clabe, o.business_bank_holder, o.products_total, o.business_whatsapp) : '')
     + bizOrderTimeline(o) + '<div class="mt"><b>'+bizOrderStatusText(o)+'</b></div>'
     + (o.status==='en_camino' ? '<p class="muted mt">Tu entrega va como un mandado de SanFerGo: también la ves en la pestaña Mandados, con el mototaxi en el mapa.</p>' : '')
