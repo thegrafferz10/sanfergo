@@ -499,6 +499,7 @@ addCol('requests', 'client_pays', 'REAL'); // v1.10.4: lo que paga el cliente (p
 addCol('requests', 'cancel_reason', 'TEXT'); // v1.10.8: 'sin_chofer' = expiró a los 15 min buscando
 addCol('requests', 'expired_at', 'TEXT'); // v1.10.8: cuándo expiró buscando
 addCol('drivers', 'last_seen_at', 'TEXT'); // v1.10.10: último latido de presencia del chofer (UTC 'YYYY-MM-DD HH:MM:SS', como datetime('now'))
+addCol('businesses', 'default_section_label', 'TEXT'); // v1.10.12: nombre personalizado del apartado general (sin apartado); NULL = el de siempre según estilo (Platos Populares / Otros productos)
 // v1.10.9: avisos manuales por WhatsApp del supervisor (admin) a un
 // chofer por una solicitud en espera. Solo registro para no avisar dos
 // veces; el mensaje lo manda el admin a mano desde su WhatsApp.
@@ -506,6 +507,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS admin_wa_notices (
   request_id INTEGER NOT NULL, driver_id INTEGER NOT NULL,
   notified_at TEXT DEFAULT (datetime('now')),
   PRIMARY KEY(request_id, driver_id))`);
+// v1.10.12: aviso manual por WhatsApp del admin al DUEÑO de un negocio
+// (Administrador → Negocios, botón "Mandar WhatsApp al dueño"). Solo
+// registro para mostrar "✅ mensaje enviado HH:MM" y no repetir sin
+// querer; el mensaje lo manda el admin a mano desde su WhatsApp.
+db.exec(`CREATE TABLE IF NOT EXISTS admin_business_wa_notices (
+  business_id INTEGER PRIMARY KEY,
+  notified_at TEXT DEFAULT (datetime('now')))`);
 // v1.10.5: índices para las listas del admin (y consultas frecuentes).
 // CREATE INDEX IF NOT EXISTS: en bases viejas se crean al arrancar, en
 // las nuevas ya existen y no pasa nada. Van DESPUÉS de los addCol para
@@ -1245,7 +1253,10 @@ function publicBusiness(b) {
   // horario), para que el botón de la dueña en clientes viejos diga
   // ABIERTO/CERRADO correctamente y un solo toque lo voltee.
   const effectiveOpen = bizEffectiveOpen(b);
-  return { ...b, promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
+  // v1.10.12: el teléfono de la cuenta dueña es SOLO del panel admin;
+  // jamás sale en payloads de cliente/dueña aunque la fila lo trajera.
+  const { owner_phone, owner_name, owner_wa_phone, owner_wa_notice_at, ...bizRow } = b;
+  return { ...bizRow, default_section_label: b.default_section_label || null, promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
     open: effectiveOpen, open_manual: effectiveOpen, is_premium: premium ? 1 : 0,
     premium_badge: premium ? '★ Premium · Verificado' : null,
     products: businessProducts(b.id), services: businessServices(b.id),
@@ -1381,8 +1392,10 @@ function publicDriverLight(d, stats) {
 // Fila ligera de negocio para el admin: escalares + conteos, SIN
 // arreglos de productos/servicios/fotos ni portada/logo en base64.
 const ADMIN_BUSINESS_COLS = `b.id, b.owner_account_id, b.name, b.type, b.description, b.whatsapp,
+  a.phone AS owner_phone, a.name AS owner_name,
+  (SELECT notified_at FROM admin_business_wa_notices n WHERE n.business_id=b.id) AS owner_wa_notice_at,
   b.status, b.open, b.open_manual_at, b.category, b.colony, b.schedule, b.delivery_fee,
-  b.views, b.premium_until, b.created_at, b.style, b.accent_color, b.lat, b.lng,
+  b.views, b.premium_until, b.created_at, b.style, b.accent_color, b.lat, b.lng, b.default_section_label,
   b.promo_cita_30, b.promo_cita_30_until,
   (b.photo IS NOT NULL AND b.photo <> '') AS has_photo,
   (b.logo IS NOT NULL AND b.logo <> '') AS has_logo,
@@ -1391,6 +1404,15 @@ const ADMIN_BUSINESS_COLS = `b.id, b.owner_account_id, b.name, b.type, b.descrip
   (SELECT COUNT(*) FROM business_products bp WHERE bp.business_id=b.id) AS products_count,
   (SELECT COUNT(*) FROM business_services bs WHERE bs.business_id=b.id) AS services_count,
   (SELECT COUNT(*) FROM business_photos bph WHERE bph.business_id=b.id) AS photos_count`;
+// v1.10.12: teléfono para el WhatsApp al dueño (SOLO admin): primero el
+// WhatsApp del negocio; si no es válido (10 dígitos), el de su cuenta.
+function adminOwnerWaPhone(b) {
+  for (const cand of [b && b.whatsapp, b && b.owner_phone]) {
+    const d = String(cand || '').replace(/\D/g, '');
+    if (d.length >= 10) return d.slice(-10);
+  }
+  return null;
+}
 function publicBusinessAdminLight(b, extras) {
   if (!b) return null;
   const premium = businessIsPremium(b);
@@ -1398,11 +1420,16 @@ function publicBusinessAdminLight(b, extras) {
   const ex = extras || {};
   return { id: b.id, owner_account_id: b.owner_account_id, name: b.name, type: b.type,
     description: b.description, whatsapp: b.whatsapp, status: b.status,
+    owner_phone: b.owner_phone != null ? b.owner_phone : null,
+    owner_name: b.owner_name != null ? b.owner_name : null,
+    owner_wa_phone: adminOwnerWaPhone(b),
+    owner_wa_notice_at: b.owner_wa_notice_at != null ? b.owner_wa_notice_at : null,
     category: b.category != null ? b.category : null, colony: b.colony != null ? b.colony : null,
     schedule: b.schedule != null ? b.schedule : null,
     delivery_fee: b.delivery_fee != null ? b.delivery_fee : null,
     views: b.views != null ? b.views : 0, premium_until: b.premium_until || null,
     created_at: b.created_at, style: b.style != null ? b.style : null,
+    default_section_label: b.default_section_label || null,
     accent_color: b.accent_color != null ? b.accent_color : null,
     lat: b.lat != null ? b.lat : null, lng: b.lng != null ? b.lng : null,
     latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
@@ -1832,7 +1859,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.11' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.12' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2166,6 +2193,20 @@ async function api(req, res, pathname) {
     const row = db.prepare('SELECT notified_at FROM admin_wa_notices WHERE request_id=? AND driver_id=?').get(rid, did);
     return send(res, 200, { ok: true, request_id: rid, driver_id: did, notified_at: row.notified_at });
   }
+  // Marca que el admin ya le mandó el WhatsApp de bienvenida/colaboración
+  // al dueño de ese negocio (v1.10.12). No manda nada: solo el registro
+  // "✅ mensaje enviado HH:MM" de la tarjeta en Administrar negocios.
+  if (pathname === '/api/admin/business-wa-notice') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    const bid = Number(body.business_id);
+    if (!bid) return send(res, 400, { ok: false, error: 'Falta el negocio.' });
+    if (!db.prepare('SELECT id FROM businesses WHERE id=?').get(bid)) return send(res, 404, { ok: false, error: 'Ese negocio ya no existe.' });
+    db.prepare(`INSERT INTO admin_business_wa_notices (business_id) VALUES (?)
+      ON CONFLICT(business_id) DO UPDATE SET notified_at=datetime('now')`).run(bid);
+    const row = db.prepare('SELECT notified_at FROM admin_business_wa_notices WHERE business_id=?').get(bid);
+    return send(res, 200, { ok: true, business_id: bid, notified_at: row.notified_at });
+  }
 
   // ---- Cuentas e inicio de sesión ----
   if (pathname === '/api/register-account') {
@@ -2479,7 +2520,7 @@ async function api(req, res, pathname) {
   // para clientes viejos); la superficie manda por format/campo:
   //   carrusel Negocios/chofer: carousel_image (= banner_image)
   //   flotante de entrada:      entry_image  (= vertical_image)
-  //   inicio:                   home_image   (solo vertical Premium)
+  //   inicio:                   home_image   (vertical Premium; v1.10.12 el flotante de Inicio la pinta vía entry_image, sin tarjeta inline)
   //   foto perezosa cliente:    photo_url -> GET /api/ad-photos?ids=
   // OJO: en un horizontal, image es alias del banner SOLO para
   // compatibilidad; NO es vertical (vertical_image/entry_image van
@@ -2579,13 +2620,22 @@ async function api(req, res, pathname) {
   }
   if (pathname === '/api/entry-ad') {
     const entry = String(q.get('entry') || 'viajes');
-    if (!AD_ENTRIES.includes(entry)) return send(res, 400, { ok: false, error: 'Entrada no válida: viajes, negocios o mandados.' });
+    if (entry !== 'home' && !AD_ENTRIES.includes(entry)) return send(res, 400, { ok: false, error: 'Entrada no válida: home, viajes, negocios o mandados.' });
     const all = db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id ASC').all()
       // (v1.8.2) El flotante es SOLO vertical: solo admite anuncios con
       // 'image' (la vertical). Un anuncio solo-horizontal ('banner_image')
       // pertenece al carrusel, nunca al flotante; el video nunca sale en
       // toda la app (adVisibleAppWide también lo esconde).
-      .filter(a => a.image && adEntries(a).includes(entry) && adVisibleAppWide(a)).map(adWithBusiness);
+      // v1.10.12: Inicio (entry=home) usa el MISMO flotante en vez de la
+      // tarjeta inline que recortaba la vertical: rota al azar entre
+      // las verticales de negocios Premium (adVisibleAppWide exige
+      // Premium vigente), sin mirar `entries` — los anuncios viejos
+      // guardaron solo viajes/negocios/mandados y también deben salir
+      // en Inicio, como salían en la tarjeta. Sin vertical Premium:
+      // ad=null y no hay popup.
+      .filter(a => entry === 'home'
+        ? (a.format === 'vertical' && a.image && a.business_id && adVisibleAppWide(a))
+        : (a.image && adEntries(a).includes(entry) && adVisibleAppWide(a))).map(adWithBusiness);
     if (!all.length) return send(res, 200, { ok: true, ad: null });
     // Sorteo AL AZAR entre TODOS los anuncios activos de esta entrada, sin
     // preferencia por historial: con historial la persona también debe ver
@@ -2900,13 +2950,13 @@ async function api(req, res, pathname) {
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
     // v1.10.5: ligero (sin fotos ni catálogo); el catálogo va por
     // /api/admin/business-catalog y las fotos por /api/business-photos.
-    const rows = db.prepare(`SELECT ${ADMIN_BUSINESS_COLS} FROM businesses b WHERE b.status='pendiente' ORDER BY b.id ASC`).all();
+    const rows = db.prepare(`SELECT ${ADMIN_BUSINESS_COLS} FROM businesses b LEFT JOIN accounts a ON a.id=b.owner_account_id WHERE b.status='pendiente' ORDER BY b.id ASC`).all();
     return send(res, 200, { ok: true, businesses: adminBusinessList(rows), total: rows.length });
   }
   if (pathname === '/api/admin-businesses') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
-    const rows = db.prepare(`SELECT ${ADMIN_BUSINESS_COLS} FROM businesses b ORDER BY b.id DESC`).all();
+    const rows = db.prepare(`SELECT ${ADMIN_BUSINESS_COLS} FROM businesses b LEFT JOIN accounts a ON a.id=b.owner_account_id ORDER BY b.id DESC`).all();
     return send(res, 200, { ok: true, businesses: adminBusinessList(rows), total: rows.length });
   }
   // v1.10.5: catálogo de UN negocio para el admin, cualquier estado
@@ -2995,6 +3045,7 @@ async function api(req, res, pathname) {
     db.prepare(`DELETE FROM business_orders WHERE business_id=?`).run(b.id);
     db.prepare(`UPDATE ads SET business_id=NULL WHERE business_id=?`).run(b.id);
     db.prepare(`DELETE FROM promo_credits WHERE business_id=?`).run(b.id); // v1.10.4
+    db.prepare(`DELETE FROM admin_business_wa_notices WHERE business_id=?`).run(b.id); // v1.10.12
     db.prepare(`DELETE FROM businesses WHERE id=?`).run(b.id);
     return send(res, 200, { ok: true });
   }
@@ -3145,6 +3196,39 @@ async function api(req, res, pathname) {
     return send(res, 200, { ok: true, name: oldName, moved, collections: businessCollections(b.id),
       products: businessProducts(b.id), services: businessServices(b.id),
       message: isRes ? 'Apartado borrado.' : 'Colección borrada.' });
+  }
+  // v1.10.12 (usuario, 2026-12-11): el apartado general (Menú general,
+  // los productos SIN apartado) también se edita/borra con su lapicito,
+  // igual que los apartados. Editar = nombre personalizado del
+  // encabezado (default_section_label, por negocio; los productos no
+  // se mueven, siguen sin apartado bajo ese encabezado). Borrar =
+  // quitar el nombre personalizado y volver al de siempre según el
+  // estilo; NINGÚN producto se borra ni cambia de apartado. Solo la
+  // dueña verdadera (admin como cliente = 403, como los apartados).
+  if (pathname === '/api/set-default-section-label' || pathname === '/api/reset-default-section-label') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    const isRes = !b.style || b.style === 'restaurante';
+    const noun = isRes ? 'apartado' : 'colección';
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: `Solo la dueña del negocio puede ${pathname.includes('set-') ? 'editar' : 'borrar'} ${isRes ? 'apartados' : 'colecciones'}.` });
+    const defaultLabel = isRes ? 'Platos Populares' : 'Otros productos';
+    if (pathname === '/api/reset-default-section-label') {
+      db.prepare('UPDATE businesses SET default_section_label=NULL WHERE id=?').run(b.id);
+      return send(res, 200, { ok: true, default_section_label: null, default_label: defaultLabel,
+        products: businessProducts(b.id), services: businessServices(b.id),
+        message: 'Nombre restablecido.' });
+    }
+    const label = String(body.label != null ? body.label : body.name || '').trim();
+    if (!label) return send(res, 400, { ok: false, error: `Pon el nombre del ${noun}.` });
+    if (label.length > 60) return send(res, 400, { ok: false, error: `El nombre del ${noun} es muy largo (máximo 60 letras).` });
+    if (businessCollections(b.id).includes(label)) return send(res, 409, { ok: false, error: isRes ? 'Ese apartado ya existe.' : 'Esa colección ya existe.' });
+    db.prepare('UPDATE businesses SET default_section_label=? WHERE id=?').run(label, b.id);
+    return send(res, 200, { ok: true, default_section_label: label, default_label: defaultLabel,
+      products: businessProducts(b.id), services: businessServices(b.id),
+      message: isRes ? 'Apartado actualizado.' : 'Colección actualizada.' });
   }
   if (pathname === '/api/set-product-available') {
     const a = accountFromToken(body.token);
