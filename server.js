@@ -559,6 +559,11 @@ addCol('business_orders', 'delivery_zone', 'TEXT');
 addCol('business_orders', 'delivery_address', 'TEXT');
 addCol('business_orders', 'payment_method', 'TEXT');
 addCol('business_orders', 'note', 'TEXT');
+addCol('business_orders', 'delivery_lat', 'REAL'); // v1.10.27 wizard pedido
+addCol('business_orders', 'delivery_lng', 'REAL');
+addCol('business_orders', 'delivery_km', 'REAL');
+addCol('business_orders', 'request_id', 'INTEGER'); // mandado despachado a choferes
+addCol('requests', 'business_order_id', 'INTEGER');
 // Correo verificado (v1.4.17): 1 si la cuenta llegó por código de correo o
 // por Google; las cuentas viejas quedan en 0 (su correo no se verificó).
 addCol('accounts', 'email_verified', 'INTEGER DEFAULT 0');
@@ -2004,7 +2009,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.26' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.27' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -3984,6 +3989,55 @@ async function api(req, res, pathname) {
     db.prepare('UPDATE business_services SET section=? WHERE id=?').run(section, sv.id);
     return send(res, 200, { ok: true, service: db.prepare('SELECT * FROM business_services WHERE id=?').get(sv.id) });
   }
+  // v1.10.27: envío por distancia negocio→cliente (tarifa existente,
+  // haversine x1.35 mín 0.8km, sugerido $5 mín $20). Sin pin del
+  // negocio o sin coords del cliente: costo configurado del negocio.
+  function orderDeliveryQuote(b, lat, lng) {
+    const la = Number(lat), lo = Number(lng);
+    const valid = Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
+    if (valid && b.lat != null && b.lng != null && Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng))) {
+      const km = Math.max(0.8, haversineKm(Number(b.lat), Number(b.lng), la, lo) * 1.35);
+      return { fee: suggestedPrice(km), km: Math.round(km * 10) / 10, lat: la, lng: lo, byDistance: true };
+    }
+    const fee = (b.delivery_fee != null && Number.isFinite(Number(b.delivery_fee))) ? Number(b.delivery_fee) : BIZ_DELIVERY_FEE;
+    return { fee, km: null, lat: valid ? la : null, lng: valid ? lo : null, byDistance: false };
+  }
+  if (pathname === '/api/order-delivery-quote') {
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b || b.status !== 'activo') return send(res, 404, { ok: false, error: 'Negocio no encontrado o no activo.' });
+    const q = orderDeliveryQuote(b, body.delivery_lat, body.delivery_lng);
+    return send(res, 200, { ok: true, delivery_fee: q.fee, delivery_km: q.km, by_distance: q.byDistance });
+  }
+  // v1.10.27: despacho a choferes como mandado (Enviar) cuando el
+  // negocio ACEPTA/prepara. Efectivo: chofer LLEVA $productos para
+  // pagar al negocio, cliente le paga TOTAL. Transferencia: ya
+  // pagado, no lleva, cliente paga solo envío.
+  function dispatchBusinessOrder(o) {
+    if (!o || o.request_id) return o && o.request_id;
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
+    if (!b) return null;
+    let items = []; try { items = JSON.parse(o.items_json || '[]'); } catch (e) {}
+    const descItems = items.map(i => i.qty + '× ' + i.name).join(', ');
+    const acct = o.account_id ? db.prepare('SELECT * FROM accounts WHERE id=?').get(o.account_id) : null;
+    const efectivo = o.payment_method !== 'transferencia';
+    const ins = db.prepare(`INSERT INTO requests (kind, passenger_id, passenger_name, passenger_phone,
+      origin_zone, origin_detail, origin_lat, origin_lng, dest_zone, dest_detail, dest_lat, dest_lng,
+      distance_km, eta_minutes, price, payment_method, description, recipient_phone, recipient_name,
+      order_payment, order_amount, items_json, vehicle, client_pays, business_order_id, status, trip_stage)
+      VALUES ('mandado',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'mototaxi', ?, ?, 'buscando', 'confirmado')`).run(
+      acct && acct.passenger_id ? acct.passenger_id : null, o.passenger_name || null, o.passenger_phone || null,
+      b.colony || b.name, 'Pedido de ' + b.name + ': ' + descItems, b.lat != null ? Number(b.lat) : null, b.lng != null ? Number(b.lng) : null,
+      o.delivery_zone || null, o.delivery_address || null, o.delivery_lat, o.delivery_lng,
+      o.delivery_km, o.delivery_km ? Math.max(3, Math.round(o.delivery_km * 3.5)) : 10, o.delivery_fee,
+      efectivo ? 'efectivo' : 'transferencia',
+      'Pedido ' + b.name + ': ' + descItems + (o.note ? ' · Nota: ' + o.note : ''),
+      o.passenger_phone || null, o.passenger_name || null,
+      efectivo ? 'por_pagar' : 'pagado', efectivo ? o.products_total : 0,
+      o.items_json, efectivo ? o.total : o.delivery_fee, o.id);
+    db.prepare('UPDATE business_orders SET request_id=? WHERE id=?').run(ins.lastInsertRowid, o.id);
+    return ins.lastInsertRowid;
+  }
   // Pedido (solo tipo 'entrega'): productos y envío SIEMPRE separados.
   // La entrega se hace como un mandado normal que pide el propio negocio.
   // Tope gratis: 30 pedidos/citas al mes por negocio; con Premium, ilimitados.
@@ -4009,17 +4063,20 @@ async function api(req, res, pathname) {
       cleanItems.push({ product_id: pr.id, name: pr.name, price: pr.price, qty });
     }
     productsTotal = Math.round(productsTotal * 100) / 100;
-    // El envío es EL COSTO CONFIGURADO DEL NEGOCIO (v1.4.0), no $20 fijo.
-    const deliveryFee = (b.delivery_fee != null && Number.isFinite(Number(b.delivery_fee))) ? Number(b.delivery_fee) : BIZ_DELIVERY_FEE;
+    // v1.10.27: envío VALIDADO en servidor desde coords (nunca el del
+    // cliente); sin coords/pin cae al costo configurado del negocio.
+    const quote = orderDeliveryQuote(b, body.delivery_lat, body.delivery_lng);
+    const deliveryFee = quote.fee;
     const payMethod = body.payment_method === 'transferencia' ? 'transferencia' : 'efectivo';
-    const custName = String(body.customer_name || a.name || '').trim();
-    const custPhone = String(body.customer_phone || a.phone || '').trim();
-    const r = db.prepare(`INSERT INTO business_orders (business_id, account_id, passenger_name, passenger_phone, items_json, products_total, delivery_fee, total, status, detail, delivery_zone, delivery_address, payment_method, note)
-      VALUES (?,?,?,?,?,?,?,?, 'pendiente', ?, ?, ?, ?, ?)`).run(b.id, a ? a.id : null, custName, custPhone, JSON.stringify(cleanItems), productsTotal, deliveryFee, productsTotal + deliveryFee,
+    const custName = String(body.customer_name || (a && a.name) || '').trim();
+    const custPhone = String(body.customer_phone || (a && a.phone) || '').trim();
+    const zoneTxt = String(body.delivery_zone || '').trim() || null;
+    const addrTxt = String(body.delivery_address || body.detail || '').trim() || null;
+    const r = db.prepare(`INSERT INTO business_orders (business_id, account_id, passenger_name, passenger_phone, items_json, products_total, delivery_fee, total, status, detail, delivery_zone, delivery_address, payment_method, note, delivery_lat, delivery_lng, delivery_km)
+      VALUES (?,?,?,?,?,?,?,?, 'pendiente', ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, a ? a.id : null, custName, custPhone, JSON.stringify(cleanItems), productsTotal, deliveryFee, productsTotal + deliveryFee,
       String(body.detail || body.delivery_address || '').trim() || null,
-      String(body.delivery_zone || '').trim() || null,
-      String(body.delivery_address || body.detail || '').trim() || null,
-      payMethod, String(body.note || '').trim() || null);
+      zoneTxt, addrTxt, payMethod, String(body.note || '').trim() || null,
+      quote.lat, quote.lng, quote.km);
     if (b.owner_account_id && (!a || a.id !== b.owner_account_id)) {
       notifyAccount(b.owner_account_id, b.id, 'pedido', '🛍️ Nuevo pedido en ' + b.name,
         (custName || 'Un cliente') + ' pidió ' + cleanItems.map(i=>i.qty + '× ' + i.name).join(', ') + ' · Total $' + (productsTotal + deliveryFee) + '. Revísalo en Pedidos.',
@@ -4031,8 +4088,7 @@ async function api(req, res, pathname) {
   if (pathname === '/api/orders-by-phone') {
     const ph = cleanPhone(q.get('phone') || body.phone);
     if (ph.length !== 10) return send(res, 400, { ok: false, error: 'Escribe tu número de 10 dígitos.' });
-    const list = db.prepare(`SELECT o.*, b.name AS business_name FROM business_orders o JOIN businesses b ON b.id=o.business_id
-      WHERE o.passenger_phone=? ORDER BY o.id DESC LIMIT 50`).all(ph);
+    const list = db.prepare(`SELECT o.*, b.name AS business_name, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.passenger_phone=? ORDER BY o.id DESC LIMIT 50`).all(ph);
     return send(res, 200, { ok: true, orders: list });
   }
   if (pathname === '/api/cancel-order') {
@@ -4045,6 +4101,7 @@ async function api(req, res, pathname) {
     if (!mine) return send(res, 403, { ok: false, error: 'Solo quien hizo el pedido puede cancelarlo.' });
     if (o.status !== 'pendiente') return send(res, 400, { ok: false, error: 'Este pedido ya fue aceptado por el negocio y no se puede cancelar.' });
     db.prepare(`UPDATE business_orders SET status='cancelado' WHERE id=?`).run(body.order_id);
+    if (o.request_id) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
     const ob = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
     if (ob && ob.owner_account_id && (!a || a.id !== ob.owner_account_id))
       notifyAccount(ob.owner_account_id, ob.id, 'pedido', '❌ Pedido cancelado en ' + ob.name,
@@ -4054,8 +4111,7 @@ async function api(req, res, pathname) {
   if (pathname === '/api/my-orders') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
-    const list = db.prepare(`SELECT o.*, b.name AS business_name FROM business_orders o JOIN businesses b ON b.id=o.business_id
-      WHERE o.account_id=? ORDER BY o.id DESC LIMIT 50`).all(a.id);
+    const list = db.prepare(`SELECT o.*, b.name AS business_name, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver FROM business_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN requests r ON r.id=o.request_id WHERE o.account_id=? ORDER BY o.id DESC LIMIT 50`).all(a.id);
     return send(res, 200, { ok: true, orders: list });
   }
   if (pathname === '/api/business-orders') {
@@ -4079,6 +4135,8 @@ async function api(req, res, pathname) {
     if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede cambiar el pedido.' });
     if (!['pendiente', 'aceptado', 'preparando', 'listo', 'en_camino', 'entregado', 'cancelado', 'rechazado'].includes(String(body.status))) return send(res, 400, { ok: false, error: 'Estado no válido.' });
     db.prepare('UPDATE business_orders SET status=? WHERE id=?').run(body.status, body.order_id);
+    if (['aceptado','preparando','listo'].includes(String(body.status))) dispatchBusinessOrder(db.prepare('SELECT * FROM business_orders WHERE id=?').get(o.id));
+    if (['cancelado','rechazado'].includes(String(body.status)) && o.request_id) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
     if (o.account_id && ['aceptado','rechazado','cancelado','en_camino','entregado'].includes(String(body.status))) {
       const lbl = { aceptado:'✅ Tu pedido fue aceptado', rechazado:'❌ Tu pedido no fue aceptado', cancelado:'❌ Tu pedido fue cancelado', en_camino:'🛺 Tu pedido va en camino', entregado:'✅ Tu pedido fue entregado' }[body.status];
       notifyAccount(o.account_id, b.id, 'pedido', lbl + ' en ' + b.name, 'Pedido de $' + o.total + ' en ' + b.name + '.', 'pedido-status-' + o.id + '-' + body.status, 'mi_pedido', o.id);
