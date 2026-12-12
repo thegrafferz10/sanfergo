@@ -473,6 +473,10 @@ addCol('business_appointments', 'reject_reason', 'TEXT'); // v1.10.20: motivo al
 addCol('business_appointments', 'booked_while_closed', 'INTEGER DEFAULT 0');
 addCol('business_appointments', 'hidden_by_client', 'INTEGER DEFAULT 0'); // v1.10.20: cliente borra cita concluida de SU lista
 addCol('business_appointments', 'hidden_by_owner', 'INTEGER DEFAULT 0'); // v1.10.20: dueña borra cita concluida de SU agenda
+addCol('owner_notifications', 'link_target', 'TEXT'); // v1.10.21: destino al tocar (agenda|mis_citas|pedidos|mi_pedido|negocio|viajes|avisos)
+addCol('owner_notifications', 'link_id', 'INTEGER'); // v1.10.21: id del negocio/cita/pedido destino
+addCol('admin_notifications', 'link_target', 'TEXT'); // v1.10.21: enlace opcional negocio|viajes|mandados
+addCol('admin_notifications', 'link_id', 'INTEGER');
 addCol('businesses', 'category', 'TEXT');
 addCol('businesses', 'colony', 'TEXT');
 addCol('businesses', 'schedule', 'TEXT');
@@ -1179,8 +1183,8 @@ function grantPromoCredit(ap, b) {
   // Aviso en la app: owner_notifications generalizada (el destinatario
   // va en owner_account_id; type distingue visita de promo). El
   // endpoint /api/owner-notifications no cambia.
-  try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key)
-    VALUES (?,?, 'promo_cita', ?, ?, NULL)`).run(ap.account_id, b.id, title, bodyTxt); } catch (e) {}
+  try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key, link_target, link_id)
+    VALUES (?,?, 'promo_cita', ?, ?, NULL, 'viajes', ?)`).run(ap.account_id, b.id, title, bodyTxt, b.id); } catch (e) {}
   try { sendPushToAccount(ap.account_id, bodyTxt, 'promo-cita-' + creditId, title); } catch (e) {}
   return publicPromoCredit(db.prepare(`SELECT pc.*, b.name AS business_name FROM promo_credits pc
     LEFT JOIN businesses b ON b.id=pc.business_id WHERE pc.id=?`).get(creditId));
@@ -1243,8 +1247,8 @@ function expireStaleRequests() {
       const notice = expiryNoticeFor(r.kind);
       const acc = r.passenger_id ? db.prepare('SELECT id FROM accounts WHERE passenger_id=?').get(r.passenger_id) : null;
       if (acc) {
-        try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key)
-          VALUES (?, 0, 'sin_chofer', ?, ?, ?)`).run(acc.id, notice.title, notice.body, 'req:' + r.id); } catch (e) {}
+        try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key, link_target, link_id)
+          VALUES (?, 0, 'sin_chofer', ?, ?, ?, 'viajes', ?)`).run(acc.id, notice.title, notice.body, 'req:' + r.id, r.id); } catch (e) {}
         try { sendPushToAccount(acc.id, notice.body, 'sin-chofer-' + r.id, notice.title); } catch (e) {}
       }
     }
@@ -1826,19 +1830,19 @@ function checkAppointmentReminders() {
       if (msLeft <= 24 * 3600 * 1000 && msLeft > 2 * 3600 * 1000 && !ap.reminder_day_sent) {
         // (a) Un día antes: Avisos + flotante + push, cliente y dueña.
         notifyAccount(ap.account_id, ap.business_id, 'cita', '📅 Mañana tienes cita en ' + ap.business_name,
-          svcName + ' el ' + when + ' en ' + ap.business_name + '.', 'appt-day-' + ap.id);
+          svcName + ' el ' + when + ' en ' + ap.business_name + '.', 'appt-day-' + ap.id, 'mis_citas', ap.id);
         if (ap.owner_account_id && ap.owner_account_id !== ap.account_id)
           notifyAccount(ap.owner_account_id, ap.business_id, 'cita', '📅 Mañana tienes una cita en ' + ap.business_name,
-            (ap.client_name || 'Cliente') + ' · ' + svcName + ' el ' + when + '.', 'appt-day-' + ap.id);
+            (ap.client_name || 'Cliente') + ' · ' + svcName + ' el ' + when + '.', 'appt-day-' + ap.id, 'agenda', ap.id);
         db.prepare(`UPDATE business_appointments SET reminder_day_sent=1 WHERE id=?`).run(ap.id);
       }
       if (msLeft <= 2 * 3600 * 1000 && msLeft > 0 && !ap.reminder_2h_sent) {
         // (b) Dos horas antes (v1.10.20).
         notifyAccount(ap.account_id, ap.business_id, 'cita', '⏰ Tu cita es en 2 horas en ' + ap.business_name,
-          svcName + ' hoy a las ' + ap.time + ' hrs en ' + ap.business_name + '.', 'appt-2h-' + ap.id);
+          svcName + ' hoy a las ' + ap.time + ' hrs en ' + ap.business_name + '.', 'appt-2h-' + ap.id, 'mis_citas', ap.id);
         if (ap.owner_account_id && ap.owner_account_id !== ap.account_id)
           notifyAccount(ap.owner_account_id, ap.business_id, 'cita', '⏰ Cita en 2 horas en ' + ap.business_name,
-            (ap.client_name || 'Cliente') + ' · ' + svcName + ' hoy a las ' + ap.time + ' hrs.', 'appt-2h-' + ap.id);
+            (ap.client_name || 'Cliente') + ' · ' + svcName + ' hoy a las ' + ap.time + ' hrs.', 'appt-2h-' + ap.id, 'agenda', ap.id);
         db.prepare(`UPDATE business_appointments SET reminder_2h_sent=1, reminder_day_sent=1 WHERE id=?`).run(ap.id);
       }
       if (msLeft <= 30 * 60 * 1000 && msLeft > 0 && !ap.reminder_30min_sent) {
@@ -1866,16 +1870,17 @@ function adminNotifRecipients(n){
 }
 function deliverAdminNotification(n){
   const ids = adminNotifRecipients(n);
-  const ins = db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key) VALUES (?, 0, 'admin', ?, ?, NULL)`);
-  for(const id of ids){ try { ins.run(id, n.title, n.body); } catch(e) {} try { sendPushToAccount(id, n.body, 'admin-notif-' + n.id, n.title); } catch(e) {} }
+  const lt = ['negocio','viajes','mandados'].includes(n.link_target) ? n.link_target : 'avisos';
+  const ins = db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key, link_target, link_id) VALUES (?, ?, 'admin', ?, ?, NULL, ?, ?)`);
+  for(const id of ids){ try { ins.run(id, lt==='negocio' ? (n.link_id||0) : 0, n.title, n.body, lt, n.link_id || n.id); } catch(e) {} try { sendPushToAccount(id, n.body, 'admin-notif-' + n.id, n.title); } catch(e) {} }
   db.prepare(`UPDATE admin_notifications SET status='enviada', sent_at=datetime('now'), recipients=? WHERE id=?`).run(ids.length, n.id);
   return ids.length;
 }
 // v1.10.20: aviso en Avisos + push (cita/pedido/admin).
-function notifyAccount(accountId, businessId, type, title, body, tag){
+function notifyAccount(accountId, businessId, type, title, body, tag, linkTarget, linkId){
   if(!accountId) return;
-  try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key) VALUES (?,?,?,?,?,NULL)`)
-    .run(accountId, businessId || 0, type, title, body); } catch(e) {}
+  try { db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key, link_target, link_id) VALUES (?,?,?,?,?,NULL,?,?)`)
+    .run(accountId, businessId || 0, type, title, body, linkTarget || null, linkId || businessId || null); } catch(e) {}
   try { sendPushToAccount(accountId, body, tag || ('notif-' + type), title); } catch(e) {}
 }
 function sweepAdminNotifications(){
@@ -1978,7 +1983,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.20' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.21' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -3129,8 +3134,8 @@ async function api(req, res, pathname) {
     if (recent) return send(res, 200, { ok: true, notified: false, throttled: true });
     const title = '👀 ¡Están viendo tu negocio!';
     const bodyTxt = 'Alguien entró a ver ' + b.name + ' hace un momento.';
-    const r = db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key) VALUES (?,?, 'visit', ?, ?, ?)`)
-      .run(b.owner_account_id, b.id, title, bodyTxt, visitorKey);
+    const r = db.prepare(`INSERT INTO owner_notifications (owner_account_id, business_id, type, title, body, visitor_key, link_target, link_id) VALUES (?,?, 'visit', ?, ?, ?, 'negocio', ?)`)
+      .run(b.owner_account_id, b.id, title, bodyTxt, visitorKey, b.id);
     sendPushToAccount(b.owner_account_id, bodyTxt, 'biz-visit-' + b.id, title);
     return send(res, 200, { ok: true, notified: true, id: r.lastInsertRowid });
   }
@@ -3162,8 +3167,16 @@ async function api(req, res, pathname) {
       if (!Number.isFinite(t)) return send(res, 400, { ok: false, error: 'Fecha u hora no válida.' });
       if (t > Date.now() + 30000) scheduledAt = new Date(t).toISOString().slice(0,19).replace('T',' ');
     }
-    const r = db.prepare(`INSERT INTO admin_notifications (title, body, audience, account_ids, scheduled_at, status, created_by) VALUES (?,?,?,?,?,'pendiente',?)`)
-      .run(title, text, audience, JSON.stringify(accountIds), scheduledAt, a.id);
+    // v1.10.21: enlace opcional al tocar: negocio (picker) / viaje / mandado / ninguno.
+    const linkTarget = ['negocio','viajes','mandados'].includes(body.link_target) ? body.link_target : null;
+    let linkId = null;
+    if (linkTarget === 'negocio') {
+      linkId = parseInt(body.link_id, 10) || 0;
+      if (!linkId || !db.prepare('SELECT id FROM businesses WHERE id=?').get(linkId))
+        return send(res, 400, { ok: false, error: 'Elige el negocio del enlace.' });
+    }
+    const r = db.prepare(`INSERT INTO admin_notifications (title, body, audience, account_ids, scheduled_at, status, created_by, link_target, link_id) VALUES (?,?,?,?,?,'pendiente',?,?,?)`)
+      .run(title, text, audience, JSON.stringify(accountIds), scheduledAt, a.id, linkTarget, linkId);
     const row = db.prepare(`SELECT * FROM admin_notifications WHERE id=?`).get(r.lastInsertRowid);
     let recipients = 0;
     if (!scheduledAt) recipients = deliverAdminNotification(row);
@@ -3184,7 +3197,7 @@ async function api(req, res, pathname) {
     sweepAdminNotifications(); checkAppointmentReminders();
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
-    const list = db.prepare(`SELECT n.id, n.business_id, b.name AS business_name, n.type, n.title, n.body, n.read_at, n.created_at
+    const list = db.prepare(`SELECT n.id, n.business_id, b.name AS business_name, n.type, n.title, n.body, n.read_at, n.created_at, n.link_target, n.link_id
       FROM owner_notifications n LEFT JOIN businesses b ON b.id=n.business_id
       WHERE n.owner_account_id=? ORDER BY n.id DESC LIMIT 50`).all(a.id);
     const unread = db.prepare(`SELECT COUNT(*) c FROM owner_notifications WHERE owner_account_id=? AND read_at IS NULL`).get(a.id).c;
@@ -3904,7 +3917,7 @@ async function api(req, res, pathname) {
     if (b.owner_account_id && (!a || a.id !== b.owner_account_id)) {
       notifyAccount(b.owner_account_id, b.id, 'pedido', '🛍️ Nuevo pedido en ' + b.name,
         (custName || 'Un cliente') + ' pidió ' + cleanItems.map(i=>i.qty + '× ' + i.name).join(', ') + ' · Total $' + (productsTotal + deliveryFee) + '. Revísalo en Pedidos.',
-        'pedido-' + r.lastInsertRowid);
+        'pedido-' + r.lastInsertRowid, 'pedidos', r.lastInsertRowid);
     }
     return send(res, 200, { ok: true, order: db.prepare('SELECT * FROM business_orders WHERE id=?').get(r.lastInsertRowid) });
   }
@@ -3929,7 +3942,7 @@ async function api(req, res, pathname) {
     const ob = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
     if (ob && ob.owner_account_id && (!a || a.id !== ob.owner_account_id))
       notifyAccount(ob.owner_account_id, ob.id, 'pedido', '❌ Pedido cancelado en ' + ob.name,
-        (o.passenger_name || 'El cliente') + ' canceló su pedido de $' + o.total + '.', 'pedido-cancel-' + o.id);
+        (o.passenger_name || 'El cliente') + ' canceló su pedido de $' + o.total + '.', 'pedido-cancel-' + o.id, 'pedidos', o.id);
     return send(res, 200, { ok: true });
   }
   if (pathname === '/api/my-orders') {
@@ -3962,7 +3975,7 @@ async function api(req, res, pathname) {
     db.prepare('UPDATE business_orders SET status=? WHERE id=?').run(body.status, body.order_id);
     if (o.account_id && ['aceptado','rechazado','cancelado','en_camino','entregado'].includes(String(body.status))) {
       const lbl = { aceptado:'✅ Tu pedido fue aceptado', rechazado:'❌ Tu pedido no fue aceptado', cancelado:'❌ Tu pedido fue cancelado', en_camino:'🛺 Tu pedido va en camino', entregado:'✅ Tu pedido fue entregado' }[body.status];
-      notifyAccount(o.account_id, b.id, 'pedido', lbl + ' en ' + b.name, 'Pedido de $' + o.total + ' en ' + b.name + '.', 'pedido-status-' + o.id + '-' + body.status);
+      notifyAccount(o.account_id, b.id, 'pedido', lbl + ' en ' + b.name, 'Pedido de $' + o.total + ' en ' + b.name + '.', 'pedido-status-' + o.id + '-' + body.status, 'mi_pedido', o.id);
     }
     return send(res, 200, { ok: true });
   }
@@ -4061,7 +4074,7 @@ async function api(req, res, pathname) {
     if (b.owner_account_id && (!a || a.id !== b.owner_account_id)) {
       notifyAccount(b.owner_account_id, b.id, 'cita', '📅 Nueva cita en ' + b.name,
         svcs.map(sv=>sv.name).join(' + ') + ' · ' + date + ' a las ' + time + ' hrs · ' + (String(body.client_name || (a && a.name) || 'Cliente').trim()) + '. Confírmala en tu agenda.',
-        'cita-nueva-' + apptId);
+        'cita-nueva-' + apptId, 'agenda', apptId);
     }
     return send(res, 200, { ok: true, appointment: appt, booked_while_closed: bookedWhileClosed,
       message: bookedWhileClosed ? '✅ Tu cita se envió. Se confirmará cuando abra el negocio.' : null });
@@ -4164,9 +4177,9 @@ async function api(req, res, pathname) {
     if (b) {
       const whenTxt = ap.date + ' a las ' + ap.time + ' hrs';
       if (isBusinessOwner(a, b) && ap.account_id && ap.account_id !== a.id)
-        notifyAccount(ap.account_id, b.id, 'cita', '❌ Tu cita fue cancelada en ' + b.name, 'Tu cita del ' + whenTxt + ' en ' + b.name + ' fue cancelada por el negocio.', 'cita-cancel-' + ap.id);
+        notifyAccount(ap.account_id, b.id, 'cita', '❌ Tu cita fue cancelada en ' + b.name, 'Tu cita del ' + whenTxt + ' en ' + b.name + ' fue cancelada por el negocio.', 'cita-cancel-' + ap.id, 'mis_citas', ap.id);
       else if (b.owner_account_id && (!a || a.id !== b.owner_account_id))
-        notifyAccount(b.owner_account_id, b.id, 'cita', '❌ Cita cancelada en ' + b.name, (ap.client_name || 'El cliente') + ' canceló su cita del ' + whenTxt + '.', 'cita-cancel-' + ap.id);
+        notifyAccount(b.owner_account_id, b.id, 'cita', '❌ Cita cancelada en ' + b.name, (ap.client_name || 'El cliente') + ' canceló su cita del ' + whenTxt + '.', 'cita-cancel-' + ap.id, 'agenda', ap.id);
     }
     return send(res, 200, { ok: true });
   }
@@ -4209,7 +4222,7 @@ async function api(req, res, pathname) {
             + (reason ? '. Motivo: ' + reason : '') + '. Puedes agendar otra fecha cuando quieras.';
         notifyAccount(ap.account_id, b.id, 'cita',
           action === 'confirmar' ? '✅ Tu cita fue confirmada en ' + b.name : '❌ Tu cita no fue aceptada en ' + b.name,
-          bodyTxt, 'appt-' + ap.id);
+          bodyTxt, 'appt-' + ap.id, 'mis_citas', ap.id);
       }
     } catch (e) { /* el push nunca rompe la respuesta */ }
     return send(res, 200, { ok: true, appointment: db.prepare('SELECT * FROM business_appointments WHERE id=?').get(ap.id), promo_credit: promoCredit, promo_granted: !!promoCredit });
