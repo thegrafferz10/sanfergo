@@ -1992,7 +1992,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.22' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.23' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2328,8 +2328,10 @@ async function api(req, res, pathname) {
   }
   // ---- ¿Tienes prisa? (v1.10.22): el pasajero en espera ve 5 choferes
   // y le manda WhatsApp a mano al que quiera. El chofer del dueño
-  // (ownerDriverId) SIEMPRE va primero; después en línea efectivo y
-  // luego los demás. Solo choferes aprobados, no bloqueados y del
+  // (ownerDriverId) SIEMPRE va primero; los otros 4 salen AL AZAR en
+  // cada apertura (v1.10.23, usuario: "primero yo y los otros cuatro
+  // aleatorios siempre cambiando de posición"), prefiriendo el grupo
+  // en línea efectivo y completando con los demás. Solo aprobados,
   // vehículo del servicio (viaje = mototaxi; mandado = el pedido).
   // El teléfono va porque el botón abre WhatsApp del pasajero.
   const HURRY_COOLDOWN_MS = 5 * 60 * 1000;
@@ -2354,7 +2356,7 @@ async function api(req, res, pathname) {
     for (const n of db.prepare('SELECT driver_id, notified_at FROM passenger_wa_notices WHERE request_id=?').all(r.id))
       notices[n.driver_id] = n.notified_at;
     const now = Date.now();
-    const drivers = db.prepare(`SELECT id, name, phone, unit, vehicle, online, last_seen_at, selfie
+    const allDrivers = db.prepare(`SELECT id, name, phone, unit, vehicle, online, last_seen_at, selfie
       FROM drivers WHERE status='aprobado' AND COALESCE(is_blocked,0)=0
       ${vehicle ? 'AND vehicle=?' : ''} ORDER BY name ASC`).all(...(vehicle ? [vehicle] : []))
       .map(d => {
@@ -2367,10 +2369,17 @@ async function api(req, res, pathname) {
           services_done: driverServicesTotal(d.id),
           notified_at: notifiedAt,
           cooldown_seconds: leftMs > 0 ? Math.ceil(leftMs / 1000) : 0 };
-      })
-      .sort((x, y) => (y.is_owner - x.is_owner) || (y.effective_online - x.effective_online)
-        || (y.services_done - x.services_done) || String(x.name).localeCompare(String(y.name)))
-      .slice(0, 5);
+      });
+    // v1.10.23: dueño fijo primero; los otros 4 al azar cada vez que
+    // se abre el panel (pool en línea primero, luego los demás), y
+    // también revueltos entre sí para que cambien de posición.
+    const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+    const owner = allDrivers.find(d => d.is_owner) || null;
+    const rest = allDrivers.filter(d => d !== owner);
+    const picked = shuffle(shuffle(rest.filter(d => d.effective_online))
+      .concat(shuffle(rest.filter(d => !d.effective_online))).slice(0, owner ? 4 : 5));
+    const drivers = (owner ? [owner] : []).concat(picked);
     return send(res, 200, { ok: true, drivers, cooldown_minutes: HURRY_COOLDOWN_MS / 60000 });
   }
   // Registra el aviso de prisa (antes de abrir WhatsApp). Cooldown de
