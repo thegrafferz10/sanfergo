@@ -408,8 +408,8 @@ input[type=file]{padding:8px}
    ceñida a la imagen (width:max-content, max-height:56dvh, ~266 px de
    ancho) y el usuario dijo que en la app está súper bien y la web debe
    verse así: por eso ahora es 340 px como en la app. */
-#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:4dvh 0;pointer-events:auto} /* v1.10.14: tarjeta centrada, nunca descuadrada */
-#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:92dvh;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:9dvh 0 3dvh;pointer-events:auto} /* v1.10.14 centrada; v1.10.15 un poco más abajo (usuario: se veía muy arriba) */
+#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:88dvh;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
 /* v1.10.14 (diseño del usuario): pie (PUBLICIDAD/nombre/Ver negocio) y X FIJOS; la imagen alta se mueve/scrollea dentro de la tarjeta sin empujar el pie fuera. */
 #entry-ad-overlay .admedia,#biz-ad-popup .admedia,#biz-ad-config-popup .admedia{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 #entry-ad-overlay .adfoot,#biz-ad-popup .adinfo,#biz-ad-config-popup .adfoot{flex:none}
@@ -748,7 +748,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.14'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.15'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -8235,6 +8235,7 @@ async function adminViewBizCatalog(id){
    30 pedidos/citas al mes. */
 let bizScreen = 'main', bizCurrent = null, bizCreateType = 'entrega', bizCategory = 'Panadería', bizCart = {}, bizPhoto = null, bizLogo = null, bizItemPhoto = null, bizFromAdmin = false, bizStep = 0;
 let bizOrderShow = false, bizOrderDone = null;
+let bizCartSheet = false; // v1.10.15: hoja 'Ver mi pedido' abierta
 let bizWiz = null; // (v1.8.3 wizard) asistente de reserva de citas en 4 pasos, o null fuera de él: {step, serviceIds, date, time, name, phone, showMonth, calYear, calMonth, dayAppts, dayCache, busy}
 function bizTypeLabel(t){ return t==='entrega' ? 'Pedir a domicilio' : t==='catalogo' ? 'Catálogo y contacto' : 'Reservar cita'; }
 let bizCatFilter = 'Todas';
@@ -8309,7 +8310,7 @@ async function renderBizNotifications(){
     if(j.unread){ await api('/api/owner-notifications/read', { token: store.token }); bizNotifUnread = 0; paintBizNotifBadge(); }
   } catch(e){ box.innerHTML = '<div class="card white"><p class="muted">No se pudieron cargar las notificaciones.</p><button class="btn" style="margin-top:10px" onclick="renderBizNotifications()">Reintentar</button></div>'; }
 }
-function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizWiz = null; bizOrderDone = null; bizProfileTab = null;
+function openBusiness(id, toMenu){ bizDetailMenu = !!toMenu; bizScreen = 'detail'; bizCurrent = id; bizCart = {}; bizFromAdmin = false; bizOrderShow = false; bizCartSheet = false; bizWiz = null; bizOrderDone = null; bizProfileTab = null;
   recordBusinessVisit(id); // (v1.10.1) aviso a la dueña, sin bloquear
   closeEntryAd(); // (v1.7.9) si un flotante de entrada quedó abierto, no se queda encima del perfil
   // (v1.6.3) Al entrar a un perfil, el menú del engranaje y los
@@ -9211,9 +9212,9 @@ function bizStyledProfileHtml(b, isOwner){
     // el contenido quedaba tapado detrás de la barra al bajar al final.
     const ctaBg = b.accent_color ? bizToneGrad(bizToneOf(b)) : (st === 'restaurante' ? 'linear-gradient(90deg,#f43f5e,#f97316)' : 'linear-gradient(90deg,#12a150,#f97316)');
     const barBtn = '<button class="btn" style="margin:0;background:'+ctaBg+'" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})">'+(st === 'restaurante' ? 'Ver Menú y Ordenar' : '🛺 Pedir a domicilio')+'</button>';
-    h += '<div style="height:150px"></div>'
+    h += '<div id="biz-order-spacer" style="height:150px"></div>'
       + '<div id="biz-order-bar" style="position:fixed;left:0;right:0;bottom:0;z-index:35;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px))">'
-      + '<div style="max-width:640px;margin:0 auto">'+barBtn
+      + '<div style="max-width:640px;margin:0 auto"><div id="biz-cart-bar"></div>'+barBtn
       + '<p class="muted center" style="margin-top:6px">Tu pedido se hace desde la app y lo lleva un mototaxi de SanFerGo.</p></div></div>';
   }
   return h;
@@ -9734,8 +9735,9 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
     + (it.available ? '' : '<div style="color:var(--red);font-weight:700;margin-top:4px;font-size:13px">No disponible</div>');
   if(!isOwner){
     if(isProd && b.type==='entrega' && it.available){
-      h += qty ? '<div class="stepper" style="margin:8px 0 0;gap:8px"><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',-1)">−</button><span class="val" style="font-size:20px;min-width:0">'+qty+'</span><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',1)">+</button></div>'
-        : '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizCartSet('+it.id+',1)">Agregar</button>';
+      h += (qty ? '<div class="stepper" style="margin:8px 0 0;gap:8px"><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',-1)">−</button><span class="val" style="font-size:20px;min-width:0">'+qty+'</span><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',1)">+</button></div>'
+        : '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizCartSet('+it.id+',1)">Agregar</button>')
+        + '<button class="btn small" style="margin-top:8px;background:#14532d" onclick="bizCartOrderNow('+it.id+')">Ordenar</button>';
     } else if(!isProd && b.type==='citas' && it.available!==0){
       h += '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizWizOpen('+it.id+')">Reservar cita</button>'
         + bizBuyWaBtnHtml(b, it, false, 'margin-top:8px');
@@ -10206,8 +10208,9 @@ function bizProfileProductCard(b, p, isOwner){
     + '</div>';
   if(!isOwner){
     if(b.type==='entrega'){
-      h += p.available ? (qty ? '<div class="stepper" style="margin:0"><button class="pm" onclick="bizCartSet('+p.id+',-1)">−</button><span class="val">'+qty+'</span><button class="pm" onclick="bizCartSet('+p.id+',1)">+</button></div>'
-        : '<button class="btn small" style="width:auto" onclick="bizCartSet('+p.id+',1)">Agregar al pedido</button>') : '';
+      h += p.available ? ((qty ? '<div class="stepper" style="margin:0"><button class="pm" onclick="bizCartSet('+p.id+',-1)">−</button><span class="val">'+qty+'</span><button class="pm" onclick="bizCartSet('+p.id+',1)">+</button></div>'
+        : '<button class="btn small" style="width:auto" onclick="bizCartSet('+p.id+',1)">Agregar</button>')
+        + '<button class="btn small" style="width:auto;background:#14532d" onclick="bizCartOrderNow('+p.id+')">Ordenar</button>') : '';
     } else {
       h += bizBuyWaBtnHtml(b, p, true, 'flex:none;max-width:150px;align-self:center');
     }
@@ -11166,14 +11169,22 @@ async function bizAdUpload(){
 function bizCartAdd(pid){ bizCartSet(pid, 1); }
 function bizCartDel(pid){
   delete bizCart[pid];
-  renderBizDetailCartOnly();
+  bizCartRepaint();
+}
+function bizCartRepaint(){
+  // v1.10.15: con la hoja abierta se repinta solo el carrito; en el
+  // menú se repinta la ficha desde caché para que el stepper de cada
+  // producto muestre la cantidad sin salir del menú.
+  if(bizCartSheet) renderBizDetailCartOnly();
+  else if(bizDetailBiz && bizScreen==='detail') paintBizDetail(bizDetailBiz);
+  else renderBizDetailCartOnly();
 }
 function bizCartSet(pid, delta){
   const q = (bizCart[pid] || 0) + delta;
   if(q <= 0) delete bizCart[pid];
   else if(q > 50) bizCart[pid] = 50;
   else bizCart[pid] = q;
-  renderBizDetailCartOnly();
+  bizCartRepaint();
 }
 function bizOrderFormHtml(b, sub, fee, total){
   const pay = bizOrderPay || 'efectivo';
@@ -11248,37 +11259,92 @@ async function renderBizDetailCartOnly(){
   // Re-dibuja solo el carrito sin recargar la ficha.
   try {
     const j = await api('/api/business?id=' + bizCurrent + '&token=' + encodeURIComponent(store.token || ''));
+    bizDetailBiz = j.business; // abierto/cerrado fresco para el aviso al pedir
     renderBizCart(j.business);
   } catch(e){}
 }
-function renderBizCart(b){
-  const box = document.getElementById('biz-cart'); if(!box) return;
+// v1.10.15 (usuario 2026-12-11): flujo de pedido aprobado — Agregar
+// suma sin salir del menú, barra fija "Ver mi pedido · N · $total"
+// sobre la barra de Ver Menú y Ordenar, y hoja con cantidades y dos
+// botones (WhatsApp / en la aplicación). Cerrado: se puede agregar y
+// ver, pero al pedir (ambos botones) sale el aviso de cerrado.
+function bizCartTotals(b){
   const ids = Object.keys(bizCart);
-  if(!ids.length){ box.innerHTML = ''; return; }
-  let sub = 0;
-  const rows = ids.map(pid=>{
-    const p = (b.products||[]).find(x=>x.id==pid); if(!p) return '';
-    sub += p.price * bizCart[pid];
-    return '<div class="kv"><span>'+esc(p.name)+' × '+bizCart[pid]+'</span><b>'+fmt$(p.price * bizCart[pid])+'</b> <button class="btn ghost small" style="width:auto;margin:0" onclick="bizCartDel('+p.id+')">Quitar</button></div>';
-  }).join('');
+  let sub = 0, count = 0; const lines = [];
+  for(const pid of ids){
+    const pr = (b.products||[]).find(x=>x.id==pid); if(!pr) continue;
+    const qty = bizCart[pid]; sub += pr.price * qty; count += qty;
+    lines.push({ p: pr, qty, line: Math.round(pr.price * qty * 100) / 100 });
+  }
   sub = Math.round(sub * 100) / 100;
   const fee = (b.delivery_fee!=null ? b.delivery_fee : 20);
-  const total = sub + fee;
-  const count = ids.reduce((n,pid)=>n + (bizCart[pid]||0), 0);
-  if(bizOrderShow){
-    box.innerHTML = '<div class="card white"><h3>Tu pedido ('+count+' productos)</h3>' + rows
-      + '<div class="kv"><span>Productos (para '+esc(b.name)+')</span><b>'+fmt$(sub)+'</b></div>'
-      + '<div class="kv"><span>Envío (para el mototaxista)</span><b>'+fmt$(fee)+'</b></div>'
-      + '<div class="kv"><span>Total</span><b>'+fmt$(total)+'</b></div></div>'
-      + bizOrderFormHtml(b, sub, fee, total);
+  return { lines, sub, fee, total: Math.round((sub + fee) * 100) / 100, count };
+}
+function bizCartClosedMsg(b){
+  return 'No se puede pedir ahorita porque el negocio está cerrado. Abre ' + (b.schedule || 'en su horario') + '.';
+}
+function bizCartWaMsg(b, t){
+  const items = t.lines.map(l=>'• ' + l.p.name + ' × ' + l.qty + ' — ' + fmt$(l.line)).join('\n');
+  return 'Hola, quiero pedir en ' + b.name + ' por SanFerGo 👀\n\n' + items
+    + '\n\nProductos: ' + fmt$(t.sub) + '\nEnvío: ' + fmt$(t.fee) + '\nTotal: ' + fmt$(t.total)
+    + '\n\n👉 https://sanfernandogo.com/negocio/' + b.id;
+}
+function bizCartOrderNow(pid){
+  // v1.10.15 (usuario): Ordenar = agrega ese producto (si no está) y
+  // abre directo el apartado del pedido; Agregar se queda en el menú.
+  if(!bizCart[pid]) bizCart[pid] = 1;
+  bizCartOpenSheet();
+}
+function bizCartOpenSheet(){ bizCartSheet = true; bizOrderShow = false; renderBizDetailCartOnly(); }
+function bizCartCloseSheet(){ bizCartSheet = false; bizOrderShow = false; if(bizDetailBiz && bizScreen==='detail') paintBizDetail(bizDetailBiz); else renderBizDetailCartOnly(); }
+function bizCartPedirWhatsApp(){
+  const b = bizDetailBiz; if(!b) return;
+  if(!b.open) return toast(bizCartClosedMsg(b));
+  const t = bizCartTotals(b); if(!t.count) return toast('El carrito está vacío.');
+  window.open(bizWaLink(b, bizCartWaMsg(b, t)), '_blank');
+}
+function bizCartPedirApp(){
+  const b = bizDetailBiz; if(!b) return;
+  if(!b.open) return toast(bizCartClosedMsg(b));
+  bizOrderShow = true; renderBizDetailCartOnly();
+}
+function renderBizCart(b){
+  const box = document.getElementById('biz-cart');
+  const bar = document.getElementById('biz-cart-bar');
+  const spacer = document.getElementById('biz-order-spacer');
+  const t = bizCartTotals(b);
+  if(!t.count){
+    if(box) box.innerHTML = '';
+    if(bar) bar.innerHTML = '';
+    if(spacer) spacer.style.height = '150px';
+    bizCartSheet = false; bizOrderShow = false;
     return;
   }
-  box.innerHTML = '<div class="card white"><h3>Tu pedido ('+count+' productos)</h3>' + rows
-    + '<div class="kv"><span>Productos (para '+esc(b.name)+')</span><b>'+fmt$(sub)+'</b></div>'
-    + '<div class="kv"><span>Envío (para el mototaxista)</span><b>'+fmt$(fee)+'</b></div>'
-    + '<div class="kv"><span>Total</span><b>'+fmt$(total)+'</b></div>'
-    + '<p class="muted mt">La entrega la hace el negocio como un mandado normal.</p>'
-    + '<button class="btn" onclick="bizOrderShow=true;renderBizDetailCartOnly()">Continuar con mi pedido</button></div>';
+  // Barra fija sobre Ver Menú y Ordenar (misma barra inferior).
+  if(bar) bar.innerHTML = '<button type="button" onclick="bizCartOpenSheet()" style="width:100%;margin:0 0 10px;background:#0f7a3d;color:#fff;border:none;border-radius:999px;padding:13px;font-size:16px;font-weight:800;cursor:pointer">Ver mi pedido · ' + t.count + (t.count===1?' producto':' productos') + ' · ' + fmt$(t.total) + '</button>';
+  if(spacer) spacer.style.height = '215px';
+  if(!box) return;
+  if(!bizCartSheet){ box.innerHTML = ''; return; }
+  const rows = t.lines.map(l =>
+    '<div class="kv" style="align-items:center"><span>' + esc(l.p.name) + '<br><span class="muted">' + fmt$(l.p.price) + ' c/u</span></span>'
+    + '<span style="display:flex;align-items:center;gap:6px"><button class="pm" style="width:32px;height:32px" onclick="bizCartSet(' + l.p.id + ',-1)">−</button><b>' + l.qty + '</b><button class="pm" style="width:32px;height:32px" onclick="bizCartSet(' + l.p.id + ',1)">+</button>'
+    + '<b style="min-width:56px;text-align:right">' + fmt$(l.line) + '</b>'
+    + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizCartDel(' + l.p.id + ')">Quitar</button></span></div>').join('');
+  const totals = '<div class="kv"><span>Productos (para ' + esc(b.name) + ')</span><b>' + fmt$(t.sub) + '</b></div>'
+    + '<div class="kv"><span>Envío (para el mototaxista)</span><b>' + fmt$(t.fee) + '</b></div>'
+    + '<div class="kv"><span>Total</span><b>' + fmt$(t.total) + '</b></div>';
+  const body = bizOrderShow
+    ? '<button type="button" class="linklike" onclick="bizOrderShow=false;renderBizDetailCartOnly()">‹ Volver a mi pedido</button>' + totals + bizOrderFormHtml(b, t.sub, t.fee, t.total)
+    : rows + totals
+      + (!b.open ? '<div class="card warn" style="margin-top:10px"><b>' + esc(bizCartClosedMsg(b)) + '</b></div>' : '')
+      + '<button type="button" onclick="bizCartPedirWhatsApp()" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;background:#25D366;color:#fff;border:none;border-radius:12px;padding:13px 8px;font-size:15px;font-weight:800;cursor:pointer">' + bizWaIconSvg('#fff') + '<span>Pedir por WhatsApp</span></button>'
+      + '<button type="button" class="btn" style="margin-top:10px" onclick="bizCartPedirApp()">Pedir en la aplicación</button>'
+      + '<p class="muted center mt">La entrega la hace el negocio como un mandado normal.</p>';
+  box.innerHTML = '<div style="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center" onclick="if(event.target===this)bizCartCloseSheet()">'
+    + '<div style="background:#fff;width:100%;max-width:640px;max-height:88dvh;overflow-y:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));box-sizing:border-box">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Tu pedido (' + t.count + (t.count===1?' producto':' productos') + ')</h3>'
+    + '<button type="button" aria-label="Cerrar" onclick="bizCartCloseSheet()" style="width:40px;height:40px;border:none;border-radius:50%;background:#1c2420;color:#fff;font-size:18px;cursor:pointer">✕</button></div>'
+    + body + '</div></div>';
 }
 async function bizOrder(bid){
   const items = Object.keys(bizCart).map(pid=>({ product_id: parseInt(pid, 10), qty: bizCart[pid] }));
@@ -11291,11 +11357,12 @@ async function bizOrder(bid){
   if(!name) return toast('Pon tu nombre.');
   if(!phone) return toast('Pon tu teléfono o WhatsApp.');
   if(!zone) return toast('Elige la colonia donde se entrega.');
+  if(bizDetailBiz && bizDetailBiz.id === bid && !bizDetailBiz.open) return toast(bizCartClosedMsg(bizDetailBiz));
   try {
     await api('/api/create-order', { token: store.token, business_id: bid, items,
       customer_name: name, customer_phone: phone, delivery_zone: zone, delivery_address: addr,
       payment_method: bizOrderPay||'efectivo', note });
-    bizCart = {}; bizOrderShow = false; bizOrderDone = true;
+    bizCart = {}; bizOrderShow = false; bizCartSheet = false; bizOrderDone = true;
     renderBizDetail(true);
   } catch(e){ toast(e.message); }
 }
