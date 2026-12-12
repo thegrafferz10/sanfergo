@@ -507,11 +507,11 @@ input[type=file]{padding:8px}
 #biz-ads-carousel:empty{display:none}
 #driver-ads-carousel{margin-top:12px}
 #driver-ads-carousel:empty{display:none}
-.biz-carousel{position:relative}
-.biz-carousel-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;border-radius:16px}
+.biz-carousel{position:relative;overflow:hidden;border-radius:16px} /* v1.10.22: recorta cualquier asomo del anuncio vecino */
+.biz-carousel-track{display:flex;gap:0;padding:0;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;border-radius:16px}
 .biz-carousel-track::-webkit-scrollbar{display:none}
-.biz-carousel-slide{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always}
-.biz-carousel-slide img{width:100%;height:210px;object-fit:contain;object-position:center;display:block;border-radius:16px;background:#f3ead8} /* v1.10.12: banner completo (letterbox), sin recortar texto */
+.biz-carousel-slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;overflow:hidden;scroll-snap-align:start;scroll-snap-stop:always} /* v1.10.22: cada lámina = ancho exacto del carrusel, sin descuadre */
+.biz-carousel-slide img{width:100%;max-width:100%;height:210px;object-fit:contain;object-position:center;display:block;border-radius:16px;background:#f3ead8} /* v1.10.12: banner completo (letterbox), sin recortar texto */
 .biz-carousel-slide.linked img{cursor:pointer}
 .biz-carousel-dots{display:flex;gap:6px;justify-content:center;margin-top:8px}
 .biz-carousel-dots button{width:7px;height:7px;border-radius:50%;border:0;padding:0;background:#d1d5db;cursor:pointer}
@@ -749,7 +749,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.21'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.22'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -3192,6 +3192,83 @@ async function publishTrip(){
 
 /* ===== Buscando / ofertas (carrusel) ===== */
 let offerIdx = 0;
+/* ¿Tienes prisa? (v1.10.22, usuario 2026-12-12): en la pantalla de
+   espera (viaje y mandado) un botón abre los perfiles de 5 choferes
+   (el del dueño primero, luego en línea) y cada uno trae "Notificar",
+   que abre WhatsApp con el mensaje personalizado; enviarlo es toque
+   del pasajero. El servidor registra el aviso y aplica cooldown de
+   5 min por solicitud+chofer. El estado se guarda fuera del repintado
+   del sondeo de 5 s para que la lista no se cierre sola. */
+let hurryState = null; // {reqId, req, drivers, open, loading}
+function hurryHtml(r){
+  if(!hurryState || hurryState.reqId !== r.id) hurryState = { reqId: r.id, req: r, drivers: null, open: false, loading: false };
+  hurryState.req = r;
+  let h = '<button class="btn" style="background:#25D366;color:#fff;margin-top:12px" onclick="hurryToggle('+r.id+')">⚡ ¿Tienes prisa? Notifica a un chofer ahora mismo</button>';
+  if(hurryState.open){
+    h += '<div class="card white" id="hurry-box">' + hurryListHtml() + '</div>';
+  }
+  return h;
+}
+function hurryListHtml(){
+  const s = hurryState; if(!s) return '';
+  if(s.loading) return '<p class="muted center">Cargando choferes…</p>';
+  if(!s.drivers) return '<p class="muted center">No se pudo cargar la lista. Toca el botón otra vez.</p>';
+  if(!s.drivers.length) return '<p class="muted center">Ahorita no hay choferes registrados para este servicio.</p>';
+  return '<b>Choferes de SanFerGo</b><p class="muted mt">Toca Notificar y mándale el WhatsApp para que entre y acepte tu '+(s.req.kind==='mandado'?'mandado':'viaje')+'.</p>'
+    + s.drivers.map(d=>{
+      const cd = d.cooldown_seconds || 0;
+      const avisado = d.notified_at ? '<div class="muted" style="color:#14532d">✅ Avisado'+(cd>0?' · puedes volver a avisar en '+Math.ceil(cd/60)+' min':'')+'</div>' : '';
+      return '<div class="flex" style="padding:10px 0;border-top:1px solid var(--line)">'
+        + (d.photo ? '<img class="avatar" src="'+d.photo+'">' : '<div class="avatar"></div>')
+        + '<div class="flex1"><b>'+esc(d.name)+'</b>'
+        + '<div class="muted">'+(d.online?'🟢 En línea':'⚪ Fuera de línea')+' · Unidad '+esc(d.unit||'—')+'</div>'
+        + '<div class="muted">⭐ Nuevo · Sin calificaciones'+(d.services_done?' · '+d.services_done+' servicios':'')+'</div>'
+        + avisado + '</div>'
+        + '<button class="btn small" style="background:#25D366;color:#fff;'+(cd>0?'opacity:.5;':'')+'" '+(cd>0?'disabled':'')+' onclick="hurryNotify('+d.id+')">Notificar</button></div>';
+    }).join('');
+}
+async function hurryToggle(reqId){
+  if(!hurryState || hurryState.reqId !== reqId) return;
+  hurryState.open = !hurryState.open;
+  refreshSearching();
+  if(!hurryState.open) return;
+  hurryState.loading = true; refreshSearching();
+  try {
+    const j = await api('/api/request-drivers?request_id='+reqId+'&passenger_id='+(myPassenger?myPassenger.id:'')+(store.token?'&token='+encodeURIComponent(store.token):''));
+    hurryState.drivers = j.drivers || [];
+  } catch(e){ hurryState.drivers = null; toast(e.message); }
+  hurryState.loading = false;
+  refreshSearching();
+}
+function hurryMsg(r, d){
+  const first = String(d.name||'').trim().split(/\s+/)[0] || 'chofer';
+  const ruta = (r.origin_zone||r.origin_detail||'') + ' → ' + (r.dest_zone||r.dest_detail||'');
+  if(r.kind === 'mandado'){
+    const que = (r.description||'').trim();
+    return 'Hola '+first+', tienes un mandado en SanFerGo 🛺 '+ruta+(que?' · '+que:'')+' por '+fmt$(r.price)+'. Entra a la app ahora mismo y acéptalo: https://sanfernandogo.com';
+  }
+  return 'Hola '+first+', tienes un viaje en SanFerGo 🛺 '+ruta+' por '+fmt$(r.price)+'. Entra a la app ahora mismo y acéptalo: https://sanfernandogo.com';
+}
+async function hurryNotify(drvId){
+  const s = hurryState; if(!s || !s.drivers) return;
+  const d = s.drivers.find(x=>x.id===drvId); if(!d) return;
+  const phone = String(d.phone||'').replace(/\D/g,'').slice(-10);
+  if(phone.length !== 10) return toast('Este chofer no tiene teléfono válido registrado.');
+  // Primero se registra (cooldown en el servidor); si sigue corriendo,
+  // no se abre WhatsApp otra vez.
+  try {
+    const j = await api('/api/request-driver-notify', { token: store.token, passenger_id: myPassenger?myPassenger.id:null, request_id: s.reqId, driver_id: drvId });
+    d.notified_at = j.notified_at; d.cooldown_seconds = j.cooldown_seconds || 300;
+  } catch(e){
+    if(e && e.data && e.data.cooldown_seconds){ d.cooldown_seconds = e.data.cooldown_seconds; if(e.data.notified_at) d.notified_at = e.data.notified_at; }
+    toast(e.message); refreshSearching(); return;
+  }
+  refreshSearching();
+  const msg = hurryMsg(s.req, d);
+  const waUrl = 'https://wa.me/52'+phone+'?text='+encodeURIComponent(msg);
+  location.href = 'whatsapp://send?phone=52'+phone+'&text='+encodeURIComponent(msg);
+  setTimeout(function(){ if(!document.hidden) window.open(waUrl, '_blank'); }, 1200);
+}
 async function renderSearching(){
   const box = $('#searching'); if(!box || !wiz.requestId) return;
   try {
@@ -3249,6 +3326,7 @@ async function renderSearching(){
     box.innerHTML = '<h2 class="center">Buscando tu mototaxi…</h2>'
       + '<p class="muted center mt">Tu viaje ya se envió a los choferes. En cuanto uno acepte tu precio, tu viaje queda confirmado y empieza aquí mismo, con su mapa en vivo; si te contraoferta otro precio, su oferta aparece aquí para que decidas.</p>'
       + (offers.length ? titleHtml + offersHtml : tripCard)
+      + (typeof hurryHtml==='function' ? hurryHtml(r) : '') // v1.10.22: ¿Tienes prisa?
       + cancelHtml;
     const car = document.getElementById('offer-carousel');
     if(car){
@@ -6106,7 +6184,9 @@ async function renderMandadoSearching(active){
     const cancelMdHtml = '<div class="center" style="margin-top:14px"><button class="linklike" style="color:var(--red)" onclick="cancelMandado()">Cancelar mandado</button></div>';
     box.innerHTML = '<h2 class="center">Buscando quién haga tu mandado…</h2>'
       + '<p class="muted center mt">Tu mandado ya se envió a los conductores. En cuanto uno acepte tu precio, tu mandado queda confirmado y empieza aquí mismo, con su mapa en vivo; si te contraoferta otro precio, su oferta aparece aquí para que decidas.</p>'
-      + (offers.length ? titleHtml + offersHtml + cancelMdHtml : mdCard);
+      + (offers.length ? titleHtml + offersHtml : mdCard)
+      + (typeof hurryHtml==='function' ? hurryHtml(r) : '') // v1.10.22: ¿Tienes prisa?
+      + (offers.length ? cancelMdHtml : '');
     const car = document.getElementById('offer-carousel');
     if(car){
       // El sondeo de 5 s repinta la pantalla: se vuelve a la oferta que el
@@ -8997,24 +9077,42 @@ async function renderBizAdsCarousel(wrapId){
     + '</div>';
   const track = wrap.querySelector('.biz-carousel-track');
   const dots = Array.from(wrap.querySelectorAll('.biz-carousel-dots button'));
-  const cur = ()=> Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+  // v1.10.22: la posición de cada lámina es su offsetLeft REAL, no
+  // índice × clientWidth (con anchos fraccionarios en iPhone eso dejaba
+  // el anuncio corrido, asomando una franja del vecino y cortando el
+  // texto de la derecha). Al parar el scroll se cuadra exacto.
+  const slideEls = ()=> Array.from(track.querySelectorAll('.biz-carousel-slide'));
+  const cur = ()=>{ const els = slideEls(); let best = 0, bd = Infinity;
+    els.forEach((el,i)=>{ const d = Math.abs(el.offsetLeft - track.scrollLeft); if(d < bd){ bd = d; best = i; } });
+    return best; };
   const paint = ()=>{ const i = cur(); dots.forEach((d,k)=>d.classList.toggle('on', k===i)); };
-  const goTo = (i)=>{ const n = ads.length; const idx = ((i % n) + n) % n; track.scrollTo({ left: idx * track.clientWidth, behavior: 'smooth' }); };
-  track.addEventListener('scroll', paint, { passive: true });
+  const goTo = (i)=>{ const els = slideEls(); if(!els.length) return;
+    const idx = ((i % els.length) + els.length) % els.length;
+    track.scrollTo({ left: els[idx].offsetLeft, behavior: 'smooth' }); };
+  let snapTimer = null, touching = false;
+  track.addEventListener('scroll', ()=>{ paint();
+    if(touching) return;
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(()=>{ const els = slideEls(); if(!els.length) return;
+      const target = els[cur()].offsetLeft;
+      if(Math.abs(track.scrollLeft - target) > 1) track.scrollTo({ left: target, behavior: 'smooth' });
+    }, 140);
+  }, { passive: true });
   dots.forEach(d=>d.addEventListener('click', ()=>goTo(+d.dataset.i)));
   // Tap (sin arrastre) en un anuncio vinculado abre DIRECTO el menú del
   // negocio (sus productos/servicios, v1.4.58); el libre no hace nada.
   // Se mide el desplazamiento para no abrirlo al deslizar.
   let px = 0, py = 0;
-  track.addEventListener('pointerdown', e=>{ px = e.clientX; py = e.clientY; bizCarouselStop(); });
+  track.addEventListener('pointerdown', e=>{ px = e.clientX; py = e.clientY; touching = true; bizCarouselStop(); });
   track.addEventListener('pointerup', e=>{
+    touching = false;
     if(Math.hypot(e.clientX - px, e.clientY - py) < 8){
       const slide = e.target.closest('.biz-carousel-slide');
       if(slide && slide.dataset.biz) openBusiness(+slide.dataset.biz, true);
     }
     bizCarouselStart();
   });
-  track.addEventListener('pointercancel', ()=>bizCarouselStart());
+  track.addEventListener('pointercancel', ()=>{ touching = false; bizCarouselStart(); });
   bizCarouselStart();
   function bizCarouselStart(){
     bizCarouselStop();
@@ -9023,6 +9121,7 @@ async function renderBizAdsCarousel(wrapId){
     bizCarouselTimer = setInterval(()=>{
       const t = bizCarouselTrack;
       if(!t || !t.isConnected){ bizCarouselStop(); return; }
+      if(document.hidden || touching) return; // v1.10.22: no avanzar a ciegas (quedaba a media lámina)
       goTo(cur() + 1);
     }, 5000);
   }
