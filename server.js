@@ -2096,7 +2096,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.30' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.31' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -4153,7 +4153,7 @@ async function api(req, res, pathname) {
       order_payment, order_amount, items_json, vehicle, client_pays, business_order_id, status, trip_stage)
       VALUES ('mandado',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'mototaxi', ?, ?, 'buscando', 'confirmado')`).run(
       acct && acct.passenger_id ? acct.passenger_id : null, o.passenger_name || null, o.passenger_phone || null,
-      b.colony || b.name, 'Pedido de ' + b.name + ': ' + descItems, b.lat != null ? Number(b.lat) : null, b.lng != null ? Number(b.lng) : null,
+      b.name, 'Pedido de ' + b.name + ': ' + descItems, b.lat != null ? Number(b.lat) : null, b.lng != null ? Number(b.lng) : null,
       o.delivery_zone || null, o.delivery_address || null, o.delivery_lat, o.delivery_lng,
       o.delivery_km, o.delivery_km ? Math.max(3, Math.round(o.delivery_km * 3.5)) : 10, o.delivery_fee,
       efectivo ? 'efectivo' : 'transferencia',
@@ -4281,7 +4281,7 @@ async function api(req, res, pathname) {
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(bid);
     if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
     if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede ver sus pedidos.' });
-    const list = db.prepare(`SELECT o.*, r.status AS request_status, r.driver_name AS request_driver, r.created_at AS request_created_at, r.kind AS request_kind, r.origin_zone AS request_origin, r.dest_zone AS request_dest, r.price AS request_price, r.description AS request_description FROM business_orders o LEFT JOIN requests r ON r.id=o.request_id WHERE o.business_id=? ORDER BY o.id DESC LIMIT 100`).all(b.id);
+    const list = db.prepare(`SELECT o.*, r.status AS request_status, r.trip_stage AS request_stage, r.driver_name AS request_driver, r.created_at AS request_created_at, r.kind AS request_kind, r.origin_zone AS request_origin, r.dest_zone AS request_dest, r.price AS request_price, r.description AS request_description FROM business_orders o LEFT JOIN requests r ON r.id=o.request_id WHERE o.business_id=? ORDER BY o.id DESC LIMIT 100`).all(b.id);
     return send(res, 200, { ok: true, orders: list });
   }
   if (pathname === '/api/set-order-status') {
@@ -4310,6 +4310,15 @@ async function api(req, res, pathname) {
       db.prepare('UPDATE business_orders SET status=?' + (String(body.status)==='entregado_por_negocio' ? ', own_delivery=1' : '') + ' WHERE id=?').run(body.status, body.order_id);
     }
     if (['aceptado','preparando','listo'].includes(String(body.status))) dispatchBusinessOrder(db.prepare('SELECT * FROM business_orders WHERE id=?').get(o.id));
+    // v1.10.31: Pedido listo avisa al cliente y al chofer asignado.
+    if (String(body.status) === 'listo') {
+      if (o.account_id) notifyAccount(o.account_id, b.id, 'pedido', '✅ Tu pedido está listo en ' + b.name, 'El mototaxi pasará a recogerlo para llevártelo.', 'pedido-listo-' + o.id, 'mi_pedido', o.id);
+      const rq2 = o.request_id ? db.prepare('SELECT driver_id, driver_name FROM requests WHERE id=?').get(o.request_id) : null;
+      if (rq2 && rq2.driver_id) {
+        const dAcct = db.prepare('SELECT id FROM accounts WHERE driver_id=? ORDER BY id LIMIT 1').get(rq2.driver_id);
+        if (dAcct) notifyAccount(dAcct.id, b.id, 'pedido', '✅ Pedido listo en ' + b.name, 'El pedido de ' + (o.passenger_name || 'tu cliente') + ' ya está listo: pasa a recogerlo.', 'pedido-listo-chofer-' + o.id, 'mandados', o.request_id);
+      }
+    }
     if (['cancelado','rechazado','entregado_por_negocio'].includes(String(body.status)) && o.request_id) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
     if (o.account_id && ['aceptado','rechazado','cancelado','en_camino','entregado','entregado_por_negocio'].includes(String(body.status))) {
       const lbl = { aceptado:'✅ Tu pedido fue aceptado', rechazado:'❌ Tu pedido no fue aceptado', cancelado:'❌ Tu pedido fue cancelado', en_camino:'🛺 Tu pedido va en camino', entregado:'✅ Tu pedido fue entregado', entregado_por_negocio:'🛺 Tu pedido va en camino' }[body.status];
