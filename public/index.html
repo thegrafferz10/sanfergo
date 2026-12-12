@@ -409,8 +409,8 @@ input[type=file]{padding:8px}
    ceñida a la imagen (width:max-content, max-height:56dvh, ~266 px de
    ancho) y el usuario dijo que en la app está súper bien y la web debe
    verse así: por eso ahora es 340 px como en la app. */
-#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:4dvh 0;pointer-events:auto} /* v1.10.17: web como antes de v1.10.15, centrada sin bajarla (usuario: en la web se veía súper bien); el bajado se queda solo en la app */
-#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:92dvh;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;height:100vh;height:100dvh;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) 12px calc(16px + env(safe-area-inset-bottom,0px));pointer-events:auto;overscroll-behavior:contain} /* v1.10.20: fondo a pantalla completa y tarjeta centrada con márgenes seguros; antes padding 4dvh + max-height 92dvh desbordaba en iPhone y recortaba arriba */
+#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:100%;margin:auto;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
 /* v1.10.14 (diseño del usuario): pie (PUBLICIDAD/nombre/Ver negocio) y X FIJOS; la imagen alta se mueve/scrollea dentro de la tarjeta sin empujar el pie fuera. */
 #entry-ad-overlay .admedia,#biz-ad-popup .admedia,#biz-ad-config-popup .admedia{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 #entry-ad-overlay .adfoot,#biz-ad-popup .adinfo,#biz-ad-config-popup .adfoot{flex:none}
@@ -749,7 +749,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.19'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.20'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -1537,8 +1537,9 @@ function renderHome(){
       : '<button class="menu-card" style="opacity:.7" onclick="toast(\'Negocios está bloqueado por ahora.\')"><span class="icbox green">🔒</span><span><b>Negocios</b><span class="muted">Próximamente · Tiendas y negocios locales de San Fernando.</span></span></button>');
   const al = $('#home-account-link');
   if(al) al.innerHTML = myAccount
-    ? '<a href="#" onclick="go(\'cuenta\');return false" style="color:var(--green);font-weight:700;font-size:14px">Mi cuenta · @'+esc(myAccount.username)+'</a>'
+    ? '<button type="button" onclick="bizScreen=\'notifications\';go(\'negocios\');renderNegocios()" style="position:relative;background:none;border:none;font-size:22px;padding:6px 10px;vertical-align:middle" aria-label="Avisos">🔔<span id="home-notif-badge" style="position:absolute;top:-2px;right:0;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff"></span></button> <a href="#" onclick="go(\'cuenta\');return false" style="color:var(--green);font-weight:700;font-size:14px">Mi cuenta · @'+esc(myAccount.username)+'</a>'
     : '';
+  refreshBizNotifBadge();
   const ver = $('#home-version');
   if(ver) ver.textContent = 'Versión ' + APP_VERSION;
   const db = $('#home-driver-btn');
@@ -7046,6 +7047,7 @@ async function renderAdmin(){
   if(adminScreen==='cuentas') return renderAdminAccounts();
   if(adminScreen==='viajes') return renderAdminTrips(); // v1.4.75: panel de revisión de viajes
   if(adminScreen==='anuncios'){ adScreen='menu'; return renderAdminAds(); }
+  if(adminScreen==='notificaciones') return renderAdminNotifications();
   return renderAdminStores();
 }
 function renderAdminGrid(){
@@ -7086,6 +7088,7 @@ function renderAdminGrid(){
     + card('anuncios','📣','Anuncios','El flotante que sale al entrar a Viajes, Negocios o Mandados.','','green')
     + card('tiendas','🏪','Administrar negocios','Negocios de SanFerGo: solicitudes, Premium y catálogo.','cnt-sol-negocios','amber')
     + card('viajes','📊','Viajes','Cuántos viajes se pidieron y cuántos aceptó un chofer.','','green')
+    + card('notificaciones','🔔','Notificaciones','Manda un aviso ahora o prográmalo para todos o personas específicas.','','amber')
     + '</div>'
     // v1.4.67: interruptor de la promo de viajes gratis por recomendación + estadísticas (recomendaciones, pendientes, ganados, usados, por usar).
     // v1.4.70: la tarjeta se movió abajo de la retícula y se apiló en vertical (título y estadísticas arriba, botón a lo ancho abajo): en la fila flex el botón se salía y se cortaba por la derecha.
@@ -7198,6 +7201,77 @@ async function loadAdminOverview(){
       + '<div class="btnrow"><button class="btn small" style="background:#78350f;color:#fff" onclick="adminScreen=\'pasajeros\';renderAdmin()">Ver pasajeros ('+u+')</button></div></div>'; }
     box.innerHTML = html;
   } catch(e){}
+}
+/* v1.10.20: notificaciones del administrador */
+let admNotifAudience = 'todos';
+let admNotifPeople = [];
+async function renderAdminNotifications(){
+  const page = $('#admin-page');
+  page.innerHTML = adminBack('🔔 Notificaciones')
+    + '<div class="card white"><b>Nueva notificación</b>'
+    + '<label class="mt">Título</label><input id="an-title" maxlength="120" placeholder="Ej. ¡Hoy hay promo!">'
+    + '<label class="mt">Mensaje</label><textarea id="an-body" maxlength="500" rows="3" placeholder="Escribe el aviso…"></textarea>'
+    + '<label class="mt">¿Para quién?</label><select id="an-audience" onchange="admNotifAudience=this.value;document.getElementById(\'an-people\').style.display=this.value===\'personas\'?\'block\':\'none\'">'
+    + '<option value="todos">Todos</option><option value="choferes">Choferes</option><option value="pasajeros">Pasajeros</option><option value="negocios">Negocios</option><option value="personas">Persona(s) específica(s)</option></select>'
+    + '<div id="an-people" style="display:none"><label class="mt">Buscar persona (nombre, usuario o teléfono)</label>'
+    + '<input id="an-search" placeholder="Buscar…" oninput="admNotifSearch(this.value)"><div id="an-results"></div>'
+    + '<div id="an-chosen" class="muted mt">Nadie elegido todavía.</div></div>'
+    + '<label class="mt">Programar (opcional, hora de Chiapas)</label><input id="an-when" type="datetime-local">'
+    + '<p class="muted" style="font-size:12px">Vacío = se manda ahorita. Llega como aviso flotante en la app/web y queda en Avisos.</p>'
+    + '<button class="btn mt" onclick="sendAdminNotification()">Enviar notificación</button></div>'
+    + '<h2 class="mt">Programadas y enviadas</h2><div id="an-list"><p class="muted mt">Cargando…</p></div>';
+  admNotifAudience = 'todos'; admNotifPeople = [];
+  try {
+    const j = await api('/api/admin/notifications?token=' + encodeURIComponent(store.token));
+    const list = j.notifications || [];
+    const aud = { todos:'Todos', choferes:'Choferes', pasajeros:'Pasajeros', negocios:'Negocios', personas:'Persona(s) específica(s)' };
+    document.getElementById('an-list').innerHTML = list.length ? list.map(n=>{
+      const when = n.status==='pendiente' && n.scheduled_at ? 'Programada: ' + fmtDateTime(n.scheduled_at)
+        : n.status==='enviada' ? 'Enviada: ' + fmtDateTime(n.sent_at||n.created_at) + ' · ' + (n.recipients||0) + ' persona(s)'
+        : 'Cancelada';
+      return '<div class="card white" style="margin-top:10px"><b>'+esc(n.title)+'</b><p class="mt">'+esc(n.body)+'</p>'
+        + '<p class="muted mt">'+esc(aud[n.audience]||n.audience)+' · '+esc(when)+'</p>'
+        + (n.status==='pendiente' ? '<button class="btn small danger" onclick="cancelAdminNotification('+n.id+')">Cancelar programación</button>' : '')
+        + '</div>';
+    }).join('') : '<p class="muted mt">Todavía no mandas notificaciones.</p>';
+  } catch(e){ const el=document.getElementById('an-list'); if(el) el.innerHTML='<p class="muted mt">No se pudieron cargar.</p>'; }
+}
+async function admNotifSearch(q){
+  const box = document.getElementById('an-results'); if(!box) return;
+  q = (q||'').trim(); if(q.length < 2){ box.innerHTML=''; return; }
+  try {
+    const j = await api('/api/admin-accounts?token=' + encodeURIComponent(store.token) + '&q=' + encodeURIComponent(q) + '&limit=20');
+    box.innerHTML = (j.accounts||[]).map(a=>{
+      const chosen = admNotifPeople.some(p=>p.id===a.id);
+      return '<button type="button" class="listbtn" onclick="admNotifTogglePerson('+a.id+',\''+esc(String(a.name||'').replace(/'/g,''))+'\')">'+(chosen?'✅ ':'')+'<b>'+esc(a.name||'')+'</b> <span class="muted">@'+esc(a.username||'')+' · '+esc(a.phone||'')+'</span></button>';
+    }).join('') || '<p class="muted mt">Sin resultados.</p>';
+  } catch(e){ box.innerHTML='<p class="muted mt">No se pudo buscar.</p>'; }
+}
+function admNotifTogglePerson(id, name){
+  const i = admNotifPeople.findIndex(p=>p.id===id);
+  if(i >= 0) admNotifPeople.splice(i,1); else admNotifPeople.push({ id, name });
+  document.getElementById('an-chosen').textContent = admNotifPeople.length
+    ? 'Elegidas: ' + admNotifPeople.map(p=>p.name).join(', ') : 'Nadie elegido todavía.';
+  admNotifSearch(document.getElementById('an-search').value);
+}
+async function sendAdminNotification(){
+  const title = document.getElementById('an-title').value.trim();
+  const body = document.getElementById('an-body').value.trim();
+  if(!title || !body) return toast('Escribe título y mensaje.');
+  if(admNotifAudience==='personas' && !admNotifPeople.length) return toast('Elige al menos una persona.');
+  const when = document.getElementById('an-when').value;
+  const payload = { token: store.token, title, body, audience: admNotifAudience,
+    account_ids: admNotifPeople.map(p=>p.id) };
+  if(when) payload.scheduled_at = new Date(when + ':00-06:00').toISOString(); // hora Chiapas
+  try {
+    const j = await api('/api/admin/notifications', payload);
+    toast(j.notification && j.notification.status==='pendiente' ? 'Notificación programada.' : 'Notificación enviada a ' + (j.recipients||0) + ' persona(s).');
+    renderAdminNotifications();
+  } catch(e){ toast(e.message); }
+}
+async function cancelAdminNotification(id){
+  try { await api('/api/admin/notifications/cancel', { token: store.token, id }); toast('Programación cancelada.'); renderAdminNotifications(); }
+  catch(e){ toast(e.message); }
 }
 function adminBack(title){
   return '<button class="backpill" onclick="adminScreen=null;renderAdmin()">Regresar al panel de administrador</button><h1>'+title+'</h1>';
@@ -8370,6 +8444,18 @@ let bizPinMap = null, bizPinMarker = null, bizPinGpsMarkers = [], bizPinPos = nu
 // pone el tope de 1 por visitante+negocio por hora y excluye a la
 // dueña/admin; el aviso nunca dice quién fue.
 let bizNotifUnread = 0;
+let bizNotifSeenId = null; // v1.10.20: última visita ya avisada con toast (null = aún sin sembrar)
+function showVisitToast(n){
+  const box = document.getElementById('notices'); if(!box) return;
+  const el = document.createElement('div');
+  el.className = 'notice green';
+  el.style.cursor = 'pointer';
+  el.innerHTML = '<div class="txt"><b>'+esc(n.type!=='visit' ? n.title : '👀 ¡Están viendo tu negocio!')+'</b><br>'+esc(n.type!=='visit' ? n.body : 'Alguien entró a ver '+(n.business_name||'tu negocio')+' hace un momento.')+'</div><button type="button" aria-label="Cerrar aviso">✕</button>';
+  el.querySelector('button').onclick = (e)=>{ e.stopPropagation(); el.remove(); };
+  el.onclick = ()=>{ el.remove(); bizScreen='notifications'; go('negocios'); renderNegocios(); };
+  box.appendChild(el);
+  setTimeout(()=>{ if(el.parentNode) el.remove(); }, 5000);
+}
 function bizVisitorKey(){
   try {
     let k = localStorage.getItem('sfg_visitor_key');
@@ -8381,9 +8467,11 @@ function recordBusinessVisit(id){
   try { api('/api/business-visit', { token: store.token || '', business_id: id, visitor_key: bizVisitorKey() }).catch(()=>{}); } catch(e){}
 }
 function paintBizNotifBadge(){
-  const el = document.getElementById('biz-notif-badge'); if(!el) return;
-  el.textContent = bizNotifUnread > 99 ? '99+' : String(bizNotifUnread);
-  el.style.display = bizNotifUnread ? 'inline-flex' : 'none';
+  for(const id of ['biz-notif-badge','home-notif-badge']){
+    const el = document.getElementById(id); if(!el) continue;
+    el.textContent = bizNotifUnread > 99 ? '99+' : String(bizNotifUnread);
+    el.style.display = bizNotifUnread ? 'inline-flex' : 'none';
+  }
 }
 async function refreshBizNotifBadge(){
   if(!store.token) return;
@@ -8391,7 +8479,28 @@ async function refreshBizNotifBadge(){
     const j = await api('/api/owner-notifications', { token: store.token });
     bizNotifUnread = j.unread || 0;
     paintBizNotifBadge();
+    // v1.10.20: toast flotante al detectar visita NUEVA (la primera
+    // carga solo siembra el id para no avisar visitas viejas; el
+    // servidor ya limita 1 por cliente+negocio por hora).
+    const visits = (j.notifications || []).filter(n=>['visit','admin','cita','pedido','promo_cita'].includes(n.type) && !n.read_at);
+    const maxId = visits.reduce((m,n)=>Math.max(m, n.id||0), 0);
+    if(bizNotifSeenId === null){ bizNotifSeenId = maxId; }
+    else if(maxId > bizNotifSeenId){
+      const fresh = visits.filter(n=>n.id > bizNotifSeenId).sort((a,b)=>a.id-b.id);
+      bizNotifSeenId = maxId;
+      if(fresh.length) showVisitToast(fresh[fresh.length-1]);
+    }
   } catch(e){}
+}
+async function deleteBizNotification(id, ev){
+  if(ev) ev.stopPropagation();
+  try {
+    const j = await api('/api/owner-notifications/delete', { token: store.token, id });
+    bizNotifUnread = j.unread || 0; paintBizNotifBadge();
+    const node = document.querySelector('.swipe-wrap[data-notif="'+id+'"]');
+    if(node) node.remove();
+    toast('Notificación borrada.');
+  } catch(e){ toast(e.message); }
 }
 async function renderBizNotifications(){
   const page = $('#negocios-page'); if(!page) return;
@@ -8400,7 +8509,7 @@ async function renderBizNotifications(){
   try {
     const j = await api('/api/owner-notifications', { token: store.token });
     const list = j.notifications || [];
-    box.innerHTML = list.length ? list.map(n=>'<div class="card white" style="margin-top:10px'+(n.read_at?'':';border:1.5px solid #f59e0b')+'"><b>'+esc(n.title)+'</b><p class="mt">'+esc(n.body)+'</p><p class="muted mt">'+esc(fmtDateTime(n.created_at))+(n.read_at?'':' · <b style="color:#b45309">Nuevo</b>')+'</p></div>').join('')
+    box.innerHTML = list.length ? list.map(n=>'<div class="swipe-wrap" data-notif="'+n.id+'" style="margin-top:10px"><button type="button" class="swipe-x" style="font-size:15px" onclick="deleteBizNotification('+n.id+',event)">Borrar</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)"><div class="card white" style="'+(n.read_at?'':'border:1.5px solid #f59e0b')+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b>'+esc(n.title)+'</b><button type="button" aria-label="Borrar notificación" title="Borrar" style="flex:none;font-size:17px;padding:2px 6px" onclick="deleteBizNotification('+n.id+',event)">🗑️</button></div><p class="mt">'+esc(n.body)+'</p><p class="muted mt">'+esc(fmtDateTime(n.created_at))+(n.read_at?'':' · <b style="color:#b45309">Nuevo</b>')+'</p></div></div></div>').join('')
       : '<div class="card white center" style="margin-top:10px;padding:28px 16px"><div style="font-size:40px">🔔</div><p class="muted mt">Todavía no tienes notificaciones. Aquí te avisamos de las visitas a tu negocio y de tus promociones.</p></div>';
     if(j.unread){ await api('/api/owner-notifications/read', { token: store.token }); bizNotifUnread = 0; paintBizNotifBadge(); }
   } catch(e){ box.innerHTML = '<div class="card white"><p class="muted">No se pudieron cargar las notificaciones.</p><button class="btn" style="margin-top:10px" onclick="renderBizNotifications()">Reintentar</button></div>'; }
@@ -8491,7 +8600,7 @@ async function renderBizMain(){
   // los datos solo se parchean atajos y feed: el carrusel ya cargado
   // no se toca y cerrar el anuncio revela Negocios listo.
   const bizOptionsHtml1107 = (mineList)=>{
-    const showAvisos = mineList.length || ((typeof myPromoCredits!=='undefined' ? myPromoCredits : [])||[]).length || (typeof myPromoUsedCount!=='undefined' ? myPromoUsedCount : 0) > 0; // v1.10.4: avisos también del cliente con promo
+    const showAvisos = !!myAccount; // v1.10.20: campanita Avisos para todo usuario con sesión
     return '<div id="biz-options-row" class="biz-shortcuts" style="grid-template-columns:repeat('+(showAvisos?4:3)+',1fr)">'
       + '<button type="button" class="biz-shortcut" onclick="openMyBusiness()"><span class="ic">🏪</span><span class="lb" style="color:#b45309">'+(mineList.length?'Administrar':'Crear')+'</span></button>'
       + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-appts\';renderNegocios()"><span class="ic">📅</span><span class="lb" style="color:#5b21b6">Ver mi cita</span></button>'
@@ -9134,12 +9243,13 @@ function bizMaybeAdConfigPopup(b){
   const ov = document.createElement('div');
   ov.id = 'biz-ad-config-popup';
   ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeBizAdConfigPopup()">✕</button>'
-    + '<div class="admedia"><div class="adfoot"><div style="font-size:26px;font-weight:900">San<span style="color:#f97316">Fer</span>Go</div>'
-    + '<h2 style="margin-top:10px">📣 Configura tu anuncio</h2>'
+    + '<div class="admedia"><div class="adfoot" style="padding-bottom:0"><div style="font-size:26px;font-weight:900;padding-right:56px">San<span style="color:#f97316">Fer</span>Go</div>'
+    + '<h2 style="margin-top:10px;padding-right:8px">📣 Configura tu anuncio</h2>'
     + '<p class="mt">Tu negocio todavía no tiene anuncio vertical. Súbelo y se mostrará como anuncio flotante cuando los clientes entren a las secciones de la app y a tu perfil. Es gratis.</p>'
     + '<p class="muted mt">En Configuración → Configurar mi anuncio eliges la foto vertical de tu promoción.</p>'
-    + '<button class="btn" onclick="bizOpenAdConfig()">Ir a Configuración</button>'
-    + '<div class="pub" style="margin-top:12px">Publicidad</div></div></div></div>';
+    + '</div></div>'
+    + '<div class="adfoot"><button class="btn" style="margin-top:0" onclick="bizOpenAdConfig()">Ir a Configuración</button>'
+    + '<div class="pub" style="margin-top:12px">Publicidad</div></div></div>';
   ov.addEventListener('click', e=>{ if(e.target === ov) closeBizAdConfigPopup(); });
   document.body.appendChild(ov);
 }
@@ -12094,10 +12204,17 @@ async function renderBizManage(){
     if(bizTab==='citas'){
       try {
         const ap = await api('/api/business-appointments?business_id='+id+'&token='+encodeURIComponent(store.token));
-        const list = ap.appointments||[];
-        tab.innerHTML = '<h3 class="mt2">Citas / agenda ('+list.length+')</h3>' + (list.length ? list.map(a2=>'<div class="card white"><b>'+esc(bizApptNames(a2))+' · '+esc(a2.date)+' '+esc(a2.time)+'</b><div class="muted">'+esc(a2.client_name||'')+' · '+esc(a2.client_phone||'')+' · '+esc(a2.status)+' · '+fmt$(bizApptTotal(a2))+' · '+bizApptDur(a2)+' min</div>'
-          + ((a2.status==='reservada') ? '<div class="btnrow"><button class="btn small" style="background:#25d366;color:#fff" onclick="bizConfirmAppt('+a2.id+',\'confirmar\')">Confirmar cita</button><button class="btn ghost small" onclick="bizConfirmAppt('+a2.id+',\'rechazar\')">Rechazar</button></div>' : '')
-          + ((a2.status==='reservada'||a2.status==='confirmada') ? '<button class="btn ghost small" onclick="bizCancelApptOwner('+a2.id+')">Cancelar cita</button>' : '')+'</div>').join('') : '<p class="muted center mt">Sin citas todavía.</p>');
+        const list = ap.appointments||[]; bizAgendaCache = list; bizAgendaBizName = b.name;
+        tab.innerHTML = '<h3 class="mt2">Citas / agenda ('+list.length+')</h3>' + (list.length ? list.map(a2=>{
+          const finished = a2.status==='cancelada' || a2.status==='realizada' || (Date.parse(a2.date+'T'+a2.time+':00-06:00') + ((a2.duration_minutes||60)*60000) <= Date.now());
+          const card = '<div class="card white"><b>'+esc(bizApptNames(a2))+' · '+esc(a2.date)+' '+esc(a2.time)+'</b><div class="muted">'+esc(a2.client_name||'')+' · '+esc(a2.client_phone||'')+' · '+esc(a2.status)+' · '+fmt$(bizApptTotal(a2))+' · '+bizApptDur(a2)+' min</div>'
+          + ((a2.status==='reservada' && !finished) ? '<div class="btnrow"><button class="btn small" style="background:#25d366;color:#fff" onclick="bizConfirmAppt('+a2.id+',\'confirmar\')">Confirmar cita</button><button class="btn ghost small" onclick="bizRejectApptDialog('+a2.id+')">Rechazar</button></div>' : '')
+          + ((a2.status==='confirmada' && !finished) ? '<div class="btnrow"><button class="btn small" style="background:#25d366;color:#fff" onclick="bizApptWa('+a2.id+')">📲 Avisar por WhatsApp</button></div>' : '')
+          + (((a2.status==='reservada'||a2.status==='confirmada') && !finished) ? '<button class="btn ghost small" onclick="bizCancelApptOwner('+a2.id+')">Cancelar cita</button>' : '')+'</div>';
+          return finished
+            ? '<div class="swipe-wrap" data-appt-owner="'+a2.id+'"><button type="button" class="swipe-x" aria-label="Borrar cita" onclick="bizDeleteOwnerAppt('+a2.id+',event)">✕</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)">'+card+'</div></div>'
+            : card;
+        }).join('') : '<p class="muted center mt">Sin citas todavía.</p>');
       } catch(e){ tab.innerHTML = '<p class="muted">No se pudieron cargar las citas.</p>'; }
       return;
     }
@@ -12320,12 +12437,50 @@ async function bizCancelApptOwner(id){
 // (v1.8.3) Confirmar o rechazar una cita reservada desde la agenda:
 // la cita pasa a 'confirmada' o 'cancelada' y el cliente recibe el
 // aviso por push. La agenda se repinta con el estado nuevo.
-async function bizConfirmAppt(id, action){
+let bizAgendaCache = [], bizAgendaBizName = '';
+function bizApptWaLink(phone, msg){
+  const d = String(phone||'').replace(/\D/g,''); const ten = d.length > 10 ? d.slice(-10) : d;
+  return ten.length === 10 ? 'https://wa.me/52' + ten + '?text=' + encodeURIComponent(msg) : null;
+}
+function bizApptConfirmMsg(a2, promo){
+  return 'Hola ' + (a2.client_name||'') + ', tu cita en ' + bizAgendaBizName + ' quedó confirmada para '
+    + a2.date + ' a las ' + a2.time + ' hrs, ' + bizApptNames(a2) + '. ¡Te esperamos!'
+    + (promo ? '\n🎉 ¡Ganaste un viaje o mandado de $30 en SanFerGo por tu cita! Si cuesta más, pagas solo la diferencia.' : '');
+}
+function bizApptWa(id){
+  const a2 = bizAgendaCache.find(x=>x.id===id); if(!a2) return;
+  const link = bizApptWaLink(a2.client_phone, bizApptConfirmMsg(a2, false));
+  if(link) window.location.href = link; else toast('Esta cita no tiene teléfono del cliente.');
+}
+// (v1.10.20) Confirmar confirma Y va directo a WhatsApp con el aviso
+// prellenado (envío manual). Rechazar pide motivo y también va a
+// WhatsApp con el motivo + invitación a reagendar.
+async function bizConfirmAppt(id, action, reason){
+  const a2 = bizAgendaCache.find(x=>x.id===id);
   try {
-    await api('/api/confirm-appointment', { token: store.token, appointment_id: id, action });
+    const r = await api('/api/confirm-appointment', { token: store.token, appointment_id: id, action, reason: reason || '' });
     toast(action==='confirmar' ? 'Cita confirmada. Se avisó al cliente.' : 'Cita rechazada. Se avisó al cliente.');
     renderBizManage();
+    if(a2){
+      const msg = action==='confirmar' ? bizApptConfirmMsg(a2, !!(r && r.promo_granted))
+        : 'Hola ' + (a2.client_name||'') + ', tu cita en ' + bizAgendaBizName + ' para ' + a2.date + ' a las ' + a2.time
+          + ' hrs, ' + bizApptNames(a2) + ', no pudo confirmarse' + (reason ? ': ' + reason : '') + '. ¿Quieres agendar otra fecha? ¡Te esperamos!';
+      const link = bizApptWaLink(a2.client_phone, msg);
+      if(link) setTimeout(()=>{ window.location.href = link; }, 350);
+    }
   } catch(e){ toast(e.message); }
+}
+function bizRejectApptDialog(id){
+  openDialog('<div class="flex" style="justify-content:space-between;align-items:center"><b>Rechazar cita</b><button class="x" onclick="closeDialog()">✕</button></div>'
+    + '<label class="mt">Motivo</label><select id="biz-reject-reason">'
+    + '<option>Fecha no disponible</option><option>Horario ocupado</option><option>El negocio estará cerrado</option><option>Otro motivo</option></select>'
+    + '<label class="mt">Escribe el motivo (si elegiste otro, o para detallar)</label><input id="biz-reject-custom" placeholder="Ej. ese día no trabajamos">'
+    + '<div class="btnrow"><button class="btn danger small" onclick="bizRejectApptSend('+id+')">Rechazar y avisar por WhatsApp</button><button class="btn ghost small" onclick="closeDialog()">Cancelar</button></div>');
+}
+function bizRejectApptSend(id){
+  const sel = document.getElementById('biz-reject-reason'), custom = document.getElementById('biz-reject-custom');
+  const reason = (custom && custom.value.trim()) || (sel ? sel.value : 'Fecha no disponible');
+  closeDialog(); bizConfirmAppt(id, 'rechazar', reason);
 }
 async function bizSetOrder(oid, status){
   try { await api('/api/set-order-status', { token: store.token, order_id: oid, status }); renderBizManage(); }
@@ -12424,13 +12579,38 @@ async function renderBizMyAppointments(){
       const j = await api('/api/appointments-by-phone?phone=' + encodeURIComponent(phone));
       list = j.appointments || [];
     }
-    box.innerHTML = list.length ? list.map(a=>'<div class="card white"><b>'+esc(a.business_name||'')+'</b> <span class="chip '+(a.status==='cancelada'?'red':'')+'">'+bizApptStatusPill(a)+'</span>'
+    box.innerHTML = list.length ? list.map(a=>{
+      const finished = a.status==='cancelada' || a.status==='realizada' || (Date.parse(a.date+'T'+a.time+':00-06:00') + ((a.duration_minutes||60)*60000) <= Date.now());
+      const card = '<div class="card white"><b>'+esc(a.business_name||'')+'</b> <span class="chip '+(a.status==='cancelada'?'red':'')+'">'+bizApptStatusPill(a)+'</span>'
       + '<div class="muted mt">'+esc(bizApptNames(a))+' · '+fmt$(bizApptTotal(a))+' · '+bizApptDur(a)+' min</div>'
       + '<div class="muted">'+esc(a.date)+' · '+esc(a.time)+' hrs</div>'
       + ((a.status==='reservada' && a.booked_while_closed) ? '<div class="mt"><b>✅ Tu cita se envió. Se confirmará cuando abra el negocio.</b></div>' : '')
-      + ((a.status==='reservada'||a.status==='confirmada') ? '<div id="biz-appt-cancel-'+a.id+'"><button class="btn ghost small" onclick="bizCancelApptAsk('+a.id+')">Cancelar esta cita</button></div>' : '') + '</div>').join('')
+      + ((a.status==='reservada'||a.status==='confirmada') && !finished ? '<div id="biz-appt-cancel-'+a.id+'"><button class="btn ghost small" onclick="bizCancelApptAsk('+a.id+')">Cancelar esta cita</button></div>' : '') + '</div>';
+      return finished
+        ? '<div class="swipe-wrap" data-appt="'+a.id+'"><button type="button" class="swipe-x" aria-label="Borrar cita" onclick="bizDeleteMyAppt('+a.id+',event)">✕</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)">'+card+'</div></div>'
+        : card;
+    }).join('')
       : '<p class="muted center mt">No tienes citas reservadas con este número. Cuando reserves una cita en un negocio de uñas, pestañas o peluquería, aparecerá aquí con su estado.</p>';
   } catch(e){ box.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
+}
+async function bizDeleteOwnerAppt(id, ev){
+  if(ev) ev.stopPropagation();
+  try {
+    await api('/api/delete-owner-appointment', { token: store.token, appointment_id: id });
+    const node = document.querySelector('.swipe-wrap[data-appt-owner="'+id+'"]');
+    if(node) node.remove();
+    toast('Cita borrada de tu agenda.');
+  } catch(e){ toast(e.message); }
+}
+async function bizDeleteMyAppt(id, ev){
+  if(ev) ev.stopPropagation();
+  try {
+    const phone = ((myPassenger && myPassenger.phone) || bizMyPhone || '').replace(/\D/g,'');
+    await api('/api/delete-my-appointment', { token: store.token, appointment_id: id, phone });
+    const node = document.querySelector('.swipe-wrap[data-appt="'+id+'"]');
+    if(node) node.remove();
+    toast('Cita borrada de tu lista.');
+  } catch(e){ toast(e.message); }
 }
 async function bizCancelAppt(id){
   try {
@@ -12517,7 +12697,7 @@ function startPolling(){
     // (v1.7.9) Chequeo de abierto/cerrado cada ~60 s (cada 12 ciclos de
     // 5 s), sin esperar: es ligero y no estorba al sondeo de viajes.
     if(++bizOpenTickCount % 12 === 0) bizOpenTick();
-    if(bizOpenTickCount % 6 === 0) refreshBizNotifBadge(); // (v1.10.1) avisos de visita cada ~30 s
+    if(bizOpenTickCount % 2 === 0) refreshBizNotifBadge(); // (v1.10.20) avisos de visita cada ~10 s para el toast
     try {
       if(myPassenger){
         const j = await api('/api/requests?passenger_id='+myPassenger.id+'&light=1');
