@@ -745,7 +745,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.9'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.10'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -6086,17 +6086,90 @@ async function cancelMandado(){
 
 /* ===== MODO CHOFER ===== */
 let driverTabName = 'inicio';
+/* v1.10.10 (usuario 2026-12-11): presencia del chofer. En línea sin
+   latido por 1 HORA fuera de la app = fuera de línea automático (lo
+   vence el servidor). Al ENTRAR a modo chofer/Recibir Viajes se pone
+   en línea automáticamente (online:true), aunque se hubiera vencido o
+   apagado a mano en una sesión anterior. Si se apaga a mano DENTRO de
+   esta sesión de modo chofer, no se le pelea: sigue fuera hasta que
+   salga y vuelva a entrar (o se encienda a mano). El latido (sin
+   online) va cada ~60 s con la app abierta y el chofer en línea, en
+   cualquier pantalla; con la pestaña oculta se pausa (eso cuenta como
+   fuera de la app) y al volver visible se manda de inmediato: en modo
+   chofer sin apagado manual es online:true (re-entrar), en pantallas
+   de pasajero solo latido (no resucita a un vencido). */
+let driverSessionActive = false; // dentro de modo chofer en esta sesión
+let driverManualOffSession = false; // apagado a mano en esta sesión
+let driverPresenceTimer = null;
+function driverCanGoOnline(d){
+  return !!(d && !d.is_blocked && d.status === 'aprobado' && d.selfie && d.vehicle_photo);
+}
+function applyDriverPresence(j){
+  if(!myDriver || !j) return;
+  const was = !!myDriver.online;
+  myDriver.online = j.effective_online ? 1 : 0;
+  myDriver.effective_online = !!j.effective_online;
+  if(j.last_seen_at !== undefined) myDriver.last_seen_at = j.last_seen_at;
+  if(was !== !!myDriver.online) repaintDriverOnlineUi();
+}
+function repaintDriverOnlineUi(){
+  if(currentView === 'chofer'){
+    if(driverTabName === 'inicio') renderDriverHome();
+    else if(driverTabName === 'recibir') loadDriverInbox(false);
+  } else if(currentView === 'home') renderHome();
+}
+async function sendDriverPresence(onlineArg){
+  if(!myDriver) return null;
+  // Sin cuenta (perfil viejo solo en el teléfono) no hay token para
+  // /api/driver-presence: encender/apagar va por la ruta vieja y no hay
+  // latido (el servidor igual vence a la hora; al re-entrar se enciende).
+  if(!store.token){
+    if(onlineArg === undefined) return null;
+    const j = await api('/api/set-driver-online', { driver_id: myDriver.id, online: !!onlineArg });
+    if(j.driver) myDriver = j.driver;
+    repaintDriverOnlineUi();
+    return j;
+  }
+  const body = { token: store.token };
+  if(onlineArg !== undefined) body.online = !!onlineArg;
+  const j = await api('/api/driver-presence', body);
+  applyDriverPresence(j);
+  return j;
+}
+function startDriverPresenceHeartbeat(){
+  if(driverPresenceTimer) return;
+  driverPresenceTimer = setInterval(()=>{
+    if(document.hidden) return; // oculta = fuera de la app: el reloj de 1 h corre
+    if(myDriver && store.token && myDriver.online) sendDriverPresence().catch(()=>{});
+  }, 60000);
+}
+async function autoOnlineOnEnterDriver(){
+  if(!myDriver || driverManualOffSession || !driverCanGoOnline(myDriver)) return;
+  const wasOnline = !!myDriver.online;
+  try {
+    const j = await sendDriverPresence(true);
+    if(j && myDriver.online){
+      requestNotificationPermission();
+      if(!wasOnline) toast('Ya estás en línea. Te llegarán solicitudes.');
+      repaintDriverOnlineUi();
+    }
+  } catch(e){ toast(e.message); repaintDriverOnlineUi(); }
+}
 function enterDriverMode(){
   if(!myDriver) return;
   store.mode = 'driver';
+  driverSessionActive = true;
+  driverManualOffSession = false; // sesión nueva: el apagado de antes ya no manda
+  startDriverPresenceHeartbeat();
   go('chofer');
   // v1.4.63: al entrar a trabajar como chofer, la pestaña inicial es
   // Recibir Viajes, no Inicio (la barra sigue con Inicio / Taxímetro /
   // Recibir Viajes para cambiar cuando quiera). Si hay un viaje activo,
   // el aviso verde con "Ver mi viaje en curso" sigue ahí como antes.
   driverTab('recibir');
+  autoOnlineOnEnterDriver(); // v1.10.10: en línea automático al entrar
 }
-function exitDriverMode(){ store.mode='passenger'; go('home'); }
+function exitDriverMode(){ driverSessionActive = false; store.mode='passenger'; go('home'); }
 function driverTab(tab){
   driverTabName = tab;
   const suf = tab==='taximetro' ? 'taxi' : tab; // los botones se llaman cb-taxi/txb-taxi, no 'taximetro'
@@ -6321,7 +6394,17 @@ async function toggleOnline(){
   if(d.is_blocked){ toast('Estás bloqueado por el administrador: no puedes ponerte en línea.'); renderDriverHome(); return; }
   if(d.status === 'rechazado'){ toast('Tu solicitud fue rechazada: corrígela y vuelve a mandarla.'); renderDriverHome(); return; }
   if(d.status !== 'aprobado'){ toast('Tu registro de chofer está pendiente de aprobación por el administrador de SanFerGo.'); renderDriverHome(); return; }
-  try { const j = await api('/api/set-driver-online', { driver_id: d.id, online: !d.online }); myDriver = j.driver; if(myDriver.online) requestNotificationPermission(); renderDriverHome(); toast(myDriver.online ? 'Ya estás en línea. Te llegarán solicitudes.' : 'Fuera de línea.'); }
+  try {
+    // v1.10.10: el interruptor manual va por presencia; apagar aquí se
+    // respeta toda la sesión de modo chofer (el latido no resucita y
+    // cambiar de pestaña tampoco: solo salir y re-entrar, o encender).
+    const wantOnline = !d.online;
+    await sendDriverPresence(wantOnline);
+    driverManualOffSession = !wantOnline;
+    if(myDriver.online) requestNotificationPermission();
+    renderDriverHome();
+    toast(myDriver.online ? 'Ya estás en línea. Te llegarán solicitudes.' : 'Fuera de línea.');
+  }
   catch(e){ toast(e.message); renderDriverHome(); }
 }
 async function loadDriverTrips(){
@@ -7360,7 +7443,7 @@ function paintAdminDrivers(){
     + '<div class="flex1"><b>'+esc(d.name)+'</b><div class="muted">'+esc(d.phone)+' · Unidad '+esc(d.unit||'—')+'</div>'
     + '<div class="muted">'+esc(d.vehicle)+' · Plan '+(d.plan==='suscripcion'?'suscripción ('+daysLeft+' días)':'gratis')+'</div></div>'
     + statusChip + '</div>'
-    + '<div class="kv"><span>En línea</span><b>'+(d.online?'Sí':'No')+'</b></div>'
+    + '<div class="kv"><span>En línea</span><b>'+(d.online?'🟢 Sí':'⚪ No')+'</b></div>'
     + '<div class="kv"><span>Servicios hechos</span><b>'+(d.services_done||0)+'</b></div>'
     + '<div class="kv"><span>Registrado</span><b>'+fmtDateTime(d.created_at)+'</b></div>'
     + (d.is_blocked && d.block_reason ? '<div class="kv"><span>Motivo del bloqueo</span><b>'+esc(d.block_reason)+'</b></div>' : '')
@@ -12088,6 +12171,12 @@ function startPolling(){
         // si me bloquearon, reflejarlo
         const me = await api('/api/drivers');
         const upd = me.drivers.find(d=>d.id===myDriver.id);
+        // v1.10.10: la UI refleja la presencia efectiva del servidor
+        // (p. ej. venció la hora): online/effective_online/last_seen_at.
+        if(upd && (!!upd.online !== !!myDriver.online || upd.last_seen_at !== myDriver.last_seen_at)){
+          myDriver.online = upd.online; myDriver.effective_online = upd.effective_online; myDriver.last_seen_at = upd.last_seen_at;
+          if(currentView==='chofer' && driverTabName==='inicio') renderDriverHome();
+        }
         if(upd && upd.is_blocked && !myDriver.is_blocked){
           myDriver = upd;
           fireAlert('blocked', { title:'Estás bloqueado', body:(upd.block_reason||'infracción')+'. Habla con el administrador.', kind:'amber' });
@@ -12101,7 +12190,16 @@ function startPolling(){
 
 // Al volver a la app (pantalla encendida / pestaña visible), la bandeja del
 // chofer se refresca al instante sin borrar la lista anterior (v1.4.36).
-document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && myDriver && store.mode==='driver' && currentView==='chofer' && driverTabName==='recibir') loadDriverInbox(false); });
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden || !myDriver) return;
+  // v1.10.10: al volver a la app, presencia inmediata. En sesión de
+  // modo chofer sin apagado manual = re-entrar (online:true, revive si
+  // venció la hora); fuera de modo chofer solo latido si estaba en
+  // línea (un vencido sigue fuera hasta entrar como chofer).
+  if(driverSessionActive && !driverManualOffSession) autoOnlineOnEnterDriver();
+  else if(store.token && myDriver.online) sendDriverPresence().catch(()=>{});
+  if(store.mode==='driver' && currentView==='chofer' && driverTabName==='recibir') loadDriverInbox(false);
+});
 
 /* ===== Inicio ===== */
 (async function init(){
@@ -12121,6 +12219,7 @@ document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && myDri
   else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else renderHome(); }
   else openLogin('login');
   startPolling();
+  startDriverPresenceHeartbeat(); // v1.10.10: latido cada ~60 s si el chofer está en línea
   // Si el taxímetro quedó corriendo, el motor de reloj de pared ya tiene el estado en localStorage.
 })();
 </script>
