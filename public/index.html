@@ -770,7 +770,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.29'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.30'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -11268,13 +11268,19 @@ function bizContactEditorHtml(b){
     + '<label class="mt">¿En qué colonia está tu negocio?</label><select id="bec-colony"><option value="">—</option>'+bizZoneOptions(b.colony||'')+'</select>'
     + '<button type="button" id="bec-pin-btn" class="btn ghost" style="width:100%;margin-top:12px" onclick="bizOpenPinPicker('+b.id+')">'+(pin ? '📍 Cambiar ubicación en el mapa' : '📍 Poner ubicación en el mapa')+'</button>'
     + '<p class="muted mt" id="bec-pin-status">'+status+'</p>'
+    + '<h3 class="mt">Datos para transferencia</h3><p class="muted">Si vendes con entrega, tus clientes ven estos datos al pagar por transferencia. Déjalos vacíos si no aceptas transferencia.</p>'
+    + '<label class="mt">Banco</label><input id="bec-bank" value="'+esc(b.bank_name||'')+'" placeholder="Ej. BBVA, Banamex, Mercado Pago">'
+    + '<label class="mt">CLABE (18 dígitos)</label><input id="bec-clabe" inputmode="numeric" value="'+esc(b.bank_clabe||'')+'" placeholder="Ej. 012180001234567890">'
+    + '<label class="mt">Titular de la cuenta</label><input id="bec-holder" value="'+esc(b.bank_holder||'')+'" placeholder="Nombre de quien recibe">'
+
     + '<div class="btnrow"><button class="btn small" onclick="bizProfileSaveContact('+b.id+')">Guardar contacto</button><button class="btn ghost small" onclick="bizContactCancel()">Cancelar</button></div></div>';
 }
 async function bizProfileSaveContact(id){
   const wa = ($('#bec-wa').value||'').trim();
   const colony = ($('#bec-colony').value||'').trim();
   if(!wa) return toast('Pon el WhatsApp del negocio.');
-  const body = { token: store.token, business_id: id, whatsapp: wa, colony };
+  const body = { token: store.token, business_id: id, whatsapp: wa, colony,
+    bank_name: ($('#bec-bank').value||'').trim(), bank_clabe: ($('#bec-clabe').value||'').trim(), bank_holder: ($('#bec-holder').value||'').trim() };
   if(bizPinPending && bizPinPending.business_id === id){ body.lat = bizPinPending.lat; body.lng = bizPinPending.lng; }
   try {
     await api('/api/update-business', body);
@@ -11601,6 +11607,13 @@ function bizCartDrafts(){
   return out;
 }
 function bizResumeDraft(id){ bizResumeCart = true; openBusiness(id); }
+function bizDeleteDraft(id, ev){
+  if(ev) ev.stopPropagation();
+  try { localStorage.removeItem(bizCartKey(id)); } catch(e){}
+  const node = document.querySelector('.swipe-wrap[data-draft="'+id+'"]');
+  if(node) node.remove();
+  toast('Pedido pendiente borrado.');
+}
 function bizCartAdd(pid){ if(typeof bizActiveOrderId!=='undefined' && bizActiveOrderId) return toast('Ya tienes un pedido en curso en este negocio. Espera a que concluya.'); bizCartSet(pid, 1); }
 function bizCartDel(pid){
   delete bizCart[pid];
@@ -11722,13 +11735,31 @@ function bizOrderDriverLine(r){
   if(r.order_payment==='por_pagar') return 'Lleva '+fmt$(r.order_amount||0)+' para pagar al negocio · Cliente te paga '+fmt$(r.client_pays||0)+' en total';
   return 'Pedido ya pagado · Cliente te paga el envío '+fmt$(r.client_pays!=null?r.client_pays:(r.price||0));
 }
+// v1.10.30: cronometro en vivo mm:ss (negocio, cliente y chofer).
+function cdMmss(readyAt){
+  const ms = Date.parse(String(readyAt).replace(' ','T')+'Z') - Date.now();
+  if(isNaN(ms) || ms <= 0) return null;
+  const s = Math.ceil(ms/1000);
+  return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+}
+function cdSpan(readyAt, prefix, suffix, doneText){
+  const cur = cdMmss(readyAt);
+  return '<span data-cd-ready="'+esc(readyAt)+'" data-cd-prefix="'+esc(prefix)+'" data-cd-suffix="'+esc(suffix)+'" data-cd-done="'+esc(doneText)+'">'
+    + esc(cur ? prefix+cur+suffix : doneText) + '</span>';
+}
+if(typeof setInterval==='function' && typeof document!=='undefined') setInterval(()=>{
+  document.querySelectorAll('[data-cd-ready]').forEach(el=>{
+    const cur = cdMmss(el.getAttribute('data-cd-ready'));
+    el.textContent = cur ? el.getAttribute('data-cd-prefix')+cur+el.getAttribute('data-cd-suffix')
+      : el.getAttribute('data-cd-done');
+  });
+}, 1000);
 function bizOrderReadyLine(r){
   if(!r || !r.business_order_id || !r.order_ready_at) return '';
-  const ms = Date.parse(String(r.order_ready_at).replace(' ','T')+'Z') - Date.now();
   const hhmm = new Date(Date.parse(String(r.order_ready_at).replace(' ','T')+'Z')).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'});
-  if(ms <= 0) return '🔴 El pedido ya estará listo · llega puntual';
-  const s = Math.floor(ms/1000), mm = Math.floor(s/60), ss = String(s%60).padStart(2,'0');
-  return '🔴 El pedido estará listo en '+(r.order_prep_minutes||30)+' minutos · a las '+hhmm+' · faltan '+mm+':'+ss+' · llega puntual';
+  return cdSpan(r.order_ready_at,
+    '🔴 El pedido estará listo en '+(r.order_prep_minutes||30)+' minutos · a las '+hhmm+' · faltan ',
+    ' · llega puntual', '🔴 El pedido ya estará listo · llega puntual');
 }
 function bizCartClosedMsg(b){
   return 'No se puede pedir ahorita porque el negocio está cerrado. Abre ' + (b.schedule || 'en su horario') + '.';
@@ -11786,7 +11817,7 @@ async function bizOrderQuote(){
 async function bizOrderUseGps(){
   try {
     const p = await myLocation();
-    bizOrderWiz.lat = p.lat; bizOrderWiz.lng = p.lng;
+    bizOrderWiz.lat = p.lat; bizOrderWiz.lng = p.lng; bizOrderWiz.myLat = p.lat; bizOrderWiz.myLng = p.lng;
     await bizOrderQuote(); renderBizDetailCartOnly();
   } catch(e){ toast('No pudimos obtener tu ubicación. Activa el GPS o mueve el pin en el mapa.'); }
 }
@@ -11807,10 +11838,13 @@ async function bizOrderInitMap(){
     bizOrderMap = makeMap('biz-order-map');
     bizOrderMap.setCenter([center.lng, center.lat]); bizOrderMap.setZoom(16);
     if(w.myLat!=null){
-      const dot = document.createElement('div');
-      dot.innerHTML = '<div style="background:#2b7de9;color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;white-space:nowrap;transform:translate(-50%,-28px);position:absolute;left:50%">Aquí estás tú</div><div style="width:16px;height:16px;border-radius:50%;background:#2b7de9;border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4)"></div>';
-      dot.style.position = 'relative';
-      new maplibregl.Marker({ element:dot }).setLngLat([w.myLng, w.myLat]).addTo(bizOrderMap);
+      // v1.10.30: UN solo punto azul bajo la pastilla (antes el
+      // elemento compuesto se estiraba y el circulo salia perdido
+      // en el borde izquierdo del mapa).
+      new maplibregl.Marker({ element: dotEl('#2b7de9', 16) }).setLngLat([w.myLng, w.myLat]).addTo(bizOrderMap);
+      const pillEl = document.createElement('div');
+      pillEl.className = 'map-pill blue'; pillEl.textContent = 'Aquí estás tú';
+      new maplibregl.Marker({ element: pillEl, anchor: 'bottom', offset: [0, -12] }).setLngLat([w.myLng, w.myLat]).addTo(bizOrderMap);
     }
     bizOrderMarker = new maplibregl.Marker({ draggable:true, color:'#0f7a3d' }).setLngLat([center.lng, center.lat]).addTo(bizOrderMap);
     const setPin = async ll => { w.lat = ll.lat; w.lng = ll.lng; await bizOrderQuote(); const q = document.getElementById('biz-order-quote'); if(q) q.innerHTML = bizOrderQuoteHtml(); };
@@ -11832,8 +11866,23 @@ function bizOrderWizGo(step){
     if(!w.name.trim()) return toast('Pon tu nombre.');
     if(!w.phone.trim()) return toast('Pon tu teléfono o WhatsApp.');
     if(w.lat==null) return toast('Marca tu ubicación para calcular el envío.');
+    if(!w.ref.trim()) return toast('Pon una referencia de tu casa para que el chofer te encuentre.');
   }
   w.step = step; renderBizDetailCartOnly();
+}
+function bizCopyText(txt){
+  const done = ()=>toast('Copiado: '+txt);
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(()=>toast(txt));
+  else toast(txt);
+}
+// v1.10.30: datos de transferencia del negocio, copiables. Sin
+// datos configurados: aviso de que el negocio los comparte.
+function bizBankHtml(bankName, clabe, holder, amount, waPhone){
+  if(!clabe) return '<div class="card warn" style="margin-top:10px"><b>🏦 Este negocio aún no configura sus datos de transferencia.</b><div class="muted mt">Te los comparte por WhatsApp'+(waPhone?' ('+esc(waPhone)+')':'')+' para que le transfieras'+(amount!=null?' '+fmt$(amount)+' de los productos':'')+'.</div></div>';
+  const row = (label, val)=> val ? '<div class="kv" style="align-items:center"><span>'+label+'</span><span style="display:flex;gap:6px;align-items:center"><b>'+esc(val)+'</b><button type="button" class="btn ghost small" style="width:auto;margin:0" onclick="bizCopyText(\''+esc(String(val).replace(/'/g,''))+'\')">Copiar</button></span></div>' : '';
+  return '<div class="card white" style="margin-top:10px;border:1.5px solid #bbf7d0"><b>🏦 Datos para transferir'+(amount!=null?' '+fmt$(amount)+' (productos)':'')+'</b>'
+    + row('Banco', bankName) + row('CLABE', clabe) + row('Titular', holder)
+    + '<div class="muted mt">El envío se lo pagas al chofer en efectivo al recibir.</div></div>';
 }
 function bizOrderWizHtml(b, t){
   const w = bizOrderWiz; if(!w) return '';
@@ -11844,35 +11893,49 @@ function bizOrderWizHtml(b, t){
       + '<div class="card white"><div id="biz-order-quote">'+bizOrderQuoteHtml()+'</div>'
       + '<label class="mt">Tu nombre</label><input id="biz-o-name" value="'+esc(w.name)+'" placeholder="Ej. María Hernández">'
       + '<label class="mt">Teléfono</label><input id="biz-o-phone" value="'+esc(w.phone)+'" placeholder="Ej. 961 000 0000">'
-      + '<label class="mt">Referencia de tu casa</label><input id="biz-o-addr" value="'+esc(w.ref)+'" placeholder="Ej. Casa verde, portón negro"></div>'
-      + '<button type="button" class="btn" onclick="bizOrderWizGo(2)">Continuar</button>';
+      + '<label class="mt">Referencia de tu casa *</label><input id="biz-o-addr" value="'+esc(w.ref)+'" placeholder="Ej. Casa verde, portón negro"></div>';
   }
   if(w.step===2){
     const rows = t.lines.map(l=>'<div class="kv"><span>'+esc(l.p.name)+' × '+l.qty+'</span><b>'+fmt$(l.line)+'</b></div>').join('');
     return bizOrderWizHead(2,'Tu pedido') + '<div class="card white"><h3>Resumen de tu pedido</h3>' + rows
       + '<div class="kv"><span>Productos</span><b>'+fmt$(t.sub)+'</b></div>'
       + '<div class="kv"><span>Envío zona '+esc(w.zone||'')+'</span><b>'+fmt$(w.fee||0)+'</b></div>'
-      + '<div class="kv"><span>Total</span><b>'+fmt$(t.sub+(w.fee||0))+'</b></div></div>'
-      + '<button type="button" class="btn" onclick="bizOrderWizGo(3)">Continuar</button>'
-      + '<button type="button" class="linklike" onclick="bizOrderWizGo(1)">← Regresar</button>';
+      + '<div class="kv"><span>Total</span><b>'+fmt$(t.sub+(w.fee||0))+'</b></div></div>';
   }
   const total = t.sub + (w.fee||0);
   const opt = (val, title, desc) => '<button type="button" onclick="bizOrderWiz.pay=\''+val+'\';renderBizDetailCartOnly()" style="width:100%;text-align:left;border:2px solid '+(w.pay===val?'#0f7a3d':'#e5e7eb')+';background:'+(w.pay===val?'#e8f5ee':'#fff')+';border-radius:14px;padding:14px;margin-top:10px;cursor:pointer"><b>'+(w.pay===val?'● ':'○ ')+title+'</b><br><span class="muted">'+desc+'</span></button>';
+  // v1.10.30: Pago sin tarjeta de resumen (ya se vio en Pedido);
+  // el total va en el boton Confirmar fijo de abajo.
   return bizOrderWizHead(3,'Pago')
-    + '<div class="card white"><h3>Resumen del pedido</h3>'
-    + '<div class="kv"><span>Productos</span><b>'+fmt$(t.sub)+'</b></div>'
-    + '<div class="kv"><span>Envío zona '+esc(w.zone||'')+(w.km!=null?' · '+Number(w.km).toFixed(1)+' km':'')+'</span><b>'+fmt$(w.fee||0)+'</b></div>'
-    + '<div class="kv"><span>Total</span><b>'+fmt$(total)+'</b></div></div>'
     + '<h3>Método de pago</h3>'
     + opt('efectivo','Efectivo al recibir','El chofer lleva '+fmt$(t.sub)+' para pagar al negocio y tú le pagas '+fmt$(total)+' en total al recibir.')
     + opt('transferencia','Transferencia','Pedido ya pagado: el chofer no lleva dinero; solo le pagas el envío '+fmt$(w.fee||0)+'.')
-    + '<label class="mt">Nota para el negocio</label><input id="biz-o-note" value="'+esc(w.note)+'" placeholder="Ej. Sin cebolla, por favor">'
-    + '<button type="button" class="btn" onclick="bizOrder('+b.id+')">Confirmar pedido · '+fmt$(total)+'</button>'
+    + (w.pay==='transferencia'
+      ? (b.bank_clabe
+        ? '<button type="button" class="btn ghost" style="margin-top:10px" onclick="bizOrderWiz.showBank=!bizOrderWiz.showBank;renderBizDetailCartOnly()">'+(w.showBank?'Ocultar datos':'Ver datos para transferir')+'</button>'
+          + (w.showBank ? bizBankHtml(b.bank_name, b.bank_clabe, b.bank_holder, t.sub, b.whatsapp) : '')
+        : bizBankHtml(null, null, null, t.sub, b.whatsapp))
+      : '')
+    + '<label class="mt">Nota para el negocio</label><input id="biz-o-note" value="'+esc(w.note)+'" placeholder="Ej. Sin cebolla, por favor">';
+}
+// v1.10.30: Continuar/Confirmar FIJO abajo de la hoja; el contenido
+// del paso se desplaza detras (sticky bottom).
+function bizOrderWizFooter(b, t){
+  const w = bizOrderWiz; if(!w) return '';
+  const total = t.sub + (w.fee||0);
+  if(w.step===1) return '<button type="button" class="btn" style="margin:0" onclick="bizOrderWizGo(2)">Continuar</button>';
+  if(w.step===2) return '<button type="button" class="btn" style="margin:0" onclick="bizOrderWizGo(3)">Continuar</button>'
+    + '<button type="button" class="linklike" onclick="bizOrderWizGo(1)">← Regresar</button>';
+  return '<button type="button" class="btn" style="margin:0" onclick="bizOrder('+b.id+')">Confirmar pedido · '+fmt$(total)+'</button>'
     + '<button type="button" class="linklike" onclick="bizOrderWizGo(2)">← Regresar</button>';
 }
 function bizCartPedirApp(){
   const b = bizDetailBiz; if(!b) return;
   if(!b.open) return toast(bizCartClosedMsg(b));
+  // v1.10.30: sin ubicacion configurada no se puede pedir en la
+  // aplicacion (no hay de donde calcular el envio ni recoger);
+  // por WhatsApp si. El servidor tambien lo bloquea y avisa al dueno.
+  if(!bizPinOf(b)) return toast('Este negocio aún no configura su ubicación, por eso no se puede pedir en la aplicación. Puedes pedir por WhatsApp.');
   bizOrderWizInit(b); bizOrderShow = true; renderBizDetailCartOnly();
 }
 function renderBizCart(b){
@@ -11903,14 +11966,22 @@ function renderBizCart(b){
     ? bizOrderWizHtml(b, t)
     : rows + totals
       + (!b.open ? '<div class="card warn" style="margin-top:10px"><b>' + esc(bizCartClosedMsg(b)) + '</b></div>' : '')
+      + (!bizPinOf(b) ? '<div class="card warn" style="margin-top:10px"><b>📍 Este negocio aún no configura su ubicación, por eso no se puede pedir en la aplicación. Puedes pedir por WhatsApp.</b></div>' : '')
       + '<button type="button" onclick="bizCartPedirWhatsApp()" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;background:#25D366;color:#fff;border:none;border-radius:12px;padding:13px 8px;font-size:15px;font-weight:800;cursor:pointer">' + bizWaIconSvg('#fff') + '<span>Pedir por WhatsApp</span></button>'
       + '<button type="button" class="btn" style="margin-top:10px" onclick="bizCartPedirApp()">Pedir en la aplicación</button>'
       + '<p class="muted center mt">La entrega la hace el negocio como un mandado normal.</p>';
+  const sheetHead = '<div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Tu pedido (' + t.count + (t.count===1?' producto':' productos') + ')</h3>'
+    + '<button type="button" aria-label="Cerrar" onclick="bizCartCloseSheet()" style="width:40px;height:40px;border:none;border-radius:50%;background:#1c2420;color:#fff;font-size:18px;cursor:pointer">✕</button></div>';
   box.innerHTML = '<div style="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center" onclick="if(event.target===this)bizCartCloseSheet()">'
-    + '<div style="background:#fff;width:100%;max-width:640px;max-height:88dvh;overflow-y:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));box-sizing:border-box">'
-    + '<div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Tu pedido (' + t.count + (t.count===1?' producto':' productos') + ')</h3>'
-    + '<button type="button" aria-label="Cerrar" onclick="bizCartCloseSheet()" style="width:40px;height:40px;border:none;border-radius:50%;background:#1c2420;color:#fff;font-size:18px;cursor:pointer">✕</button></div>'
-    + body + '</div></div>';
+    + (bizOrderShow
+      // v1.10.30: wizard con Continuar fijo abajo; solo el paso scrollea.
+      ? '<div style="background:#fff;width:100%;max-width:640px;max-height:88dvh;display:flex;flex-direction:column;border-radius:20px 20px 0 0;box-sizing:border-box">'
+        + '<div style="padding:16px 16px 0">' + sheetHead + '</div>'
+        + '<div style="overflow-y:auto;padding:0 16px 16px;flex:1;min-height:0">' + body + '</div>'
+        + '<div style="padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid #e5e7eb;background:#fff">' + bizOrderWizFooter(b, t) + '</div></div>'
+      : '<div style="background:#fff;width:100%;max-width:640px;max-height:88dvh;overflow-y:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));box-sizing:border-box">'
+        + sheetHead + body + '</div>')
+    + '</div>';
   if(bizOrderShow && bizOrderWiz && bizOrderWiz.step===1) setTimeout(bizOrderInitMap, 60);
 }
 async function bizOrder(bid){
@@ -12547,7 +12618,7 @@ async function renderBizManage(){
           const items = JSON.parse(or.items_json||'[]');
           const st = or.status;
           let actions = '';
-          if(st==='pendiente') actions = '<label class="muted">Preparación</label><select id="biz-prep-'+or.id+'">'+[20,30,40,50,60].map(m=>'<option value="'+m+'"'+(m===30?' selected':'')+'>'+m+' min</option>').join('')+'</select><button class="btn small" onclick="bizAcceptOrder('+or.id+')">Aceptar y preparar</button><button class="btn ghost small" onclick="bizSetOrder('+or.id+',\'rechazado\')">Rechazar</button>';
+          if(st==='pendiente') actions = '<div style="display:flex;gap:8px;width:100%"><button class="btn" style="flex:1;margin:0" onclick="bizAcceptAsk('+or.id+')">Aceptar y preparar</button><button class="btn ghost" style="flex:1;margin:0" onclick="bizSetOrder('+or.id+',\'rechazado\')">Rechazar</button></div>';
           else if(st==='aceptado') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'preparando\')">Preparando</button>';
           else if(st==='preparando') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'listo\')">Listo</button>';
           else if(st==='listo') actions = '<button class="btn small" onclick="bizSetOrder('+or.id+',\'en_camino\')">Pedir mototaxi</button>';
@@ -12851,9 +12922,22 @@ function bizRejectApptSend(id){
 function bizOwnDeliveryAsk(oid){
   if(confirm('¿Enviar este pedido por tu cuenta con tu chofer de confianza? El pedido quedará concluido en SanFerGo y se dejará de buscar chofer.')) bizSetOrder(oid, 'entregado_por_negocio');
 }
+let bizPrepSel = 30;
+function bizAcceptAsk(oid){
+  bizPrepSel = 30;
+  const paint = ()=>{
+    openDialog('<h3>⏱️ Pon el tiempo en que estará listo</h3>'
+      + '<p class="muted">El cliente y el chofer verán en cuánto tiempo estará el pedido.</p>'
+      + '<div style="display:flex;gap:6px;width:100%;margin:14px 0">'
+      + [20,30,40,50,60].map(m=>'<button type="button" onclick="bizPrepSel='+m+';bizAcceptAskPaint('+oid+')" style="flex:1;padding:12px 0;border-radius:999px;border:2px solid '+(bizPrepSel===m?'#0f7a3d':'#d1d5db')+';background:'+(bizPrepSel===m?'#0f7a3d':'#fff')+';color:'+(bizPrepSel===m?'#fff':'#111827')+';font-weight:800;cursor:pointer">'+m+' min</button>').join('')
+      + '</div><div class="btnrow"><button class="btn" onclick="bizAcceptOrder('+oid+')">Confirmar · listo en '+bizPrepSel+' min</button><button class="btn ghost" onclick="closeDialog()">Cancelar</button></div>');
+  };
+  window.bizAcceptAskPaint = paint;
+  paint();
+}
 async function bizAcceptOrder(oid){
-  const sel = document.getElementById('biz-prep-'+oid);
-  try { await api('/api/set-order-status', { token: store.token, order_id: oid, status:'aceptado', prep_minutes: sel?parseInt(sel.value,10):30 }); renderBizManage(); }
+  closeDialog();
+  try { await api('/api/set-order-status', { token: store.token, order_id: oid, status:'aceptado', prep_minutes: bizPrepSel }); renderBizManage(); }
   catch(e){ toast(e.message); }
 }
 async function bizSetOrder(oid, status){
@@ -12918,7 +13002,9 @@ function bizOrderEta(o){
   const ms = Date.parse(String(o.ready_at).replace(' ','T')+'Z') - Date.now();
   if(isNaN(ms)) return '';
   const min = Math.ceil(ms/60000);
-  return '<div class="mt" style="background:#fef3c7;border:1px solid #f59e0b;border-radius:12px;padding:10px 12px"><b>⏱️ '+(min>0 ? 'Listo en unos '+min+' min' : 'Ya casi está listo')+'</b><div class="muted">Preparación: '+(o.prep_minutes||30)+' min</div></div>';
+  return '<div class="mt" style="background:#fef3c7;border:1px solid #f59e0b;border-radius:12px;padding:10px 12px"><b>'
+    + cdSpan(o.ready_at, '⏱️ Listo en ', '', '⏱️ Ya casi está listo')
+    + '</b><div class="muted">Preparación: '+(o.prep_minutes||30)+' min</div></div>';
 }
 function bizOrderHead(o, chip){
   const logo = o.business_has_logo ? '<img src="/negocio/'+o.business_id+'/foto" alt="" style="width:46px;height:46px;border-radius:14px;object-fit:cover;flex:none;border:2px solid #bbf7d0">' : '<div style="width:46px;height:46px;border-radius:14px;flex:none;background:linear-gradient(135deg,#14532d,#0f7a3d);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800">'+esc((o.business_name||'N').trim().charAt(0).toUpperCase())+'</div>';
@@ -12941,6 +13027,7 @@ function bizOrderCard(o){
     + '<div class="kv"><span>Envío (para el mototaxista)</span><b>'+fmt$(o.delivery_fee)+'</b></div>'
     + '<div class="kv"><span>Total</span><b>'+fmt$(o.total)+'</b></div>'
     + '<div class="muted">Entrega en '+esc(o.delivery_zone||'')+' · '+esc(o.delivery_address||'')+' · Pagas con '+(o.payment_method==='transferencia'?'transferencia':'efectivo')+' al recibir.</div>'
+    + (o.payment_method==='transferencia' ? bizBankHtml(o.business_bank_name, o.business_bank_clabe, o.business_bank_holder, o.products_total, o.business_whatsapp) : '')
     + bizOrderTimeline(o) + '<div class="mt"><b>'+bizOrderStatusText(o)+'</b></div>'
     + (o.status==='en_camino' ? '<p class="muted mt">Tu entrega va como un mandado de SanFerGo: también la ves en la pestaña Mandados, con el mototaxi en el mapa.</p>' : '')
     + (o.status==='pendiente' ? '<div id="biz-cancel-'+o.id+'"><button class="btn ghost small" onclick="bizCancelOrderAsk('+o.id+')">Cancelar este pedido</button></div>' : '')
@@ -12978,7 +13065,10 @@ async function renderBizMyOrders(){
   page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()") + '<h2>Mis pedidos</h2><div id="biz-orders"><p class="muted mt">Cargando…</p></div>';
   const box = $('#biz-orders'); if(!box) return;
   const phone = (myPassenger && myPassenger.phone) || bizMyPhone || '';
-  const draftsHtml = bizCartDrafts().map(d=>'<div class="card white" style="border:2px dashed #f59e0b;cursor:pointer" onclick="bizResumeDraft('+d.id+')"><b>📝 Pedido pendiente · '+esc(d.name)+'</b><div class="muted mt">Tienes '+d.count+(d.count===1?' producto':' productos')+' sin terminar. Toca para seguir tu pedido.</div></div>').join('');
+  const draftsHtml = bizCartDrafts().map(d=>{
+    const card = '<div class="card white" style="border:2px dashed #f59e0b;cursor:pointer" onclick="bizResumeDraft('+d.id+')"><b>📝 Pedido pendiente · '+esc(d.name)+'</b><div class="muted mt">Tienes '+d.count+(d.count===1?' producto':' productos')+' sin terminar. Toca para seguir tu pedido · desliza para borrar.</div></div>';
+    return '<div class="swipe-wrap" data-draft="'+d.id+'"><button type="button" class="swipe-x" aria-label="Borrar pedido pendiente" onclick="bizDeleteDraft('+d.id+',event)">✕</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)">'+card+'</div></div>';
+  }).join('');
   if(!phone){
     box.innerHTML = draftsHtml + '<p class="muted mt">Escribe el número con el que hiciste tus pedidos para verlos aquí.</p>'
       + '<label class="mt">Tu número de teléfono</label><input id="biz-my-phone" placeholder="Ej. 961 000 0000" inputmode="numeric">'
@@ -12992,8 +13082,13 @@ async function renderBizMyOrders(){
       const j = await api('/api/orders-by-phone?phone=' + encodeURIComponent(phone));
       list = j.orders || [];
     }
-    box.innerHTML = draftsHtml + (list.length ? list.map(bizOrderCard).join('')
-      : '<p class="muted center mt">Todavía no has pedido nada a los negocios de la app. Cuando pidas a un negocio con entrega a domicilio, tu pedido aparecerá aquí con su estado.</p>');
+    // v1.10.30: activo (mas nuevo) primero, pedido pendiente
+    // despues, concluidos abajo.
+    const doneSt = ['entregado','entregado_por_negocio','cancelado','rechazado'];
+    const active = list.filter(o=>!doneSt.includes(o.status)).sort((a,b)=>b.id-a.id);
+    const done = list.filter(o=>doneSt.includes(o.status)).sort((a,b)=>b.id-a.id);
+    box.innerHTML = active.map(bizOrderCard).join('') + draftsHtml + done.map(bizOrderCard).join('')
+      + ((!list.length && !draftsHtml) ? '<p class="muted center mt">Todavía no has pedido nada a los negocios de la app. Cuando pidas a un negocio con entrega a domicilio, tu pedido aparecerá aquí con su estado.</p>' : '');
   } catch(e){ box.innerHTML = '<p class="muted">No se pudo cargar: '+esc(e.message)+'</p>'; }
 }
 function bizApptStatusPill(a){
