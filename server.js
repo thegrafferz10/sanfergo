@@ -471,7 +471,8 @@ addCol('businesses', 'lng', 'REAL'); // v1.8.9: longitud del pin exacto del nego
 addCol('businesses', 'delivery_fee', 'REAL DEFAULT 20');
 addCol('business_ads', 'format', "TEXT DEFAULT 'horizontal'"); // v1.6.4: 'vertical' | 'horizontal' | 'video'
 addCol('business_ads', 'scope', "TEXT DEFAULT 'app'"); // v1.6.4: 'propio' (solo su perfil, gratis) | 'app' (toda la app, Premium)
-addCol('business_ads', 'video', 'TEXT'); // v1.6.4: video del anuncio (data URL) cuando format='video'
+addCol('business_ads', 'video', 'TEXT');
+addCol('business_ads', 'entries', 'TEXT'); // v1.10.14: superficies del flotante vertical (home/viajes/negocios/mandados) // v1.6.4: video del anuncio (data URL) cuando format='video'
 addCol('ads', 'format', 'TEXT'); // v1.6.4: formato ('vertical'|'horizontal'|'video'; NULL = horizontal viejo)
 addCol('ads', 'video', 'TEXT'); // v1.6.4: video del anuncio (data URL) cuando format='video'
 addCol('businesses', 'views', 'INTEGER DEFAULT 0');
@@ -785,7 +786,7 @@ const BIZ_STYLES = ['restaurante', 'bazar', 'citas', 'unas']; // v1.7.4: estilos
 function bizStyleOrNull(v){ const s = String(v || '').trim(); return BIZ_STYLES.includes(s) ? s : null; }
 const BIZ_TONES = ['rosa', 'verde', 'azul', 'morado', 'naranja', 'rojo', 'dorado', 'negro']; // v1.8.6: tonos elegibles del perfil de citas/uñas
 function bizToneOrNull(v){ const s = String(v || '').trim(); return BIZ_TONES.includes(s) ? s : null; }
-const AD_ENTRIES = ['viajes', 'negocios', 'mandados'];
+const AD_ENTRIES = ['home', 'viajes', 'negocios', 'mandados']; // v1.10.14: Inicio también es superficie del flotante
 const TRIP_STAGES = ['confirmado', 'en_camino', 'llego', 'en_viaje', 'finalizado'];
 const MANDADO_STAGES = ['confirmado', 'en_camino', 'llego', 'recogido', 'comprado', 'en_viaje', 'entregado']; // como la app real (v1.4.0): sin 'a_recoger'; 'comprado' es v1.4.78 (ADD 3): el chofer ya compró en un "Quiero un mandado"
 // v1.4.43 — flujo simplificado del chofer: al aceptar el servicio ya va
@@ -1875,7 +1876,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.13' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.14' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2534,9 +2535,25 @@ async function api(req, res, pathname) {
   // enlace) o De un negocio (con selector de negocios activos; al tocarlo
   // va a su ficha).
   // /api/ads se conserva como lista de activos (compatibilidad y panel).
+  // v1.10.14: 'home' (Inicio) es una superficie más. Los anuncios
+  // viejos guardaron solo viajes/negocios/mandados (no existía la
+  // opción): Inicio les queda ENCENDIDO por defecto (Premium app-wide
+  // ya salía en el flotante de Inicio desde v1.10.12). Para apagarlo
+  // al editar se guarda el centinela '__no_home', que distingue el
+  // apagado explícito del anuncio viejo sin la opción.
   function adEntries(a) {
-    try { const e = JSON.parse(a.entries || 'null'); if (Array.isArray(e) && e.length) return e.filter(x => AD_ENTRIES.includes(x)); } catch (e) {}
+    try { const e = JSON.parse(a.entries || 'null');
+      if (Array.isArray(e) && e.length) {
+        const clean = e.filter(x => AD_ENTRIES.includes(x));
+        if (!e.includes('__no_home') && !clean.includes('home')) clean.unshift('home');
+        return clean;
+      } } catch (e) {}
     return AD_ENTRIES.slice(); // anuncios viejos (sin entradas): rotan en todas
+  }
+  function storedAdEntries(entries) {
+    const clean = (Array.isArray(entries) ? entries : []).filter(x => AD_ENTRIES.includes(String(x)));
+    if (!clean.includes('home')) clean.push('__no_home');
+    return JSON.stringify(clean);
   }
   // v1.10.7: contrato de medios de un anuncio app-wide (tabla ads).
   // Causa del carrusel en blanco (foto del usuario 2026-12-11): el
@@ -2593,7 +2610,7 @@ async function api(req, res, pathname) {
       video: ba.video || null, video_poster: vertical,
       has_image: !!img, has_banner_image: !!horizontal,
       has_video: !!ba.video,
-      photo_url: '/api/business-ad-photos?ids=' + ba.id };
+      entries: adEntries(ba), photo_url: '/api/business-ad-photos?ids=' + ba.id };
   }
   // v1.6.8: un anuncio de un negocio sale en toda la app (carrusel,
   // flotante de entrada, inicio) si está aprobado y el negocio es
@@ -2664,7 +2681,7 @@ async function api(req, res, pathname) {
       // en Inicio, como salían en la tarjeta. Sin vertical Premium:
       // ad=null y no hay popup.
       .filter(a => entry === 'home'
-        ? (a.format === 'vertical' && a.image && a.business_id && adVisibleAppWide(a))
+        ? (a.format === 'vertical' && a.image && a.business_id && adEntries(a).includes('home') && adVisibleAppWide(a))
         : (a.image && adEntries(a).includes(entry) && adVisibleAppWide(a))).map(adWithBusiness);
     if (!all.length) return send(res, 200, { ok: true, ad: null });
     // Sorteo AL AZAR entre TODOS los anuncios activos de esta entrada, sin
@@ -2718,7 +2735,7 @@ async function api(req, res, pathname) {
     // Negocios. El cliente manda la imagen subida y el slot que llena.
     const slot = String(body.slot || 'flotante');
     if (!['flotante', 'panel'].includes(slot)) return send(res, 400, { ok: false, error: 'Ubicación del anuncio no válida: flotante o panel de Negocios.' });
-    if (slot === 'panel') entries = ['negocios'];
+    if (slot === 'panel') entries = ['negocios']; // panel: nunca flotante (storedAdEntries apaga home)
     else if (Array.isArray(body.entries) && body.entries.length) {
       const clean = body.entries.filter(x => AD_ENTRIES.includes(String(x)));
       if (clean.length) entries = clean;
@@ -2730,12 +2747,12 @@ async function api(req, res, pathname) {
       const prev = db.prepare('SELECT * FROM ads WHERE business_id=? ORDER BY id DESC LIMIT 1').get(businessId);
       if (prev) {
         if (slot === 'panel') db.prepare('UPDATE ads SET banner_image=? WHERE id=?').run(body.image, prev.id);
-        else db.prepare('UPDATE ads SET image=?, entries=? WHERE id=?').run(body.image, JSON.stringify(entries), prev.id);
+        else db.prepare('UPDATE ads SET image=?, entries=? WHERE id=?').run(body.image, storedAdEntries(entries), prev.id);
         return send(res, 200, { ok: true, ad: adWithBusiness(db.prepare('SELECT * FROM ads WHERE id=?').get(prev.id)) });
       }
     }
     const r = db.prepare('INSERT INTO ads (title, text, image, banner_image, business_id, label, entries, active) VALUES (?,?,?,?,?,?,?,1)')
-      .run(label, null, slot === 'panel' ? null : body.image, slot === 'panel' ? body.image : null, businessId, label, JSON.stringify(entries));
+      .run(label, null, slot === 'panel' ? null : body.image, slot === 'panel' ? body.image : null, businessId, label, storedAdEntries(entries));
     return send(res, 200, { ok: true, ad: adWithBusiness(db.prepare('SELECT * FROM ads WHERE id=?').get(r.lastInsertRowid)) });
   }
   if (pathname === '/api/set-ad-active') {
@@ -2892,6 +2909,8 @@ async function api(req, res, pathname) {
     // formato (en Free, subir otro lo reemplaza).
     out.active_ad_formats = db.prepare(`SELECT DISTINCT format FROM business_ads WHERE business_id=? AND status='aprobado'`).all(b.id).map(r => r.format);
     out.has_vertical_ad = out.active_ad_formats.includes('vertical') ? 1 : 0; // v1.10.11: aviso-anuncio a la dueña sin vertical
+    { const va = db.prepare(`SELECT entries FROM business_ads WHERE business_id=? AND format='vertical' AND status='aprobado' ORDER BY id DESC LIMIT 1`).get(b.id);
+      out.vertical_ad_entries = va ? adEntries(va) : null; } // v1.10.14: precarga de casillas al editar
     return send(res, 200, { ok: true, business: out });
   }
   // Crear un negocio = mandar solicitud. (v1.9.7) Ya no se pregunta el
@@ -3457,16 +3476,16 @@ async function api(req, res, pathname) {
     if(!b || !businessIsPremium(b)) return null;
     const fmt = ba.format || 'horizontal';
     const prev = db.prepare(`SELECT * FROM ads WHERE business_id=? AND COALESCE(format,'horizontal')=? ORDER BY id DESC LIMIT 1`).get(ba.business_id, fmt);
-    const entries = fmt === 'horizontal' ? ['negocios'] : AD_ENTRIES.slice();
+    const entries = fmt === 'horizontal' ? ['negocios'] : adEntries(ba); // v1.10.14: superficies elegidas (legacy: todas incl. Inicio)
     const media = fmt === 'video' ? { image: null, banner_image: null, video: ba.video }
       : fmt === 'vertical' ? { image: ba.image, banner_image: null, video: null }
       : { image: null, banner_image: ba.image, video: null };
     if(prev){
-      db.prepare(`UPDATE ads SET image=?, banner_image=?, video=?, format=?, label=?, entries=?, active=1 WHERE id=?`).run(media.image, media.banner_image, media.video, fmt, ba.text, JSON.stringify(entries), prev.id);
+      db.prepare(`UPDATE ads SET image=?, banner_image=?, video=?, format=?, label=?, entries=?, active=1 WHERE id=?`).run(media.image, media.banner_image, media.video, fmt, ba.text, storedAdEntries(entries), prev.id);
       return prev.id;
     }
     const r = db.prepare(`INSERT INTO ads (title, text, image, banner_image, video, format, business_id, label, entries, active) VALUES (?,?,?,?,?,?,?,?,?,1)`)
-      .run(ba.text, null, media.image, media.banner_image, media.video, fmt, ba.business_id, ba.text, JSON.stringify(entries));
+      .run(ba.text, null, media.image, media.banner_image, media.video, fmt, ba.business_id, ba.text, storedAdEntries(entries));
     return r.lastInsertRowid;
   }
   // Al pagar/activar el Premium, la publicidad aprobada del negocio
@@ -3522,7 +3541,14 @@ async function api(req, res, pathname) {
       }
       replaced = prev.length;
     }
-    const r = db.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status) VALUES (?,?,?,?,?,'propio','aprobado')`).run(b.id, image, video, text, format);
+    // v1.10.14: superficies del flotante vertical elegidas por la
+    // dueña (Inicio primero); sin entries (cliente viejo) = todas.
+    let bizEntries = AD_ENTRIES.slice();
+    if (format === 'vertical' && Array.isArray(body.entries) && body.entries.length) {
+      const clean = body.entries.filter(x => AD_ENTRIES.includes(String(x)));
+      if (clean.length) bizEntries = clean;
+    }
+    const r = db.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status, entries) VALUES (?,?,?,?,?,'propio','aprobado',?)`).run(b.id, image, video, text, format, storedAdEntries(bizEntries));
     const ad = db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid);
     // (v1.6.8) Si el negocio ya es Premium, el anuncio sale en toda la
     // app desde ahorita, sin esperar nada.
