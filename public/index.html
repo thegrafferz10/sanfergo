@@ -745,7 +745,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.6'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.7'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -1351,6 +1351,9 @@ function go(view){
   // Al salir del panel se detiene el sondeo de solicitudes del admin.
   if(view!=='admin' && typeof adminPoll !== 'undefined' && adminPoll){ clearInterval(adminPoll); adminPoll = null; }
   if(view==='home'){ bizOfertasNonce++; /* (v1.8.0) al volver al inicio rota la fila de Ofertas del día (se ve la próxima vez que se abra Negocios) */ renderHome(); }
+  // v1.10.7: la sección se pinta/carga PRIMERO y el flotante va encima;
+  // nada espera a que se cierre el anuncio (antes Negocios cargaba en
+  // serie y al cerrar el flotante todavía tocaba esperar la lista).
   if(view==='viajes'){ renderViajes(); showEntryAd('viajes'); }
   if(view==='mandados'){ renderMandados(); showEntryAd('mandados'); }
   if(view==='negocios'){ if(bizScreen==='detail') bizDetailStale = true; renderNegocios(); /* (v1.6.4) En Administrar y en el perfil NO sale el flotante de entrada: en Administrar no hay anuncios, y en el perfil sale el popup propio del negocio (sin dos popups a la vez). (v1.6.7) Tampoco sale en la pantalla propia de subir anuncios. */ if(bizScreen!=='manage' && bizScreen!=='detail' && bizScreen!=='ad') showEntryAd('negocios'); }
@@ -1535,11 +1538,11 @@ async function loadHomeAds(){
   // vertical Premium no se muestra nada.
   const box = document.getElementById('home-ads'); if(!box) return;
   let ads = [];
-  try { const j = await api('/api/ads'); ads = (j.ads||[]).filter(a=>a.format==='vertical' && a.image && a.business_id); } catch(e){}
+  try { const j = await api('/api/ads?surface=home'); ads = (j.ads||[]).filter(a=>a.format==='vertical' && a.image && a.business_id); } catch(e){}
   if(!ads.length){ box.innerHTML = ''; return; }
   const a = ads[Math.floor(Math.random()*ads.length)]; // (v1.6.8) al azar entre las verticales Premium, en rotación con las demás
   box.innerHTML = '<div class="card white" style="overflow:hidden">'
-    + '<img src="'+a.image+'" alt="'+esc(a.business_name||'Publicidad')+'" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px;display:block">'
+    + '<img src="'+(a.home_image||a.image)+'" alt="'+esc(a.business_name||'Publicidad')+'" onerror="document.getElementById(\'home-ads\').innerHTML=\'\'" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px;display:block">'
     + '<div class="mt" style="display:flex;align-items:center;gap:8px"><b style="flex:1">'+esc(a.business_name||'Publicidad')+'</b><span style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#b45309">Publicidad</span></div>'
     + (a.text ? '<p class="muted mt">'+esc(a.text)+'</p>' : '')
     + '<button class="btn" style="margin-top:10px" onclick="openBusiness('+a.business_id+')">Visitar el negocio</button></div>';
@@ -1586,8 +1589,16 @@ function bizEntryAdAllowed(){
 function entryAdStillHere(entry){
   return entry === currentView && bizEntryAdAllowed();
 }
+let entryAdPreloadPending = null; // v1.10.7: la precarga del siguiente flotante espera al cierre
+async function preloadEntryAdNext(entry){
+  try {
+    const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||''));
+    if(j.ad){ entryAdCache[entry] = j.ad; if(j.ad.image){ const im = new Image(); im.src = j.ad.image; } }
+  } catch(err){}
+}
 async function showEntryAd(entry){
   if(suppressEntryAdOnce){ suppressEntryAdOnce = false; return; }
+  entryAdPreloadPending = null;
   closeEntryAd();
   let ad = entryAdCache[entry] || null;
   if(ad){ delete entryAdCache[entry]; if(entryAdStillHere(entry)) renderEntryAd(ad); }
@@ -1595,11 +1606,11 @@ async function showEntryAd(entry){
     try { const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||'')); if(j.ad && entryAdStillHere(entry)) renderEntryAd(j.ad); }
     catch(err){}
   }
-  // Precargar el siguiente para esta entrada.
-  try {
-    const j = await api('/api/entry-ad?entry='+entry+'&token='+encodeURIComponent(store.token||''));
-    if(j.ad){ entryAdCache[entry] = j.ad; if(j.ad.image){ const im = new Image(); im.src = j.ad.image; } }
-  } catch(err){}
+  // v1.10.7: precargar el siguiente SIN competir con la carga de la
+  // sección detrás del flotante: si el anuncio se pintó, la precarga
+  // sale al cerrarlo (closeEntryAd); si no hubo anuncio, al rato.
+  if(document.getElementById('entry-ad-overlay')) entryAdPreloadPending = entry;
+  else setTimeout(()=>preloadEntryAdNext(entry), 1200);
 }
 function renderEntryAd(ad){
   // (v1.8.1) El flotante solo se pinta en una pantalla de entrada
@@ -1626,7 +1637,7 @@ function renderEntryAd(ad){
   // negocio (el servidor ya no los manda, pero el cliente tampoco los
   // puede pintar por accidente). El video ya NO sale en toda la app.
   if(ad.image){
-    media = '<img src="'+ad.image+'" alt="Publicidad" onclick="entryAdTap('+ad.id+','+(ad.business_id||'null')+')">';
+    media = '<img src="'+(ad.entry_image||ad.image)+'" alt="Publicidad" onerror="closeEntryAd()" onclick="entryAdTap('+ad.id+','+(ad.business_id||'null')+')">';
   } else if(ad.business_id){
     media = '<div class="card white" style="margin:0"><b>'+esc(biz)+'</b><p class="muted mt">'+esc(ad.text||ad.title||'')+'</p></div>';
   } else {
@@ -1642,12 +1653,18 @@ function renderEntryAd(ad){
   document.body.appendChild(ov);
 }
 function entryAdTap(adId, businessId){
+  entryAdPreloadPending = null; // abrir el negocio manda; no precargar compitiendo con su ficha
   closeEntryAd();
   if(businessId) openBusiness(businessId, true);
 }
 function closeEntryAd(){
   const ov = document.getElementById('entry-ad-overlay');
-  if(ov) ov.remove();
+  if(ov){
+    ov.remove();
+    // v1.10.7: al cerrar, la sección ya cargó detrás; ahora sí se
+    // precarga el siguiente flotante para la próxima entrada.
+    if(entryAdPreloadPending){ const e = entryAdPreloadPending; entryAdPreloadPending = null; preloadEntryAdNext(e); }
+  }
 }
 
 /* ===== REGISTRO ===== */
@@ -2364,8 +2381,13 @@ async function renderViajes(){
     // v1.4.67: al entrar a Viajes se refresca el saldo de viajes gratis
     // (pudo ganarse uno desde la última vez) y el estado de la promo.
     // El typeof deja la pantalla intacta si loadMe aún no cargó.
-    if(typeof loadMe === 'function'){ try { await loadMe(); } catch(e){} }
-    const active = await myActiveRequest('viaje');
+    // v1.10.7: en paralelo detrás del flotante (antes en serie:
+    // loadMe → viaje activo → mandado activo, y al cerrar el anuncio
+    // todavía faltaba pantalla).
+    const viajesBoot1107 = await Promise.all([
+      (typeof loadMe === 'function' ? loadMe().catch(()=>{}) : Promise.resolve()),
+      myActiveRequest('viaje'), myActiveRequest('mandado')]);
+    const active = viajesBoot1107[1];
     if(active){
       if(active.status==='aceptado'){ goLive(active.id, false); return; }
       wiz.requestId = active.id; wiz.step = 5;
@@ -2381,7 +2403,7 @@ async function renderViajes(){
     // vas?': se ve la misma pantalla de espera / en vivo del mandado
     // hasta que termine o se cancele. 'Volver al inicio' sale SIN
     // cancelar, igual que en la pantalla de espera del viaje.
-    const man55 = await myActiveRequest('mandado');
+    const man55 = viajesBoot1107[2];
     if(man55){
       if(man55.status==='aceptado'){ goLive(man55.id, false); return; }
       if(!md) md = newMandado();
@@ -5555,7 +5577,11 @@ function drawMdMap(){
   setTimeout(()=>mdMap.resize(), 100);
 }
 async function renderMandados(){
-  if(typeof refreshPromoCredits==='function') await refreshPromoCredits(); // v1.10.4: crédito fresco para la hoja de precio
+  // v1.10.7: crédito + viaje/mandado activos en paralelo detrás del
+  // flotante (antes en serie, tres esperas seguidas).
+  const mandBoot1107 = await Promise.all([
+    (typeof refreshPromoCredits==='function' ? refreshPromoCredits().catch(()=>{}) : Promise.resolve()),
+    myActiveRequest('viaje'), myActiveRequest('mandado')]); // v1.10.4: crédito fresco para la hoja de precio
   const page = $('#mandados-page');
   if(mdMap){ try { mdMap.remove(); } catch(e){} mdMap = null; }
   if(!md) md = newMandado();
@@ -5564,7 +5590,7 @@ async function renderMandados(){
   // muestra el formulario: se ve la misma pantalla de espera / en vivo
   // del viaje hasta que termine o se cancele (captura del usuario
   // 22:11: la entrada de Mandados se abría con el viaje BUSCANDO).
-  const trip50 = await myActiveRequest('viaje');
+  const trip50 = mandBoot1107[1];
   if(trip50){
     if(trip50.status==='aceptado'){ goLive(trip50.id, false); return; }
     if(!wiz) wiz = newWizard();
@@ -5574,7 +5600,7 @@ async function renderMandados(){
     renderSearching();
     return;
   }
-  const active = await myActiveRequest('mandado');
+  const active = mandBoot1107[2];
   if(active){
     if(active.status==='aceptado'){ goLive(active.id, false); return; }
     md.requestId = active.id;
@@ -8105,14 +8131,41 @@ async function renderBizMain(){
   bizOfertasNonce++; // (v1.9.7) cada entrada/regreso a Negocios rota Ofertas, Destacados y la cuadrícula (estable mientras se busca o se cambia de categoría: eso solo repinta el feed)
   const page = $('#negocios-page');
   bizCarouselStop();
-  page.innerHTML = backPill('Regresar al inicio', "go('home')") + '<div id="biz-main"><p class="muted mt">Cargando…</p></div>';
+  page.innerHTML = backPill('Regresar al inicio', "go('home')") + '<div id="biz-main"></div>';
   const box = $('#biz-main'); if(!box) return;
-  let mine = [];
-  try { if(store.token){ const m = await api('/api/my-businesses?token=' + encodeURIComponent(store.token)); mine = m.businesses || []; } } catch(e){}
-  let list = [], listOk = false;
-  try { const j = await api('/api/businesses?token=' + encodeURIComponent(store.token || '')); list = j.businesses || []; listOk = true; } catch(e){
+  // v1.10.7: Negocios carga DETRÁS del flotante de entrada (usuario
+  // 2026-12-11: «cuando sale el anuncio espera la aplicación que
+  // cierre el anuncio para abrir los negocios»). La cáscara (buscador
+  // → atajos → carrusel → feed) se pinta de inmediato, el carrusel y
+  // los datos (mis negocios + lista) salen EN PARALELO, y al llegar
+  // los datos solo se parchean atajos y feed: el carrusel ya cargado
+  // no se toca y cerrar el anuncio revela Negocios listo.
+  const bizOptionsHtml1107 = (mineList)=>{
+    const showAvisos = mineList.length || ((typeof myPromoCredits!=='undefined' ? myPromoCredits : [])||[]).length || (typeof myPromoUsedCount!=='undefined' ? myPromoUsedCount : 0) > 0; // v1.10.4: avisos también del cliente con promo
+    return '<div id="biz-options-row" class="biz-shortcuts" style="grid-template-columns:repeat('+(showAvisos?4:3)+',1fr)">'
+      + '<button type="button" class="biz-shortcut" onclick="openMyBusiness()"><span class="ic">🏪</span><span class="lb" style="color:#b45309">'+(mineList.length?'Administrar':'Crear')+'</span></button>'
+      + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-appts\';renderNegocios()"><span class="ic">📅</span><span class="lb" style="color:#5b21b6">Ver mi cita</span></button>'
+      + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-orders\';renderNegocios()"><span class="ic">📦</span><span class="lb" style="color:#14532d">Ver mi pedido</span></button>'
+      + (showAvisos ? '<button type="button" class="biz-shortcut" style="position:relative" onclick="bizScreen=\'notifications\';renderNegocios()"><span class="ic">🔔</span><span class="lb" style="color:#b91c1c">Avisos</span><span id="biz-notif-badge" style="position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff"></span></button>' : '')
+      + '</div>';
+  };
+  box.innerHTML = '<div class="biz-search"><input id="biz-search-input" type="search" placeholder="Buscar negocios y productos…" value="'+esc(bizSearch)+'" oninput="bizSearch=this.value;renderBizFeed()"><button type="button" onclick="bizDoSearch()">Buscar</button></div>'
+    + bizOptionsHtml1107([])
+    + '<div id="biz-ads-carousel"></div>'
+    + '<div id="biz-feed"><p class="muted mt">Cargando…</p></div>';
+  renderBizAdsCarousel(); // en paralelo con los datos, detrás del flotante
+  const mineP1107 = store.token
+    ? api('/api/my-businesses?token=' + encodeURIComponent(store.token)).then(m=>m.businesses || []).catch(()=>[])
+    : Promise.resolve([]);
+  const listP1107 = api('/api/businesses?token=' + encodeURIComponent(store.token || ''))
+    .then(j=>({ list: j.businesses || [], ok: true }))
+    .catch(e=>({ list: [], ok: false, error: e }));
+  const boot1107 = await Promise.all([mineP1107, listP1107]);
+  const mine = boot1107[0];
+  let list = boot1107[1].list, listOk = boot1107[1].ok;
+  if(!listOk && boot1107[1].error && boot1107[1].error.data && boot1107[1].error.data.locked){
     // v1.4.64: con el candado puesto y sin ser el dueño, el servidor devuelve 403 locked — se muestra el aviso del candado en vez del feed vacío.
-    if(e && e.data && e.data.locked){ box.innerHTML = '<div class="card white center" style="padding:28px 16px"><div style="font-size:40px">🔒</div><h3 class="mt">Negocios bloqueado por ahora</h3><p class="muted mt">Próximamente volverán las tiendas y negocios locales de San Fernando.</p></div>'; return; }
+    box.innerHTML = '<div class="card white center" style="padding:28px 16px"><div style="font-size:40px">🔒</div><h3 class="mt">Negocios bloqueado por ahora</h3><p class="muted mt">Próximamente volverán las tiendas y negocios locales de San Fernando.</p></div>'; return;
   }
   // (v1.7.9) Si la lista no cargó (red lenta, servidor dormido), NO se
   // pinta el vacío ("Todavía no hay negocios aceptados en la app.") como
@@ -8133,17 +8186,12 @@ async function renderBizMain(){
   // a pintar solo al buscar o cambiar de categoría, sin perder el foco
   // del buscador ni recargar nada. Orden: buscador → atajos → carrusel →
   // ofertas → pestañas → cuadrícula.
-  const showAvisos1104 = mine.length || ((typeof myPromoCredits!=='undefined' ? myPromoCredits : [])||[]).length || (typeof myPromoUsedCount!=='undefined' ? myPromoUsedCount : 0) > 0; // v1.10.4: avisos también del cliente con promo
-  box.innerHTML = '<div class="biz-search"><input id="biz-search-input" type="search" placeholder="Buscar negocios y productos…" value="'+esc(bizSearch)+'" oninput="bizSearch=this.value;renderBizFeed()"><button type="button" onclick="bizDoSearch()">Buscar</button></div>'
-    + '<div id="biz-options-row" class="biz-shortcuts" style="grid-template-columns:repeat('+(showAvisos1104?4:3)+',1fr)">'
-    + '<button type="button" class="biz-shortcut" onclick="openMyBusiness()"><span class="ic">🏪</span><span class="lb" style="color:#b45309">'+(mine.length?'Administrar':'Crear')+'</span></button>'
-    + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-appts\';renderNegocios()"><span class="ic">📅</span><span class="lb" style="color:#5b21b6">Ver mi cita</span></button>'
-    + '<button type="button" class="biz-shortcut" onclick="bizScreen=\'my-orders\';renderNegocios()"><span class="ic">📦</span><span class="lb" style="color:#14532d">Ver mi pedido</span></button>'
-    + (showAvisos1104 ? '<button type="button" class="biz-shortcut" style="position:relative" onclick="bizScreen=\'notifications\';renderNegocios()"><span class="ic">🔔</span><span class="lb" style="color:#b91c1c">Avisos</span><span id="biz-notif-badge" style="position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff"></span></button>' : '')
-    + '</div>'
-    + '<div id="biz-ads-carousel"></div>'
-    + '<div id="biz-feed"></div>';
-  renderBizAdsCarousel();
+  // v1.10.7: solo se parchean los atajos (Crear/Administrar + Avisos)
+  // y el feed; buscador y carrusel ya están pintados/cargando y no se
+  // reconstruyen (reconstruirlos era lo que dejaba la espera al cerrar
+  // el flotante).
+  const optRow1107 = document.getElementById('biz-options-row');
+  if(optRow1107) optRow1107.outerHTML = bizOptionsHtml1107(mine);
   renderBizFeed();
   paintBizNotifBadge(); refreshBizNotifBadge(); // (v1.10.1) contador de avisos de visita
   bizLoadPhotos(); // (v1.8.1) las fotos llegan después, sin bloquear la lista
@@ -8411,6 +8459,32 @@ function renderBizFeed(){
    había pasado al horizontal"); la vertical sale en el popup del
    perfil, en el inicio y en el flotante de entrada. */
 let bizCarouselTimer = null, bizCarouselTrack = null;
+// v1.10.7: si la imagen de un anuncio no carga, esa lámina y su punto
+// desaparecen (nunca la caja beige en blanco con puntos que vio el
+// usuario); si no queda ninguna, el carrusel entero se esconde.
+function bizCarouselImgError(img){
+  const slide = img && img.closest ? img.closest('.biz-carousel-slide') : null;
+  if(!slide) return;
+  const car = slide.closest('.biz-carousel');
+  const wrap = car ? car.parentElement : null;
+  const idx = Array.from(slide.parentElement.children).indexOf(slide);
+  if(wrap && Array.isArray(wrap._bizAds)){
+    const i = wrap._bizAds.findIndex(a=>String(a.id)===String(slide.dataset.adId));
+    if(i>=0) wrap._bizAds.splice(i,1);
+  }
+  slide.remove();
+  if(!car) return;
+  const slides = car.querySelectorAll('.biz-carousel-slide');
+  if(!slides.length){ if(wrap) wrap.innerHTML = ''; bizCarouselStop(); return; }
+  const dotsBox = car.querySelector('.biz-carousel-dots');
+  if(dotsBox){
+    const dots = Array.from(dotsBox.querySelectorAll('button'));
+    if(dots[idx]) dots[idx].remove();
+    const left = Array.from(dotsBox.querySelectorAll('button'));
+    if(left.length<2) dotsBox.remove();
+    else left.forEach((d,i)=>{ d.dataset.i = i; d.classList.toggle('on', i===0); });
+  }
+}
 function bizCarouselStop(){ if(bizCarouselTimer){ clearInterval(bizCarouselTimer); bizCarouselTimer = null; } bizCarouselTrack = null; }
 // (v1.4.58) El mismo carrusel sirve en Negocios y en el inicio del chofer:
 // wrapId es el contenedor donde se monta ('biz-ads-carousel' por defecto).
@@ -8424,11 +8498,12 @@ async function renderBizAdsCarousel(wrapId){
   // hueco ancho se veía como si "el anuncio vertical se hubiera pasado
   // al horizontal". La vertical vive en el popup del perfil, en el
   // inicio y en el flotante de entrada (ahí sale a su proporción).
-  try { const j = await api('/api/ads'); ads = (j.ads||[]).filter(a=>a.banner_image); } catch(e){}
+  try { const j = await api('/api/ads?surface=carousel'); ads = (j.ads||[]).filter(a=>a.banner_image); } catch(e){}
   if(!ads.length){ wrap.innerHTML = ''; return; }
+  wrap._bizAds = ads; // v1.10.7: bizCarouselImgError recorta esta misma lista
   wrap.innerHTML = '<div class="biz-carousel"><div class="biz-carousel-track" id="biz-carousel-track">'
-    + ads.map(a=>'<div class="biz-carousel-slide'+(a.business_id?' linked':'')+'" data-biz="'+(a.business_id||'')+'">'
-      + '<img src="'+a.banner_image+'" alt="'+esc(a.business_name||a.label||'Publicidad')+'" draggable="false">'
+    + ads.map(a=>'<div class="biz-carousel-slide'+(a.business_id?' linked':'')+'" data-biz="'+(a.business_id||'')+'" data-ad-id="'+a.id+'">'
+      + '<img src="'+(a.carousel_image||a.banner_image)+'" alt="'+esc(a.business_name||a.label||'Publicidad')+'" draggable="false" onerror="bizCarouselImgError(this)">'
       + '</div>').join('')
     + '</div>'
     + (ads.length>1 ? '<div class="biz-carousel-dots" id="biz-carousel-dots">'
@@ -9597,7 +9672,7 @@ function bizStyleContactRowHtml(b, waLink, mapsUrl, isOwner, pendingN){
 // aspecto que el banner de Negocios (imagen a lo ancho, 210px, esquinas
 // redondeadas), entre el contacto y "Sus productos".
 function bizOwnAdBannerHtml(ad){
-  return '<div class="mt"><img src="'+ad.image+'" alt="Publicidad" style="width:100%;height:210px;object-fit:cover;object-position:center;display:block;border-radius:16px;background:#f3ead8">'
+  return '<div class="mt"><img src="'+(ad.banner_image||ad.horizontal_image||ad.image)+'" alt="Publicidad" onerror="this.parentElement.remove()" style="width:100%;height:210px;object-fit:cover;object-position:center;display:block;border-radius:16px;background:#f3ead8">'
     + '<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#b45309;margin-top:4px">Publicidad</div></div>';
 }
 // Popup al abrir el perfil: la publicidad vertical o el video de inicio
@@ -9618,8 +9693,8 @@ function bizShowOwnAdPopup(ad, b){
   ov.id = 'biz-ad-popup';
   const isVideo = ad.format === 'video';
   const media = isVideo
-    ? '<video id="biz-ad-popup-video" src="'+ad.video+'" autoplay playsinline onclick="closeBizAdPopup()"></video>'
-    : '<img src="'+ad.image+'" alt="Publicidad" onclick="closeBizAdPopup()">';
+    ? '<video id="biz-ad-popup-video" src="'+ad.video+'"'+(ad.video_poster?' poster="'+ad.video_poster+'"':'')+' autoplay playsinline onerror="closeBizAdPopup()" onclick="closeBizAdPopup()"></video>'
+    : '<img src="'+(ad.vertical_image||ad.image)+'" alt="Publicidad" onerror="closeBizAdPopup()" onclick="closeBizAdPopup()">';
   ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar anuncio" onclick="closeBizAdPopup()">✕</button>'
     + (isVideo ? '<button id="biz-ad-popup-mute" class="adx" style="right:68px" aria-label="Silenciar video" onclick="bizAdPopupMuteToggle(event)">🔊</button>' : '')
     + media
