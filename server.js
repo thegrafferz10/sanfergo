@@ -543,6 +543,19 @@ try {
     db.prepare(`INSERT OR REPLACE INTO admin_state (key, value) VALUES ('mig_biz_home_11019', '1')`).run();
   }
 } catch (e) { /* base vieja sin admin_state/ads todavía */ }
+// v1.10.25 (una sola vez): Mandados y Negocios están ABIERTOS desde
+// el lanzamiento; el candado viejo quedó puesto y cuentas normales
+// (p. ej. Emiliano) veían «Próximamente» en la web y en la app. Se
+// abren una vez; después el admin puede volver a bloquearlos desde
+// el panel y ese bloqueo sí se respeta.
+try {
+  const migOpen25 = db.prepare(`SELECT value FROM admin_state WHERE key='mig_sections_open_11025'`).get();
+  if (!migOpen25) {
+    db.prepare(`INSERT OR REPLACE INTO admin_state (key, value) VALUES ('negocios_locked', '0')`).run();
+    db.prepare(`INSERT OR REPLACE INTO admin_state (key, value) VALUES ('mandados_locked', '0')`).run();
+    db.prepare(`INSERT OR REPLACE INTO admin_state (key, value) VALUES ('mig_sections_open_11025', '1')`).run();
+  }
+} catch (e) { /* base vieja sin admin_state todavía */ }
 addCol('business_orders', 'delivery_zone', 'TEXT');
 addCol('business_orders', 'delivery_address', 'TEXT');
 addCol('business_orders', 'payment_method', 'TEXT');
@@ -1992,7 +2005,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.24' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.25' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -3048,7 +3061,7 @@ async function api(req, res, pathname) {
   // /api/business) devuelven 403 con locked:true a quien no esté exento.
   function negociosLocked(){
     const row = db.prepare(`SELECT value FROM admin_state WHERE key='negocios_locked'`).get();
-    return !row || row.value !== '0';
+    return !!row && row.value === '1'; // v1.10.25: abierto por defecto; solo bloquea si el admin lo cerró
   }
   function negociosExempt(a){ return !!a && (a.role === 'admin' || a.username === 'thegrafferz10'); }
   function negociosLockError(){ return { ok: false, locked: true, error: 'Negocios está bloqueado por ahora.' }; }
@@ -3064,7 +3077,7 @@ async function api(req, res, pathname) {
   // tocan. Los viajes nunca pasan por este candado.
   function mandadosLocked(){
     const row = db.prepare(`SELECT value FROM admin_state WHERE key='mandados_locked'`).get();
-    return !row || row.value !== '0';
+    return !!row && row.value === '1'; // v1.10.25: abierto por defecto; solo bloquea si el admin lo cerró
   }
   function mandadosExempt(a){ return !!a && (a.role === 'admin' || a.username === 'thegrafferz10'); }
   function mandadosLockError(){ return { ok: false, locked: true, error: 'Mandados está bloqueado por ahora.' }; }
