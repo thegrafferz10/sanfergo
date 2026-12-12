@@ -498,6 +498,7 @@ addCol('requests', 'promo_discount', 'REAL'); // v1.10.4: lo que cubre SanFerGo 
 addCol('requests', 'client_pays', 'REAL'); // v1.10.4: lo que paga el cliente (precio - descuento; el sobrante NO se guarda)
 addCol('requests', 'cancel_reason', 'TEXT'); // v1.10.8: 'sin_chofer' = expiró a los 15 min buscando
 addCol('requests', 'expired_at', 'TEXT'); // v1.10.8: cuándo expiró buscando
+addCol('drivers', 'last_seen_at', 'TEXT'); // v1.10.10: último latido de presencia del chofer (UTC 'YYYY-MM-DD HH:MM:SS', como datetime('now'))
 // v1.10.9: avisos manuales por WhatsApp del supervisor (admin) a un
 // chofer por una solicitud en espera. Solo registro para no avisar dos
 // veces; el mensaje lo manda el admin a mano desde su WhatsApp.
@@ -864,6 +865,55 @@ function driverComplete(driver) { return !!(driver && driver.selfie && driver.ve
 function blockedMsg(driver) {
   return 'Estás bloqueado: ' + (driver.block_reason || 'infracción') + '. Habla con el administrador de SanFerGo.';
 }
+// ---- Presencia del chofer (v1.10.10, usuario 2026-12-11) ----
+// Un chofer en línea que pasa 1 HORA fuera de la app (sin latido) se
+// pone fuera de línea solo. Al entrar a modo chofer/Recibir Viajes el
+// cliente manda POST /api/driver-presence {token, online:true} y vuelve
+// a en línea automáticamente, aunque se hubiera vencido o apagado a
+// mano en una sesión anterior; el apagado manual dentro de la sesión
+// de modo chofer lo respeta el cliente (no pelea hasta re-entrar).
+// Contrato (web y nativa): POST /api/driver-presence {token, online?}
+//   online:true  -> enciende la bandera + last_seen_at=ahora
+//   online:false -> apagado manual (bandera 0, last_seen_at no cambia)
+//   sin online   -> solo latido: refresca last_seen_at SOLO si la
+//                   bandera sigue encendida (nunca resucita a nadie)
+// Respuesta: {ok, online, effective_online, last_seen_at} con online y
+// effective_online booleanos (online = efectivo). Los objetos chofer
+// traen last_seen_at + effective_online (booleano) y el campo online de
+// siempre pasa a significar EN LÍNEA EFECTIVO (bandera encendida Y
+// latido de hace <=60 min), para que los clientes viejos lean bien.
+// Excepción: con un servicio aceptado/en curso (status='aceptado')
+// NUNCA se fuerza fuera de línea por presencia vencida.
+const DRIVER_PRESENCE_TTL_MS = 60 * 60 * 1000;
+function parseDbTimeMs(v) {
+  if (!v) return NaN;
+  const t = String(v).trim();
+  // Formato de la base: 'YYYY-MM-DD HH:MM:SS' en UTC (datetime('now')).
+  const ms = Date.parse(t.includes('T') ? t : t.replace(' ', 'T') + 'Z');
+  return Number.isFinite(ms) ? ms : NaN;
+}
+function driverHasActiveService(driverId) {
+  return !!db.prepare(`SELECT 1 AS x FROM requests WHERE driver_id=? AND status='aceptado' LIMIT 1`).get(driverId);
+}
+function driverEffectiveOnline(d, nowMs) {
+  if (!d || !d.online) return false;
+  const seen = parseDbTimeMs(d.last_seen_at);
+  if (Number.isFinite(seen) && (nowMs || Date.now()) - seen <= DRIVER_PRESENCE_TTL_MS) return true;
+  // Latido vencido o ausente (filas de antes de v1.10.10): fuera de
+  // línea, salvo que traiga un servicio aceptado/en curso.
+  return driverHasActiveService(d.id);
+}
+// Barrido: persiste bandera=0 en los vencidos sin servicio activo.
+// Corre cada 60 s, al arrancar y en las lecturas relevantes.
+function expireStaleDriverPresence() {
+  try {
+    const upd = db.prepare(`UPDATE drivers SET online=0
+      WHERE COALESCE(online,0)=1
+        AND (last_seen_at IS NULL OR last_seen_at <= datetime('now','-60 minutes'))
+        AND NOT EXISTS (SELECT 1 FROM requests WHERE driver_id=drivers.id AND status='aceptado')`).run();
+    return upd.changes || 0;
+  } catch (e) { console.error('expireStaleDriverPresence:', (e && e.message) || e); return 0; }
+}
 // ---- Viajes gratis por recomendación (v1.4.67) ----
 // La promo, como el lanzamiento de Uber: un pasajero recomienda la app
 // con su enlace (/?ref=<su usuario>); cuando el referido termina su
@@ -966,7 +1016,12 @@ function requestsWithOffers(rows) { return rows.map(r => ({ ...decorateRequest(r
 function publicDriver(d) {
   if (!d) return null;
   // Precios de suscripción en los tres planes (v1.3.0).
-  return { ...d, services_done: driverServicesTotal(d.id),
+  // v1.10.10: online = en línea EFECTIVO (1/0 como siempre);
+  // effective_online booleano y last_seen_at para clientes nuevos.
+  const eff = driverEffectiveOnline(d);
+  return { ...d, online: eff ? 1 : 0, effective_online: eff,
+    last_seen_at: d.last_seen_at || null,
+    services_done: driverServicesTotal(d.id),
     taxi_runs_total: taxiRunsTotal(d.id), taxi_runs_today: taxiRunsToday(d.id),
     subscription_price: SUB_PLANS.weekly.price,
     subscription_price_monthly: SUB_PLANS.monthly.price,
@@ -1301,15 +1356,17 @@ function businessCollectionsMap(ids) {
 }
 // Fila ligera de chofer: todos los campos de publicDriver menos las
 // fotos (selfie/vehicle_photo van en null + has_*).
-const ADMIN_DRIVER_COLS = `id, name, phone, vehicle, unit, online, plan, subscription_until,
+const ADMIN_DRIVER_COLS = `id, name, phone, vehicle, unit, online, last_seen_at, plan, subscription_until,
   subscription_start, is_blocked, block_reason, blocked_at, status, reject_reason, created_at,
   (selfie IS NOT NULL AND selfie <> '') AS has_selfie,
   (vehicle_photo IS NOT NULL AND vehicle_photo <> '') AS has_vehicle_photo`;
 function publicDriverLight(d, stats) {
   if (!d) return null;
   const st = stats || { services_done: 0, taxi_runs_total: 0, taxi_runs_today: 0 };
+  const eff = driverEffectiveOnline(d); // v1.10.10: presencia efectiva
   return { id: d.id, name: d.name, phone: d.phone, vehicle: d.vehicle, unit: d.unit,
-    online: d.online, plan: d.plan, subscription_until: d.subscription_until,
+    online: eff ? 1 : 0, effective_online: eff, last_seen_at: d.last_seen_at || null,
+    plan: d.plan, subscription_until: d.subscription_until,
     subscription_start: d.subscription_start != null ? d.subscription_start : null,
     is_blocked: d.is_blocked, block_reason: d.block_reason, blocked_at: d.blocked_at,
     status: d.status, reject_reason: d.reject_reason != null ? d.reject_reason : null,
@@ -1685,6 +1742,8 @@ function checkAppointmentReminders() {
 setInterval(checkAppointmentReminders, 60 * 1000);
 expireStaleRequests(); // v1.10.8: al arrancar vencen las viejas (p. ej. pruebas de horas)
 setInterval(expireStaleRequests, 60 * 1000);
+expireStaleDriverPresence(); // v1.10.10: al arrancar se apagan los choferes vencidos sin servicio activo
+setInterval(expireStaleDriverPresence, 60 * 1000);
 
 // v1.4.76 (arreglo del crash de Railway 2026-11-25): los ids que llegan
 // del cliente (query o body) se validan ANTES de atarlos a un `?` de
@@ -1773,7 +1832,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.9' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.10' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -1872,6 +1931,7 @@ async function api(req, res, pathname) {
     return send(res, 200, { ok: true, driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(driver_id)) });
   }
   if (pathname === '/api/drivers') {
+    expireStaleDriverPresence(); // v1.10.10: online efectivo en la lista
     return send(res, 200, { ok: true, drivers: db.prepare('SELECT * FROM drivers ORDER BY id DESC').all().map(publicDriver) });
   }
   if (pathname === '/api/passengers') {
@@ -1885,8 +1945,44 @@ async function api(req, res, pathname) {
     if (d.is_blocked) return send(res, 403, { ok: false, error: blockedMsg(d) });
     if (d.status !== 'aprobado') return send(res, 403, { ok: false, error: 'Tu registro de chofer está pendiente de aprobación por el administrador de SanFerGo. Aún no puedes ponerte en línea.' });
     if (online && !driverComplete(d)) return send(res, 400, { ok: false, error: 'Completa tu registro: falta tu foto o la foto de tu mototaxi/moto.' });
-    db.prepare('UPDATE drivers SET online=? WHERE id=?').run(online ? 1 : 0, driver_id);
+    // v1.10.10: encender por la ruta vieja también sella el latido,
+    // para que el cliente viejo no nazca vencido.
+    if (online) db.prepare(`UPDATE drivers SET online=1, last_seen_at=datetime('now') WHERE id=?`).run(driver_id);
+    else db.prepare('UPDATE drivers SET online=0 WHERE id=?').run(driver_id);
     return send(res, 200, { ok: true, driver: publicDriver(db.prepare('SELECT * FROM drivers WHERE id=?').get(driver_id)) });
+  }
+  // v1.10.10: presencia del chofer (contrato web+nativa, ver helpers).
+  // El chofer sale de la cuenta (token), nadie mueve la presencia de otro.
+  if (pathname === '/api/driver-presence') {
+    const a = accountFromToken(body.token);
+    if (!a || !a.driver_id) return send(res, 403, { ok: false, error: 'Inicia sesión como chofer.' });
+    let d = db.prepare('SELECT * FROM drivers WHERE id=?').get(a.driver_id);
+    if (!d) return send(res, 404, { ok: false, error: 'Conductor no encontrado.' });
+    const want = body.online;
+    if (want === true || want === 1 || want === '1') {
+      // Entrar a modo chofer/Recibir Viajes o encender a mano: mismas
+      // reglas que /api/set-driver-online.
+      if (d.is_blocked) return send(res, 403, { ok: false, error: blockedMsg(d) });
+      if (d.status !== 'aprobado') return send(res, 403, { ok: false, error: 'Tu registro de chofer está pendiente de aprobación por el administrador de SanFerGo. Aún no puedes ponerte en línea.' });
+      if (!driverComplete(d)) return send(res, 400, { ok: false, error: 'Completa tu registro: falta tu foto o la foto de tu mototaxi/moto.' });
+      db.prepare(`UPDATE drivers SET online=1, last_seen_at=datetime('now') WHERE id=?`).run(d.id);
+    } else if (want === false || want === 0 || want === '0') {
+      // Apagado manual: bandera 0; el latido no se toca y ningún latido
+      // posterior lo resucita (solo re-entrar a modo chofer/encender).
+      db.prepare('UPDATE drivers SET online=0 WHERE id=?').run(d.id);
+    } else if (want === undefined || want === null) {
+      // Solo latido: primero vence a los de >1 h sin servicio activo
+      // (así volver a la app tras 2 h en pantallas de pasajero NO
+      // resucita), y refresca el latido solo si la bandera sigue en 1.
+      expireStaleDriverPresence();
+      d = db.prepare('SELECT * FROM drivers WHERE id=?').get(d.id);
+      if (d.online) db.prepare(`UPDATE drivers SET last_seen_at=datetime('now') WHERE id=?`).run(d.id);
+    } else {
+      return send(res, 400, { ok: false, error: 'online debe ser true, false o venir vacío (latido).' });
+    }
+    d = db.prepare('SELECT * FROM drivers WHERE id=?').get(d.id);
+    const eff = driverEffectiveOnline(d);
+    return send(res, 200, { ok: true, online: eff, effective_online: eff, last_seen_at: d.last_seen_at || null });
   }
   if (pathname === '/api/taxi-run') {
     // v1.4.66: registrar un recorrido de taxímetro terminado (para la
@@ -2035,6 +2131,7 @@ async function api(req, res, pathname) {
     const a = accountFromToken(q.get('token') || body.token);
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
     expireStaleRequests(); // las vencidas a los 15 min ya no salen en espera
+    expireStaleDriverPresence(); // v1.10.10: el selector marca efectivo
     const rows = db.prepare(`SELECT r.id, r.kind, r.passenger_name, r.origin_zone, r.origin_detail,
       r.dest_zone, r.dest_detail, r.description, r.recipient_name, r.price, r.final_price,
       r.distance_km, r.eta_minutes, r.vehicle, r.created_at, p.name AS _pname
@@ -2047,10 +2144,12 @@ async function api(req, res, pathname) {
     const waiting = rows.map(r => { const { _pname, ...rest } = r;
       return { ...rest, passenger_name: r.passenger_name || _pname || 'Pasajero',
         sent_at: r.created_at, notices: byReq[r.id] || [] }; });
-    const drivers = db.prepare(`SELECT id, name, phone, unit, vehicle, online FROM drivers
+    const drivers = db.prepare(`SELECT id, name, phone, unit, vehicle, online, last_seen_at FROM drivers
       WHERE status='aprobado' AND COALESCE(is_blocked,0)=0
-      ORDER BY COALESCE(online,0) DESC, name ASC`).all()
-      .map(d => ({ ...d, online: !!d.online }));
+      ORDER BY name ASC`).all()
+      .map(d => { const eff = driverEffectiveOnline(d);
+        return { ...d, online: eff, effective_online: eff, last_seen_at: d.last_seen_at || null }; })
+      .sort((x, y) => (y.effective_online - x.effective_online) || String(x.name).localeCompare(String(y.name))); // v1.10.10: en línea (efectivo) primero
     return send(res, 200, { ok: true, waiting, drivers });
   }
   // Marca que el supervisor ya le avisó a ese chofer por esa solicitud
@@ -2279,6 +2378,7 @@ async function api(req, res, pathname) {
     if (a.status === 'suspendido') return send(res, 403, { ok: false, error: suspendedMessage(a) });
     if (a.status === 'bloqueado') return send(res, 403, { ok: false, error: 'Tu cuenta está bloqueada. Contacta al administrador.' });
     const passenger = a.passenger_id ? db.prepare('SELECT * FROM passengers WHERE id=?').get(a.passenger_id) : null;
+    if (a.driver_id) expireStaleDriverPresence(); // v1.10.10: arranque con presencia efectiva
     const driver = a.driver_id ? db.prepare('SELECT * FROM drivers WHERE id=?').get(a.driver_id) : null;
     const promoMe = promoCreditsPayload(a.id); // v1.10.4
     return send(res, 200, { ok: true, account: publicAccount(a), passenger, driver: driver ? publicDriver(driver) : null, negocios_locked: negociosLocked(), mandados_locked: mandadosLocked(), referral_enabled: referralPromoEnabled(), promo_credits: promoMe.credits, promo_used_count: promoMe.used_count });
@@ -3804,6 +3904,7 @@ async function api(req, res, pathname) {
   if (pathname === '/api/admin-drivers') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    expireStaleDriverPresence(); // v1.10.10: 🟢/⚪ efectivo en Administrar choferes
     // v1.10.5: ligero (fotos por /api/admin/driver-photos), stats y
     // reclamos en lote, q + paginado opcional (sin limit, todos).
     const pg = adminPageParams(q, body, null);
@@ -4362,7 +4463,9 @@ async function api(req, res, pathname) {
     if (d.is_blocked) return send(res, 403, { ok: false, error: blockedMsg(d) });
     if (d.status !== 'aprobado') return send(res, 403, { ok: false, error: 'Tu registro de chofer está pendiente de aprobación por el administrador de SanFerGo.' });
     if (r.status !== 'buscando') return send(res, 400, { ok: false, error: 'Esta solicitud ya no está buscando conductor.' });
-    if (!d.online) return send(res, 400, { ok: false, error: 'Ponte en línea para responder solicitudes.' });
+    expireStaleDriverPresence(); // v1.10.10: vencido >1 h ya no responde
+    if (!driverEffectiveOnline(d)) return send(res, 400, { ok: false, error: 'Ponte en línea para responder solicitudes.' });
+    db.prepare(`UPDATE drivers SET last_seen_at=datetime('now') WHERE id=?`).run(d.id); // responder es estar presente
     if (!driverComplete(d)) return send(res, 400, { ok: false, error: 'Completa tu registro con tus fotos para responder.' });
     if (r.kind === 'viaje' && d.vehicle !== 'mototaxi') return send(res, 400, { ok: false, error: 'Los viajes son solo en mototaxi.' });
     if (r.vehicle && d.vehicle !== r.vehicle) return send(res, 400, { ok: false, error: r.vehicle === 'moto' ? 'Este mandado es para moto.' : 'Este servicio es para mototaxi.' });
