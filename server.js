@@ -452,6 +452,10 @@ addCol('business_appointments', 'duration_minutes', 'INTEGER');
 // hora antes (checkAppointmentReminders). 0 = aún no enviado.
 addCol('business_appointments', 'reminder_day_sent', 'INTEGER DEFAULT 0');
 addCol('business_appointments', 'reminder_30min_sent', 'INTEGER DEFAULT 0');
+// v1.10.13: la cita se puede agendar con el negocio cerrado AHORA
+// (para un horario futuro); esta marca guarda que se envió cerrado
+// para decirle a la clienta que se confirmará cuando abra.
+addCol('business_appointments', 'booked_while_closed', 'INTEGER DEFAULT 0');
 addCol('businesses', 'category', 'TEXT');
 addCol('businesses', 'colony', 'TEXT');
 addCol('businesses', 'schedule', 'TEXT');
@@ -765,6 +769,18 @@ const BIZ_CAT_TYPE = {'Panadería':'entrega','Comida':'entrega','Tienda / Abarro
 const BIZ_CAT_STYLE = {'Uñas':'unas','Pestañas':'unas','Belleza':'unas','Peluquería / Barbería':'citas','Taller / Mecánico':'citas','Gimnasio':'citas'};
 function bizTypeForCatSrv(c){ return BIZ_CAT_TYPE[c] || null; }
 function bizStyleForCatSrv(c){ const t = bizTypeForCatSrv(c); return BIZ_CAT_STYLE[c] || (t==='entrega' ? 'restaurante' : t==='citas' ? 'citas' : 'bazar'); }
+// v1.10.13 (usuario, 2026-12-11: Saborcito corazón quedó en "Otro" =
+// catálogo y no le salía "Ver Menú y Ordenar"): cambiar la categoría
+// recalcula tipo y estilo con el mismo mapa del registro, sin tocar
+// productos, servicios, apartados ni anuncios.
+function bizApplyCategory(b, category){
+  const cat = String(category || '').trim();
+  const type = bizTypeForCatSrv(cat);
+  if(!type) return null;
+  db.prepare('UPDATE businesses SET category=?, type=?, style=? WHERE id=?')
+    .run(cat, type, bizStyleForCatSrv(cat), b.id);
+  return db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id);
+}
 const BIZ_STYLES = ['restaurante', 'bazar', 'citas', 'unas']; // v1.7.4: estilos del perfil (NULL = diseño genérico actual)
 function bizStyleOrNull(v){ const s = String(v || '').trim(); return BIZ_STYLES.includes(s) ? s : null; }
 const BIZ_TONES = ['rosa', 'verde', 'azul', 'morado', 'naranja', 'rojo', 'dorado', 'negro']; // v1.8.6: tonos elegibles del perfil de citas/uñas
@@ -1859,7 +1875,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.12' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.13' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2206,6 +2222,20 @@ async function api(req, res, pathname) {
       ON CONFLICT(business_id) DO UPDATE SET notified_at=datetime('now')`).run(bid);
     const row = db.prepare('SELECT notified_at FROM admin_business_wa_notices WHERE business_id=?').get(bid);
     return send(res, 200, { ok: true, business_id: bid, notified_at: row.notified_at });
+  }
+
+  // Cambiar la categoría de un negocio desde el panel admin
+  // (v1.10.13): recalcula tipo/estilo; productos y demás se quedan.
+  if (pathname === '/api/admin/set-business-category') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    const updated = bizApplyCategory(b, body.category);
+    if (!updated) return send(res, 400, { ok: false, error: 'Elige una categoría válida.' });
+    return send(res, 200, { ok: true, business: publicBusiness(updated),
+      message: 'Categoría actualizada a ' + updated.category + '.' });
   }
 
   // ---- Cuentas e inicio de sesión ----
@@ -3062,7 +3092,14 @@ async function api(req, res, pathname) {
     if (body.delivery_fee != null && Number.isFinite(Number(body.delivery_fee))) fee = Math.max(20, Math.round(Number(body.delivery_fee) / 5) * 5);
     // v1.7.4: cambiar el estilo del perfil (solo valores válidos; un
     // valor inválido deja el estilo que ya tenía).
-    const style = body.style != null ? (bizStyleOrNull(body.style) || b.style) : b.style;
+    let style = body.style != null ? (bizStyleOrNull(body.style) || b.style) : b.style;
+    // v1.10.13: si la dueña cambia la categoría en su ficha, el tipo
+    // y el estilo se recalculan (Otro→Comida = entrega/restaurante,
+    // con pedidos). Misma categoría = se respeta el estilo elegido.
+    const newCategory = body.category != null ? String(body.category).trim() : b.category;
+    const catType = (newCategory && newCategory !== b.category) ? bizTypeForCatSrv(newCategory) : null;
+    const newType = catType || b.type;
+    if(catType) style = bizStyleForCatSrv(newCategory);
     // v1.8.6: tono del perfil (solo valores de la paleta; un valor
     // inválido deja el tono que ya tenía). Viaja en publicBusiness
     // (spread de la fila), así la lista y la ficha lo traen.
@@ -3096,13 +3133,13 @@ async function api(req, res, pathname) {
         }
       }
     }
-    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, open_manual_at=?, category=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=?, lat=?, lng=? WHERE id=?`).run(
+    db.prepare(`UPDATE businesses SET name=?, description=?, whatsapp=?, photo=?, logo=?, open=?, open_manual_at=?, category=?, type=?, colony=?, schedule=?, delivery_fee=?, style=?, accent_color=?, lat=?, lng=? WHERE id=?`).run(
       String(body.name || b.name).trim(), body.description != null ? String(body.description).trim() : b.description,
       body.whatsapp != null ? String(body.whatsapp).trim() : b.whatsapp,
       body.photo != null ? body.photo : b.photo,
       body.logo != null ? body.logo : b.logo,
       nextOpen, openManualAt,
-      body.category != null ? String(body.category).trim() : b.category,
+      newCategory, newType,
       body.colony != null ? String(body.colony).trim() : b.colony,
       body.schedule != null ? String(body.schedule).trim() : b.schedule,
       fee, style, accentColor, bizLat, bizLng, body.business_id);
@@ -3699,7 +3736,12 @@ async function api(req, res, pathname) {
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b || b.status !== 'activo') return send(res, 404, { ok: false, error: 'Negocio no encontrado o no activo.' });
     if (b.type !== 'citas') return send(res, 400, { ok: false, error: 'Este negocio no agenda citas.' });
-    if (!bizEffectiveOpen(b)) return send(res, 400, { ok: false, error: 'El negocio está cerrado por ahora.' }); // v1.9.1: abierto EFECTIVO (horario + override), no el crudo
+    // v1.10.13 (usuario, 2026-12-11): con el negocio cerrado AHORA
+    // (fuera de horario o cierre manual) SÍ se puede agendar una cita
+    // futura dentro de su horario; solo se marca para avisar que se
+    // confirmará cuando abra. Los pedidos de restaurante conservan
+    // su guarda de cerrado en /api/create-order.
+    const bookedWhileClosed = bizEffectiveOpen(b) ? 0 : 1;
     if (!businessIsPremium(b) && businessMonthCount(b.id) >= FREE_BIZ_MAX_MONTHLY) return send(res, 400, { ok: false, error: `Este negocio llegó a sus ${FREE_BIZ_MAX_MONTHLY} pedidos/citas gratis del mes. Activa el paquete Premium ($100 al mes) para citas ilimitadas.` });
     // v1.8.3 (wizard): VARIOS servicios en una sola cita. service_ids
     // (array) o service_id (uno solo, compat). service_id queda como el
@@ -3720,6 +3762,14 @@ async function api(req, res, pathname) {
     }
     const date = String(body.date || '').trim(), time = String(body.time || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return send(res, 400, { ok: false, error: 'Elige el día (AAAA-MM-DD) y la hora (HH:MM) de tu cita.' });
+    // v1.10.13: horario pasado no se agenda (hora de Chiapas, UTC-6).
+    const [yy, mo, dd] = date.split('-').map(Number);
+    const [hh, mi] = time.split(':').map(Number);
+    const slotMs = Date.UTC(yy, mo - 1, dd, hh, mi) + 6 * 3600 * 1000;
+    const slotCheck = new Date(slotMs - 6 * 3600 * 1000);
+    if (slotCheck.getUTCFullYear() !== yy || slotCheck.getUTCMonth() !== mo - 1 || slotCheck.getUTCDate() !== dd || hh > 23 || mi > 59)
+      return send(res, 400, { ok: false, error: 'Elige un día y una hora válidos para tu cita.' });
+    if (slotMs <= Date.now()) return send(res, 400, { ok: false, error: 'Esa hora ya pasó. Elige otra hora.' });
     // Sin encimes: solape real de intervalos [inicio, inicio+duración).
     const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
     const newStart = toMin(time), newDur = svcs.reduce((n,sv)=> n + ((sv.duration_minutes != null ? sv.duration_minutes : 60) || 60), 0), newEnd = newStart + newDur;
@@ -3733,15 +3783,16 @@ async function api(req, res, pathname) {
       return newStart < e2 && s2 < newEnd;
     });
     if (clash) return send(res, 400, { ok: false, error: 'Esa hora se cruza con otra cita de este negocio. Elige otra hora.' });
-    const r = db.prepare(`INSERT INTO business_appointments (business_id, service_id, account_id, client_name, client_phone, date, time, duration_minutes, status)
-      VALUES (?,?,?,?,?,?,?,?, 'reservada')`).run(b.id, svcs[0].id, a ? a.id : null, String(body.client_name || (a && a.name) || '').trim(), String(body.client_phone || (a && a.phone) || '').trim(), date, time, newDur);
+    const r = db.prepare(`INSERT INTO business_appointments (business_id, service_id, account_id, client_name, client_phone, date, time, duration_minutes, booked_while_closed, status)
+      VALUES (?,?,?,?,?,?,?,?,?, 'reservada')`).run(b.id, svcs[0].id, a ? a.id : null, String(body.client_name || (a && a.name) || '').trim(), String(body.client_phone || (a && a.phone) || '').trim(), date, time, newDur, bookedWhileClosed);
     const apptId = r.lastInsertRowid;
     for (const sv of svcs) db.prepare(`INSERT OR IGNORE INTO appointment_services (appointment_id, service_id) VALUES (?,?)`).run(apptId, sv.id);
     const appt = db.prepare('SELECT * FROM business_appointments WHERE id=?').get(apptId);
     appt.services = svcs.map(sv=>({ id: sv.id, name: sv.name, price: sv.price, duration_minutes: (sv.duration_minutes != null ? sv.duration_minutes : 60) || 60 }));
     appt.total_price = totalPrice;
     appt.total_duration = newDur;
-    return send(res, 200, { ok: true, appointment: appt });
+    return send(res, 200, { ok: true, appointment: appt, booked_while_closed: bookedWhileClosed,
+      message: bookedWhileClosed ? '✅ Tu cita se envió. Se confirmará cuando abra el negocio.' : null });
   }
   // v1.8.3 (wizard): huecos ocupados de un día, para pintar las horas
   // en gris en el paso 2. Público, sin nombres ni teléfonos: solo hora
