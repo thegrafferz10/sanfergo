@@ -575,6 +575,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS admin_wa_notices (
 db.exec(`CREATE TABLE IF NOT EXISTS admin_business_wa_notices (
   business_id INTEGER PRIMARY KEY,
   notified_at TEXT DEFAULT (datetime('now')))`);
+// v1.10.22: "¿Tienes prisa? Notifica a un chofer ahora mismo" — el
+// pasajero en espera le manda WhatsApp a mano a un chofer de la lista
+// de 5. Solo registro por solicitud+chofer para el estado "avisado" y
+// el cooldown de 5 min; el mensaje lo manda el pasajero desde su
+// WhatsApp (nada se envía solo).
+db.exec(`CREATE TABLE IF NOT EXISTS passenger_wa_notices (
+  request_id INTEGER NOT NULL, driver_id INTEGER NOT NULL,
+  notified_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY(request_id, driver_id))`);
 // v1.10.5: índices para las listas del admin (y consultas frecuentes).
 // CREATE INDEX IF NOT EXISTS: en bases viejas se crean al arrancar, en
 // las nuevas ya existen y no pasa nada. Van DESPUÉS de los addCol para
@@ -1983,7 +1992,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.21' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.22' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2317,6 +2326,82 @@ async function api(req, res, pathname) {
     const row = db.prepare('SELECT notified_at FROM admin_wa_notices WHERE request_id=? AND driver_id=?').get(rid, did);
     return send(res, 200, { ok: true, request_id: rid, driver_id: did, notified_at: row.notified_at });
   }
+  // ---- ¿Tienes prisa? (v1.10.22): el pasajero en espera ve 5 choferes
+  // y le manda WhatsApp a mano al que quiera. El chofer del dueño
+  // (ownerDriverId) SIEMPRE va primero; después en línea efectivo y
+  // luego los demás. Solo choferes aprobados, no bloqueados y del
+  // vehículo del servicio (viaje = mototaxi; mandado = el pedido).
+  // El teléfono va porque el botón abre WhatsApp del pasajero.
+  const HURRY_COOLDOWN_MS = 5 * 60 * 1000;
+  function hurryRequest(reqId, passengerId, token) {
+    expireStaleRequests();
+    const r = db.prepare('SELECT * FROM requests WHERE id=?').get(reqId);
+    if (!r) return { error: [404, 'Esa solicitud ya no existe.'] };
+    const a = token ? accountFromToken(token) : null;
+    const pid = a && a.passenger_id ? a.passenger_id : Number(passengerId);
+    if (!pid || r.passenger_id !== pid) return { error: [403, 'Esa solicitud no es tuya.'] };
+    if (r.status !== 'buscando') return { error: [400, 'Esa solicitud ya no está buscando chofer.'] };
+    return { r };
+  }
+  if (pathname === '/api/request-drivers') {
+    const got = hurryRequest(Number(q.get('request_id')), q.get('passenger_id'), q.get('token'));
+    if (got.error) return send(res, got.error[0], { ok: false, error: got.error[1] });
+    const r = got.r;
+    expireStaleDriverPresence();
+    const vehicle = r.kind === 'viaje' ? 'mototaxi' : (r.vehicle || null);
+    const ownerId = ownerDriverId();
+    const notices = {};
+    for (const n of db.prepare('SELECT driver_id, notified_at FROM passenger_wa_notices WHERE request_id=?').all(r.id))
+      notices[n.driver_id] = n.notified_at;
+    const now = Date.now();
+    const drivers = db.prepare(`SELECT id, name, phone, unit, vehicle, online, last_seen_at, selfie
+      FROM drivers WHERE status='aprobado' AND COALESCE(is_blocked,0)=0
+      ${vehicle ? 'AND vehicle=?' : ''} ORDER BY name ASC`).all(...(vehicle ? [vehicle] : []))
+      .map(d => {
+        const eff = driverEffectiveOnline(d);
+        const notifiedAt = notices[d.id] || null;
+        const leftMs = notifiedAt ? HURRY_COOLDOWN_MS - (now - parseDbTimeMs(notifiedAt)) : 0;
+        return { id: d.id, name: d.name, phone: d.phone, unit: d.unit, vehicle: d.vehicle,
+          photo: d.selfie || null, online: eff, effective_online: eff,
+          is_owner: ownerId != null && d.id === ownerId,
+          services_done: driverServicesTotal(d.id),
+          notified_at: notifiedAt,
+          cooldown_seconds: leftMs > 0 ? Math.ceil(leftMs / 1000) : 0 };
+      })
+      .sort((x, y) => (y.is_owner - x.is_owner) || (y.effective_online - x.effective_online)
+        || (y.services_done - x.services_done) || String(x.name).localeCompare(String(y.name)))
+      .slice(0, 5);
+    return send(res, 200, { ok: true, drivers, cooldown_minutes: HURRY_COOLDOWN_MS / 60000 });
+  }
+  // Registra el aviso de prisa (antes de abrir WhatsApp). Cooldown de
+  // 5 min por solicitud+chofer: si sigue corriendo, 429 con los
+  // segundos que faltan y el cliente NO abre WhatsApp otra vez.
+  if (pathname === '/api/request-driver-notify') {
+    const got = hurryRequest(Number(body.request_id), body.passenger_id, body.token);
+    if (got.error) return send(res, got.error[0], { ok: false, error: got.error[1] });
+    const did = Number(body.driver_id);
+    const d = db.prepare(`SELECT id, vehicle FROM drivers
+      WHERE id=? AND status='aprobado' AND COALESCE(is_blocked,0)=0`).get(did);
+    if (!d) return send(res, 404, { ok: false, error: 'Ese chofer ya no está disponible.' });
+    const vehicle = got.r.kind === 'viaje' ? 'mototaxi' : (got.r.vehicle || null);
+    if (vehicle && d.vehicle !== vehicle)
+      return send(res, 400, { ok: false, error: 'Ese chofer no hace este servicio.' });
+    const prev = db.prepare('SELECT notified_at FROM passenger_wa_notices WHERE request_id=? AND driver_id=?')
+      .get(got.r.id, did);
+    if (prev) {
+      const leftMs = HURRY_COOLDOWN_MS - (Date.now() - parseDbTimeMs(prev.notified_at));
+      if (leftMs > 0) return send(res, 429, { ok: false,
+        error: 'Ya le avisaste a este chofer. Espera unos minutos para volver a avisarle.',
+        notified_at: prev.notified_at, cooldown_seconds: Math.ceil(leftMs / 1000) });
+    }
+    db.prepare(`INSERT INTO passenger_wa_notices (request_id, driver_id) VALUES (?,?)
+      ON CONFLICT(request_id, driver_id) DO UPDATE SET notified_at=datetime('now')`).run(got.r.id, did);
+    const row = db.prepare('SELECT notified_at FROM passenger_wa_notices WHERE request_id=? AND driver_id=?')
+      .get(got.r.id, did);
+    return send(res, 200, { ok: true, request_id: got.r.id, driver_id: did,
+      notified_at: row.notified_at, cooldown_seconds: HURRY_COOLDOWN_MS / 1000 });
+  }
+
   // Marca que el admin ya le mandó el WhatsApp de bienvenida/colaboración
   // al dueño de ese negocio (v1.10.12). No manda nada: solo el registro
   // "✅ mensaje enviado HH:MM" de la tarjeta en Administrar negocios.
