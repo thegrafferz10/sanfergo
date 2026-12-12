@@ -487,6 +487,24 @@ try { db.exec(`INSERT OR IGNORE INTO business_collections (business_id, name)
   SELECT business_id, TRIM(section) FROM business_products
   WHERE section IS NOT NULL AND TRIM(section) <> ''
   GROUP BY business_id, TRIM(section)`); } catch (e) { /* tabla nueva en bases viejas */ }
+// v1.10.16 (una sola vez): anuncios del ADMIN guardados con el
+// centinela '__no_home' por clientes viejos sin casilla Inicio (la
+// vertical de Valmar subida desde el panel) vuelven a rotar en
+// Inicio. Solo filas sin enlace en business_ads (las de la dueña no
+// se tocan) y solo esta vez: si el admin lo apaga con el cliente
+// nuevo (home_explicit), queda apagado.
+try {
+  const migHome16 = db.prepare(`SELECT value FROM admin_state WHERE key='mig_home_admin_ads_11016'`).get();
+  if (!migHome16) {
+    const rowsMig16 = db.prepare(`SELECT id, entries FROM ads WHERE entries LIKE '%__no_home%'
+      AND id NOT IN (SELECT ads_id FROM business_ads WHERE ads_id IS NOT NULL)`).all();
+    for (const rMig16 of rowsMig16) {
+      try { const eMig16 = JSON.parse(rMig16.entries || '[]').filter(x => x !== '__no_home');
+        db.prepare('UPDATE ads SET entries=? WHERE id=?').run(JSON.stringify(eMig16), rMig16.id); } catch (e) {}
+    }
+    db.prepare(`INSERT OR REPLACE INTO admin_state (key, value) VALUES ('mig_home_admin_ads_11016', '1')`).run();
+  }
+} catch (e) { /* base vieja sin admin_state/ads todavía */ }
 addCol('business_orders', 'delivery_zone', 'TEXT');
 addCol('business_orders', 'delivery_address', 'TEXT');
 addCol('business_orders', 'payment_method', 'TEXT');
@@ -1876,7 +1894,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.15' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.16' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2550,9 +2568,13 @@ async function api(req, res, pathname) {
       } } catch (e) {}
     return AD_ENTRIES.slice(); // anuncios viejos (sin entradas): rotan en todas
   }
-  function storedAdEntries(entries) {
+  // v1.10.16: '__no_home' SOLO si el cliente nuevo lo apagó a
+  // propósito (home_explicit). Un cliente viejo (sin casilla Inicio)
+  // mandaba viajes/negocios/mandados y eso NO era apagar Inicio: se
+  // guarda sin centinela y adEntries le enciende home por defecto.
+  function storedAdEntries(entries, explicitNoHome) {
     const clean = (Array.isArray(entries) ? entries : []).filter(x => AD_ENTRIES.includes(String(x)));
-    if (!clean.includes('home')) clean.push('__no_home');
+    if (!clean.includes('home') && explicitNoHome !== false) clean.push('__no_home');
     return JSON.stringify(clean);
   }
   // v1.10.7: contrato de medios de un anuncio app-wide (tabla ads).
@@ -2584,7 +2606,7 @@ async function api(req, res, pathname) {
       image: vertical || horizontal, banner_image: horizontal,
       vertical_image: vertical, horizontal_image: horizontal,
       carousel_image: horizontal, entry_image: vertical,
-      home_image: a.format === 'vertical' ? vertical : null,
+      home_image: (a.format === 'vertical' || !a.format) ? vertical : null, // v1.10.16: vertical del admin nace con format NULL
       video: a.video || null, video_poster: vertical,
       has_image: !!(vertical || horizontal), has_banner_image: !!horizontal,
       has_video: !!a.video,
@@ -2637,7 +2659,8 @@ async function api(req, res, pathname) {
     const surface = String(q.get('surface') || '');
     let ads = db.prepare('SELECT * FROM ads WHERE active=1 ORDER BY id DESC').all().filter(adVisibleAppWide).map(adWithBusiness);
     if (surface === 'carousel') ads = ads.filter(a => a.carousel_image).map(a => ({ ...a, image: a.carousel_image, vertical_image: null, entry_image: null, home_image: null, video: null, video_poster: null }));
-    else if (surface === 'home') ads = ads.filter(a => a.home_image && a.business_id).map(a => ({ ...a, banner_image: null, horizontal_image: null, carousel_image: null, video: null }));
+    // v1.10.16: surface=home también trae verticales del admin (sin business_id)
+    else if (surface === 'home') ads = ads.filter(a => a.home_image && adEntries(a).includes('home')).map(a => ({ ...a, banner_image: null, horizontal_image: null, carousel_image: null, video: null }));
     else if (surface === 'entry') ads = ads.filter(a => a.entry_image).map(a => ({ ...a, banner_image: null, horizontal_image: null, carousel_image: null, video: null }));
     return send(res, 200, { ok: true, ads });
   }
@@ -2680,8 +2703,16 @@ async function api(req, res, pathname) {
       // guardaron solo viajes/negocios/mandados y también deben salir
       // en Inicio, como salían en la tarjeta. Sin vertical Premium:
       // ad=null y no hay popup.
+      // v1.10.16 (usuario 2026-12-11 22:58): el flotante de Inicio no
+      // rotaba — solo salía la pizza. Causa: el filtro exigía
+      // business_id y format='vertical', y la vertical subida por el
+      // ADMIN (Valmar) nace sin negocio o con format NULL, así que el
+      // pool quedaba en 1. Ahora Inicio admite verticales del admin
+      // (libres o vinculadas, legacy con home por defecto vía
+      // adEntries) y de negocios Premium; el Free sigue fuera por
+      // adVisibleAppWide y el '__no_home' explícito se respeta.
       .filter(a => entry === 'home'
-        ? (a.format === 'vertical' && a.image && a.business_id && adEntries(a).includes('home') && adVisibleAppWide(a))
+        ? ((a.format === 'vertical' || !a.format) && a.image && adEntries(a).includes('home') && adVisibleAppWide(a))
         : (a.image && adEntries(a).includes(entry) && adVisibleAppWide(a))).map(adWithBusiness);
     if (!all.length) return send(res, 200, { ok: true, ad: null });
     // Sorteo AL AZAR entre TODOS los anuncios activos de esta entrada, sin
@@ -2747,12 +2778,12 @@ async function api(req, res, pathname) {
       const prev = db.prepare('SELECT * FROM ads WHERE business_id=? ORDER BY id DESC LIMIT 1').get(businessId);
       if (prev) {
         if (slot === 'panel') db.prepare('UPDATE ads SET banner_image=? WHERE id=?').run(body.image, prev.id);
-        else db.prepare('UPDATE ads SET image=?, entries=? WHERE id=?').run(body.image, storedAdEntries(entries), prev.id);
+        else db.prepare('UPDATE ads SET image=?, entries=? WHERE id=?').run(body.image, storedAdEntries(entries, body.home_explicit === true), prev.id);
         return send(res, 200, { ok: true, ad: adWithBusiness(db.prepare('SELECT * FROM ads WHERE id=?').get(prev.id)) });
       }
     }
     const r = db.prepare('INSERT INTO ads (title, text, image, banner_image, business_id, label, entries, active) VALUES (?,?,?,?,?,?,?,1)')
-      .run(label, null, slot === 'panel' ? null : body.image, slot === 'panel' ? body.image : null, businessId, label, storedAdEntries(entries));
+      .run(label, null, slot === 'panel' ? null : body.image, slot === 'panel' ? body.image : null, businessId, label, storedAdEntries(entries, slot === 'panel' ? true : body.home_explicit === true));
     return send(res, 200, { ok: true, ad: adWithBusiness(db.prepare('SELECT * FROM ads WHERE id=?').get(r.lastInsertRowid)) });
   }
   if (pathname === '/api/set-ad-active') {
@@ -3548,7 +3579,7 @@ async function api(req, res, pathname) {
       const clean = body.entries.filter(x => AD_ENTRIES.includes(String(x)));
       if (clean.length) bizEntries = clean;
     }
-    const r = db.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status, entries) VALUES (?,?,?,?,?,'propio','aprobado',?)`).run(b.id, image, video, text, format, storedAdEntries(bizEntries));
+    const r = db.prepare(`INSERT INTO business_ads (business_id, image, video, text, format, scope, status, entries) VALUES (?,?,?,?,?,'propio','aprobado',?)`).run(b.id, image, video, text, format, storedAdEntries(bizEntries, format === 'vertical' ? body.home_explicit === true : true));
     const ad = db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid);
     // (v1.6.8) Si el negocio ya es Premium, el anuncio sale en toda la
     // app desde ahorita, sin esperar nada.
