@@ -749,7 +749,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.17'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.18'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -8025,9 +8025,29 @@ function adCard(a){
     + (hasF?'<div class="muted">Vertical · flotante</div>'+adminImgTag('ad-image-'+a.id, a.image || ph.image, 'admin-photo-ph', 'min-height:160px;background:#e5e7eb'):'')
     + (hasP?'<div class="muted">Horizontal · panel</div>'+adminImgTag('ad-banner-'+a.id, a.banner_image || ph.banner_image, 'admin-photo-ph', 'min-height:90px;background:#e5e7eb'):'')
     + '<b>'+esc(a.business_name || a.label || a.title || 'Anuncio')+'</b>'
-    + '<p class="muted mt">'+(a.business_id ? 'De un negocio · ' : 'Libre · ')+place+(hasF ? ' · Rota en: '+((a.entries||['viajes','negocios','mandados']).join(', ')) : '')+'</p>'
+    + '<p class="muted mt">'+((a.business_id || a.is_business_ad) ? 'De un negocio · ' : 'Libre · ')+place+'</p>'
+    + (hasF ? adEntriesChecksHtml(a) : '')
     + '<div class="btnrow"><button class="btn small '+(a.active?'':'ghost')+'" onclick="setAdActive('+a.id+', '+(a.active?0:1)+')">'+(a.active?'Ocultar':'Mostrar')+'</button>'
     + '<button class="btn danger small" onclick="deleteAd('+a.id+')">Borrar</button></div></div>';
+}
+/* v1.10.18: casillas dónde aparece cada anuncio, en su tarjeta del
+   panel; se guarda al instante. Negocio: sin Inicio. */
+function adEntriesChecksHtml(a){
+  const isBiz = !!(a.business_id || a.is_business_ad);
+  const cur = a.entries || ['viajes','negocios','mandados'];
+  const chk = (e,label)=>'<label class="chk ad-entry"><input type="checkbox" data-entry="'+e+'"'+(cur.includes(e)?' checked':'')+' onchange="setAdEntries('+a.id+')"><span><b>'+label+'</b></span></label>';
+  return '<div id="ad-entries-'+a.id+'"><label class="mt">¿Dónde aparece?</label>'
+    + (isBiz ? '<p class="muted mt">Los anuncios de negocios no salen en Inicio.</p>' : chk('home','Inicio'))
+    + chk('viajes','Viajes') + chk('negocios','Negocios') + chk('mandados','Mandados') + '</div>';
+}
+async function setAdEntries(id){
+  const box = document.getElementById('ad-entries-'+id); if(!box) return;
+  const entries = [...box.querySelectorAll('input[data-entry]:checked')].map(el=>el.dataset.entry);
+  try {
+    const r = await api('/api/admin/set-ad-entries', { token: store.token, ad_id: id, entries });
+    const ad = adminAdsList.find(x=>x.id===id); if(ad) ad.entries = r.entries;
+    adminCacheClear('ads'); toast('Guardado: dónde aparece el anuncio.');
+  } catch(e){ toast(e.message); renderAdminAds(); }
 }
 function paintAdminAdsList(){
   const body = $('#admin-body'); if(!body) return;
@@ -8096,7 +8116,7 @@ async function renderAdminAds(){
       + '<div class="muted" id="ad-filename" style="margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(adFileName?esc(adFileName):'Sin imagen elegida')+'</div></div>'
       + (adPlacement==='flotante'
         ? '<label class="mt">Mostrar como flotante al entrar a…</label>'
-          + '<label class="chk ad-entry"><input type="checkbox" id="ad-e-home" checked><span><b>Inicio</b> <span class="muted">(al entrar a la app)</span></span></label>'
+          + (adKind==='libre' ? '<label class="chk ad-entry"><input type="checkbox" id="ad-e-home" checked><span><b>Inicio</b> <span class="muted">(al entrar a la app)</span></span></label>' : '<p class="muted mt">Los anuncios de negocios no salen en Inicio.</p>')
           + '<label class="chk ad-entry"><input type="checkbox" id="ad-e-viajes" checked><span><b>Viajes</b> <span class="muted">(al pedir un viaje)</span></span></label>'
           + '<label class="chk ad-entry"><input type="checkbox" id="ad-e-negocios" checked><span><b>Negocios</b></span></label>'
           + '<label class="chk ad-entry"><input type="checkbox" id="ad-e-mandados" checked><span><b>Mandados</b> <span class="muted">(al pedir un mandado)</span></span></label>'
@@ -10772,7 +10792,7 @@ function bizScheduleEditorHtml(b){
     + '<p class="muted mt">¿Qué días abre tu negocio?</p>'
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+nbDayChipsHtml(bizSchedDays, 'bizSchedToggleDay')+'</div>'
     + '<div style="display:flex;gap:8px;margin-top:10px"><div class="flex1"><label class="mt">Abre</label><select onchange="bizSchedOpen=parseInt(this.value,10)">'+nbTimeOptions(bizSchedOpen)+'</select></div>'
-    + '<div class="flex1"><label class="mt">Cierra</label><select onchange="bizSchedClose=parseInt(this.value,10)">'+nbTimeOptions(bizSchedClose)+'</select></div></div>'
+    + '<div class="flex1"><label class="mt">Cierra</label><select onchange="bizSchedClose=parseInt(this.value,10)">'+nbTimeOptions(bizSchedClose, true)+'</select></div></div>'
     + '<div class="btnrow"><button class="btn small" onclick="bizProfileSaveSchedule('+b.id+')">Guardar horario</button><button class="btn ghost small" onclick="bizProfileEditSchedule=false;renderBizDetail()">Cancelar</button></div></div>';
 }
 async function bizProfileSaveSchedule(id){
@@ -11191,12 +11211,11 @@ function bizAdDialogHtml(b){
       + '<div class="btnrow"><button class="btn small" onclick="bizAdToText()">Continuar</button><button class="btn ghost small" onclick="bizAdStepBack()">‹ Regresar</button></div></div>';
   }
   // (v1.7.0) Paso 3 · Texto corto (opcional) y publicar.
-  const curEntries = b.vertical_ad_entries || ['home','viajes','negocios','mandados'];
+  const curEntries = b.vertical_ad_entries || ['viajes','negocios','mandados'];
   const entryChk = (e, label, hint)=>'<label class="chk ad-entry"><input type="checkbox" id="biz-ad-e-'+e+'"'+(curEntries.includes(e)?' checked':'')+'><span><b>'+label+'</b>'+(hint?' <span class="muted">'+hint+'</span>':'')+'</span></label>';
   return '<div class="card white">'
     + '<h3 class="mt">Paso 3 · Texto corto (opcional)</h3>'
     + (fmt==='vertical' ? '<label class="mt">Mostrar como flotante al entrar a…</label>'
-      + entryChk('home','Inicio','(al entrar a la app)')
       + entryChk('viajes','Viajes','(al pedir un viaje)')
       + entryChk('negocios','Negocios','')
       + entryChk('mandados','Mandados','(al pedir un mandado)')
@@ -11215,7 +11234,7 @@ async function bizAdUpload(){
     // activo en su propio perfil desde ahorita; si el negocio es
     // Premium, también sale en toda la app solo (v1.7.7: solo
     // horizontal y vertical; el video solo en su perfil).
-    const entries = fmt === 'vertical' ? ['home','viajes','negocios','mandados'].filter(e=>{ const el = document.getElementById('biz-ad-e-'+e); return el && el.checked; }) : undefined;
+    const entries = fmt === 'vertical' ? ['viajes','negocios','mandados'].filter(e=>{ const el = document.getElementById('biz-ad-e-'+e); return el && el.checked; }) : undefined;
   if(fmt === 'vertical' && !entries.length) return toast('Elige al menos una entrada donde rote el anuncio.');
   const r = await api('/api/upload-business-ad', { token: store.token, business_id: b.id, format: fmt, image: fmt === 'video' ? null : bizAdPhoto, video: fmt === 'video' ? bizAdVideo : null, text, entries, home_explicit: fmt === 'vertical' });
     bizAdOpen = false; bizAdPhoto = null; bizAdVideo = null; bizAdStep = 1; bizAdText = '';
@@ -11677,7 +11696,7 @@ async function bizWizConfirm(bid){
 // texto de horario que la app ya mostraba ("Lunes a sábado, 9 AM a 7 PM").
 const NB_DAY_NAMES = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 const NB_DAY_SHORT = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
-function nbFmtTime(min){ let h = Math.floor(min/60), m = min%60; const ap = h>=12?'PM':'AM'; let hh = h%12; if(hh===0) hh=12; return hh+(m?':'+String(m).padStart(2,'0'):'')+' '+ap; }
+function nbFmtTime(min){ if(min===1440) return '12 AM'; let h = Math.floor(min/60), m = min%60; const ap = h>=12?'PM':'AM'; let hh = h%12; if(hh===0) hh=12; return hh+(m?':'+String(m).padStart(2,'0'):'')+' '+ap; }
 function nbScheduleText(days, openMin, closeMin){
   const ds = [...days].sort((a,b)=>a-b);
   if(!ds.length) return '';
@@ -11703,6 +11722,7 @@ function nbParseSchedule(s){
   if(tm.length>=2){
     const toMin = m=>{ let h = parseInt(m[1],10)%12; if(/PM/i.test(m[3])) h+=12; return h*60 + parseInt(m[2]||'0',10); };
     d.openMin = toMin(tm[0]); d.closeMin = toMin(tm[1]);
+    if(d.closeMin === 0 && d.openMin > 0) d.closeMin = 1440; // 12 AM medianoche
   }
   const idx = n=>NB_DAY_NAMES.findIndex(x=>x.toLowerCase()===n.toLowerCase());
   const rm = t.match(/(Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo)\s+a\s+(lunes|martes|miércoles|jueves|viernes|sábado|domingo)/i);
@@ -11711,9 +11731,10 @@ function nbParseSchedule(s){
   if(found.length) d.days = found;
   return d;
 }
-function nbTimeOptions(sel){
+function nbTimeOptions(sel, isClose){
   let o='';
-  for(let m=360;m<=1380;m+=30){ o+='<option value="'+m+'"'+(m===sel?' selected':'')+'>'+nbFmtTime(m)+'</option>'; }
+  const max = isClose ? 1440 : 1380; // cierre hasta 12 AM (11:30 PM y medianoche)
+  for(let m=360;m<=max;m+=30){ o+='<option value="'+m+'"'+(m===sel?' selected':'')+'>'+nbFmtTime(m)+(m===1440?' (medianoche)':'')+'</option>'; }
   return o;
 }
 function nbDayChipsHtml(days, fnName){
@@ -11878,7 +11899,7 @@ function renderNbPreview(){
     + '<p class="muted mt">¿Qué días abre tu negocio?</p>'
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+nbDayChipsHtml(nbDays, 'nbToggleDay')+'</div>'
     + '<div style="display:flex;gap:8px;margin-top:10px"><div class="flex1"><label class="mt">Abre</label><select onchange="nbOpenMin=parseInt(this.value,10);renderNbPreview()">'+nbTimeOptions(nbOpenMin)+'</select></div>'
-    + '<div class="flex1"><label class="mt">Cierra</label><select onchange="nbCloseMin=parseInt(this.value,10);renderNbPreview()">'+nbTimeOptions(nbCloseMin)+'</select></div></div>';
+    + '<div class="flex1"><label class="mt">Cierra</label><select onchange="nbCloseMin=parseInt(this.value,10);renderNbPreview()">'+nbTimeOptions(nbCloseMin, true)+'</select></div></div>';
 }
 function nbToggleDay(i){
   const k = nbDays.indexOf(i);
