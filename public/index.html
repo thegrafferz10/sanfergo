@@ -745,7 +745,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.8'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.9'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 const API = '';
 const $ = s => document.querySelector(s);
 const SF = { lat: 16.87105, lng: -93.20664 }; // centro del mapa (app real)
@@ -7123,6 +7123,7 @@ let adminReqList = [], acctList = [], acctSearch = '', acctShow = 30, paxShow = 
 let adminAdsList = [], adShowAct = 10, adShowHid = 10;
 let adminStoresShow = 30, bizAdShowPend = 10, bizAdShowAppr = 10, adminPaintStores = null;
 let adminTripsState = null, adminTripsLoading = false;
+let adminWaitingState = null, adminWaPickerId = null; // v1.10.9: en espera + selector de chofer para avisar por WhatsApp
 function adminDriverPhotoSrc(d, field){
   if(d[field]){ const c = adminDriverPhotoCache[d.id] || (adminDriverPhotoCache[d.id] = {}); c[field] = d[field]; return d[field]; }
   const c = adminDriverPhotoCache[d.id]; return c ? c[field] : null;
@@ -7535,6 +7536,89 @@ async function adminDriverTrips(did, name){
 function adminTripStatusLabel(st){
   return { buscando:'Buscando chofer', aceptado:'Aceptado', finalizado:'Terminado', cancelado:'Cancelado' }[st] || st || '';
 }
+/* --- En espera ahora (v1.10.9): viajes y mandados buscando chofer,
+   arriba de Viajes, con botón manual para avisarle a un chofer por
+   WhatsApp (opción 1 del usuario: el supervisor aplasta el botón y
+   manda el mensaje él mismo; nada se envía solo). */
+function adminWaMsg(r, d){
+  const first = String(d.name||'').trim().split(/\s+/)[0] || 'chofer';
+  const price = fmt$(r.final_price || r.price);
+  if(r.kind === 'mandado'){
+    const que = (r.description || '').trim();
+    const ruta = (r.origin_zone||'') + ' → ' + (r.dest_zone||'');
+    return 'Hola '+first+', hay un mandado disponible en SanFerGo 🛺 '+ruta+(que ? ' · '+que : '')+', '+price+'. Entra a Recibir Viajes para aceptarlo: https://sanfernandogo.com';
+  }
+  return 'Hola '+first+', hay un viaje disponible en SanFerGo 🛺 '+(r.origin_zone||'')+' → '+(r.dest_zone||'')+', '+price+'. Entra a Recibir Viajes para aceptarlo: https://sanfernandogo.com';
+}
+function adminWaLeftLabel(r){
+  const ms = Date.parse(String(r.created_at||'').replace(' ','T').replace(/Z$/,'')+'Z');
+  if(!Number.isFinite(ms)) return '';
+  const left = 15 - Math.floor((Date.now()-ms)/60000);
+  return left <= 0 ? '⏰ por vencer' : '⏰ vence en '+left+' min';
+}
+function adminWaNoticeLabel(n){
+  const ms = Date.parse(String(n.notified_at||'').replace(' ','T').replace(/Z$/,'')+'Z');
+  let hora = '';
+  try { hora = new Date(ms).toLocaleTimeString('es-MX',{timeZone:'America/Mexico_City',hour:'numeric',minute:'2-digit',hour12:true}).toLowerCase(); } catch(e){}
+  return '✅ avisado '+hora;
+}
+async function adminWaNotify(reqId, drvId){
+  const w = adminWaitingState; if(!w) return;
+  const r = (w.waiting||[]).find(x=>x.id===reqId);
+  const d = (w.drivers||[]).find(x=>x.id===drvId);
+  if(!r || !d) return;
+  const phone = String(d.phone||'').replace(/\D/g,'').slice(-10);
+  if(phone.length !== 10) return toast('Este chofer no tiene teléfono válido registrado.');
+  const msg = adminWaMsg(r, d);
+  // Se marca avisado (servidor + pantalla) y se abre WhatsApp con el
+  // mensaje prellenado; enviarlo es toque del supervisor.
+  try {
+    const j = await api('/api/admin/wa-notice', { token: store.token, request_id: reqId, driver_id: drvId });
+    r.notices = (r.notices||[]).filter(n=>n.driver_id!==drvId);
+    r.notices.push({ driver_id: drvId, notified_at: j.notified_at });
+  } catch(e){ /* si no se pudo marcar, igual se abre WhatsApp */ }
+  paintAdminTrips();
+  const waUrl = 'https://wa.me/52'+phone+'?text='+encodeURIComponent(msg);
+  location.href = 'whatsapp://send?phone=52'+phone+'&text='+encodeURIComponent(msg);
+  setTimeout(function(){ if(!document.hidden) window.open(waUrl, '_blank'); }, 1200);
+}
+function paintAdminWaiting(){
+  const w = adminWaitingState;
+  let h = '<div class="card" style="background:#fffbeb;border:2px solid #f59e0b;margin-top:12px">'
+    + '<div class="flex"><b style="font-size:17px">⏳ En espera ahora</b><span class="flex1"></span>'
+    + '<button class="btn small ghost" onclick="adminRefreshWaiting()">↻ Actualizar</button></div>';
+  if(!w) return h + '<p class="muted mt">Cargando…</p></div>';
+  const list = w.waiting || [], drivers = w.drivers || [];
+  if(!list.length) return h + '<p class="muted mt">No hay viajes ni mandados esperando chofer ahorita.</p></div>';
+  h += list.map(r=>{
+    const isMan = r.kind === 'mandado';
+    const route = esc(r.origin_zone||'') + ' → ' + esc(r.dest_zone||'');
+    const detail = isMan && r.description ? '<div class="muted">📦 '+esc(r.description)+'</div>' : '';
+    let card = '<div class="card white" style="margin-top:10px"><div class="flex"><div class="flex1">'
+      + '<b>'+(isMan?'📦 Mandado':'🛺 Viaje')+' · '+esc(r.passenger_name||'Pasajero')+'</b>'
+      + '<div><b>'+route+'</b></div>' + detail
+      + '<div class="muted">'+sentAtLabel(r)+' · '+adminWaLeftLabel(r)+'</div></div>'
+      + '<b style="font-size:20px;color:#14532d">'+fmt$(r.final_price || r.price)+'</b></div>'
+      + '<button class="btn" style="background:#25D366;color:#fff;margin-top:8px" onclick="adminWaPickerId = adminWaPickerId==='+r.id+' ? null : '+r.id+';paintAdminTrips()">📲 Avisar choferes por WhatsApp</button>';
+    if(adminWaPickerId === r.id){
+      card += drivers.length ? '<div style="margin-top:8px">' + drivers.map(d=>{
+        const n = (r.notices||[]).find(x=>x.driver_id===d.id);
+        return '<div class="flex" style="padding:8px 0;border-top:1px solid #e5e7eb"><div class="flex1"><b>'+esc(d.name)+'</b>'
+          + '<div class="muted">'+(d.online?'🟢 En línea':'⚪ Fuera de línea')+' · Unidad '+esc(d.unit||'—')+' · '+esc(d.phone||'')+'</div>'
+          + (n ? '<div class="muted" style="color:#14532d">'+adminWaNoticeLabel(n)+'</div>' : '')
+          + '</div><button class="btn small" style="background:#25D366;color:#fff" onclick="adminWaNotify('+r.id+','+d.id+')">WhatsApp</button></div>';
+      }).join('') + '</div>'
+      : '<p class="muted mt">No hay choferes activos registrados.</p>';
+    }
+    return card + '</div>';
+  }).join('');
+  return h + '</div>';
+}
+async function adminRefreshWaiting(){
+  try { adminWaitingState = await api('/api/admin/waiting?token=' + encodeURIComponent(store.token)); }
+  catch(e){ adminWaitingState = { waiting: [], drivers: [] }; }
+  if(adminScreen==='viajes') paintAdminTrips();
+}
 function paintAdminTrips(){
   const body = $('#admin-body'); if(!body || !adminTripsState) return;
   const j = adminTripsState, list = j.trips || [];
@@ -7543,7 +7627,7 @@ function paintAdminTrips(){
     + '<div class="card white center" style="padding:14px 8px"><div style="font-size:26px;font-weight:800;color:#b45309">'+j.accepted+'</div><b>Aceptados</b><div class="muted" style="font-size:12px">Con chofer asignado</div></div></div>'
     + '<p class="muted" style="font-size:12px;margin-top:8px">Solicitados: todos los viajes publicados alguna vez (incluye los cancelados). Aceptados: viajes que un chofer aceptó (aceptados o terminados).</p>';
   const hasMore = j.hasMore && (j.requested == null || list.length < j.requested);
-  body.innerHTML = stats + (list.length ? list.map(r=>{
+  body.innerHTML = paintAdminWaiting() + stats + (list.length ? list.map(r=>{
     const price = fmt$(r.final_price || r.price);
     const who = esc(r.passenger_name || 'Pasajero');
     const drv = r.driver_name ? esc(r.driver_name) : 'Sin chofer';
@@ -7575,6 +7659,7 @@ async function adminLoadMoreTrips(){
 }
 async function renderAdminTrips(){
   const page = $('#admin-page');
+  adminWaitingState = null; adminRefreshWaiting(); // v1.10.9: en espera siempre fresco
   const cached = adminCachePeek('admin-trips');
   if(cached){ page.innerHTML = adminBack('Viajes') + '<div id="admin-body"></div>'; adminTripsState = cached; paintAdminTrips(); return; }
   page.innerHTML = adminSkeleton('Viajes');
