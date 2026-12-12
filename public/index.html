@@ -749,7 +749,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.18'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.19'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -8027,17 +8027,32 @@ function adCard(a){
     + '<b>'+esc(a.business_name || a.label || a.title || 'Anuncio')+'</b>'
     + '<p class="muted mt">'+((a.business_id || a.is_business_ad) ? 'De un negocio · ' : 'Libre · ')+place+'</p>'
     + (hasF ? adEntriesChecksHtml(a) : '')
-    + '<div class="btnrow"><button class="btn small '+(a.active?'':'ghost')+'" onclick="setAdActive('+a.id+', '+(a.active?0:1)+')">'+(a.active?'Ocultar':'Mostrar')+'</button>'
+    + '<div class="btnrow">'
+    + (hasF ? '<button class="btn ghost small" id="ad-edit-btn-'+a.id+'" onclick="toggleAdEdit('+a.id+')">Editar</button>' : '')
+    + '<button class="btn small '+(a.active?'':'ghost')+'" onclick="setAdActive('+a.id+', '+(a.active?0:1)+')">'+(a.active?'Ocultar':'Mostrar')+'</button>'
     + '<button class="btn danger small" onclick="deleteAd('+a.id+')">Borrar</button></div></div>';
 }
 /* v1.10.18: casillas dónde aparece cada anuncio, en su tarjeta del
-   panel; se guarda al instante. Negocio: sin Inicio. */
+   panel; se guarda al instante. Negocio: sin Inicio.
+   v1.10.19 (usuario 2026-12-11 23:55): las casillas van ocultas;
+   el botón Editar (junto a Ocultar/Borrar) las abre y pasa a Listo.
+   Siempre las 4 casillas: negocio trae Inicio sin paloma y solo
+   sale ahí si el admin la marca. */
+function toggleAdEdit(id){
+  const box = document.getElementById('ad-entries-'+id);
+  const btn = document.getElementById('ad-edit-btn-'+id);
+  if(!box || !btn) return;
+  const open = box.style.display === 'none';
+  box.style.display = open ? '' : 'none';
+  btn.textContent = open ? 'Listo' : 'Editar';
+}
 function adEntriesChecksHtml(a){
   const isBiz = !!(a.business_id || a.is_business_ad);
   const cur = a.entries || ['viajes','negocios','mandados'];
   const chk = (e,label)=>'<label class="chk ad-entry"><input type="checkbox" data-entry="'+e+'"'+(cur.includes(e)?' checked':'')+' onchange="setAdEntries('+a.id+')"><span><b>'+label+'</b></span></label>';
-  return '<div id="ad-entries-'+a.id+'"><label class="mt">¿Dónde aparece?</label>'
-    + (isBiz ? '<p class="muted mt">Los anuncios de negocios no salen en Inicio.</p>' : chk('home','Inicio'))
+  return '<div id="ad-entries-'+a.id+'" style="display:none"><label class="mt">¿Dónde aparece?</label>'
+    + (isBiz ? '<p class="muted mt">En Inicio solo si tú marcas la paloma.</p>' : '')
+    + chk('home','Inicio')
     + chk('viajes','Viajes') + chk('negocios','Negocios') + chk('mandados','Mandados') + '</div>';
 }
 async function setAdEntries(id){
