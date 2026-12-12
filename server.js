@@ -1832,7 +1832,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.10' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.11' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2791,6 +2791,8 @@ async function api(req, res, pathname) {
     if (b.status === 'activo') { try { db.prepare('UPDATE businesses SET views = COALESCE(views,0)+1 WHERE id=?').run(b.id); } catch (e) {} }
     const out = publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id));
     out.is_owner = isOwner ? 1 : 0;
+    // v1.10.11: conteos de la colaboración solo para dueña/admin (tarjeta Premium).
+    if (isOwner || (a && a.role === 'admin')) out.promo_stats = promoStatsForBusiness(b.id);
     out.following = a && db.prepare('SELECT 1 FROM business_follows WHERE business_id=? AND account_id=?').get(b.id, a.id) ? 1 : 0;
     out.liked = a && db.prepare('SELECT 1 FROM business_likes WHERE business_id=? AND account_id=?').get(b.id, a.id) ? 1 : 0;
     // v1.6.4: la publicidad propia aprobada del negocio (gratis, con o sin
@@ -2809,6 +2811,7 @@ async function api(req, res, pathname) {
     // publicidad avisa debajo de cada tarjeta si ya hay uno en ese
     // formato (en Free, subir otro lo reemplaza).
     out.active_ad_formats = db.prepare(`SELECT DISTINCT format FROM business_ads WHERE business_id=? AND status='aprobado'`).all(b.id).map(r => r.format);
+    out.has_vertical_ad = out.active_ad_formats.includes('vertical') ? 1 : 0; // v1.10.11: aviso-anuncio a la dueña sin vertical
     return send(res, 200, { ok: true, business: out });
   }
   // Crear un negocio = mandar solicitud. (v1.9.7) Ya no se pregunta el
@@ -2845,7 +2848,9 @@ async function api(req, res, pathname) {
     // dueña. La foto del avatar de Administrar llega perezosa con
     // /api/business-photos; la pantalla de Administrar usa /api/business
     // (completa) para no perder la foto al guardar la ficha.
-    const list = db.prepare('SELECT * FROM businesses WHERE owner_account_id=? ORDER BY id ASC').all(a.id).map(publicBusinessLight);
+    const list = db.prepare('SELECT * FROM businesses WHERE owner_account_id=? ORDER BY id ASC').all(a.id)
+      .map(b => ({ ...publicBusinessLight(b), promo_stats: promoStatsForBusiness(b.id),
+        has_vertical_ad: db.prepare(`SELECT 1 FROM business_ads WHERE business_id=? AND status='aprobado' AND format='vertical'`).get(b.id) ? 1 : 0 })); // v1.10.11
     return send(res, 200, { ok: true, businesses: list });
   }
   // (v1.10.1) Visita a un negocio: avisa a la dueña en la app
