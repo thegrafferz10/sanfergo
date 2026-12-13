@@ -1954,8 +1954,9 @@ function sendChatPush(r, sender, role, text, photo) {
     if (!otherAccount) return;
     const subs = db.prepare('SELECT * FROM push_subscriptions WHERE account_id=?').all(otherAccount.id);
     if (!subs.length) return;
-    const body = sender.name + ': ' + (text || 'Te envió una foto');
-    const payload = JSON.stringify({ title: 'SanFerGo', body, tag: 'chat-' + r.id, data: { requestId: r.id } });
+    const body = text || 'Te envió una foto';
+    // v1.10.38: sin titulo 'SanFerGo' (el sistema ya dice de que app viene)
+    const payload = JSON.stringify({ title: sender.name, body, tag: 'chat-' + r.id, data: { requestId: r.id } });
     for (const s of subs) {
       const sub = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
       webpush.sendNotification(sub, payload).then(
@@ -1977,7 +1978,8 @@ function sendPushToAccount(accountId, body, tag, title) {
   try {
     const subs = db.prepare('SELECT * FROM push_subscriptions WHERE account_id=?').all(accountId);
     if (!subs.length) return;
-    const payload = JSON.stringify({ title: title || 'SanFerGo', body, tag, data: {} });
+    // v1.10.38: sin titulo 'SanFerGo'; si no hay titulo, el mensaje ES el titulo
+    const payload = JSON.stringify({ title: title || body, body: title ? body : '', tag, data: {} });
     for (const s of subs) {
       const sub = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
       webpush.sendNotification(sub, payload).then(
@@ -2119,6 +2121,19 @@ function ensureStreakLaunchNotice(a){
       'racha-inicio', 'negocios', null);
   } catch(e) {}
 }
+// v1.10.38 (usuario): aviso UNICO a todos: visiten los negocios.
+// Semilla una sola vez por cuenta al entrar (/api/me), Avisos +
+// flotante al sondear + web push; tocarlo lleva a Negocios.
+function ensureVisitBusinessesNotice(a){
+  if(!a || a.role==='admin') return;
+  try {
+    const exists = db.prepare(`SELECT id FROM owner_notifications WHERE owner_account_id=? AND type='visita_negocios' LIMIT 1`).get(a.id);
+    if(exists) return;
+    notifyAccount(a.id, 0, 'visita_negocios', '📣 Visiten los negocios de SanFerGo',
+      'Ya hay negocios de San Fernando en la app: comida, bazar, uñas y más. Toca aquí para verlos, pedir por la app o por WhatsApp y apoyar a los negocios locales. 🛍️',
+      'visita-negocios', 'negocios', null);
+  } catch(e) {}
+}
 function sweepAdminNotifications(){
   try {
     const due = db.prepare(`SELECT * FROM admin_notifications WHERE status='pendiente' AND scheduled_at IS NOT NULL AND scheduled_at <= datetime('now')`).all();
@@ -2220,7 +2235,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.37' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.38' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2890,6 +2905,7 @@ async function api(req, res, pathname) {
     if (a.driver_id) expireStaleDriverPresence(); // v1.10.10: arranque con presencia efectiva
     const driver = a.driver_id ? db.prepare('SELECT * FROM drivers WHERE id=?').get(a.driver_id) : null;
     ensureStreakLaunchNotice(a); // v1.10.33 aviso unico racha a todos
+    ensureVisitBusinessesNotice(a); // v1.10.38 aviso unico visiten negocios
     const promoMe = promoCreditsPayload(a.id); // v1.10.4
     return send(res, 200, { ok: true, account: publicAccount(a), passenger, driver: driver ? publicDriver(driver) : null, negocios_locked: negociosLocked(), mandados_locked: mandadosLocked(), referral_enabled: referralPromoEnabled(), promo_credits: promoMe.credits, promo_used_count: promoMe.used_count, streak: streakStatus(a) });
   }
@@ -3522,7 +3538,7 @@ async function api(req, res, pathname) {
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
     const title = String(body.title || '').trim().slice(0, 120);
     const text = String(body.body || '').trim().slice(0, 500);
-    if (!title || !text) return send(res, 400, { ok: false, error: 'Escribe título y mensaje.' });
+    if (!text) return send(res, 400, { ok: false, error: 'Escribe el mensaje.' }); // v1.10.38 titulo opcional
     const audience = ['todos','choferes','pasajeros','negocios','personas'].includes(body.audience) ? body.audience : 'todos';
     let accountIds = [];
     if (audience === 'personas') {
