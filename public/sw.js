@@ -9,8 +9,8 @@
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = {}; }
-  const title = d.title || 'SanFerGo';
-  const body = d.body || 'Tienes un mensaje nuevo.';
+  const title = d.title || d.body || 'Tienes un mensaje nuevo.'; // v1.10.38 sin 'SanFerGo'
+  const body = d.title ? (d.body || '') : '';
   const options = {
     body,
     tag: d.tag || 'sanfergo-chat',

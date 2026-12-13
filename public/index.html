@@ -68,10 +68,22 @@ h1{font-size:26px}h2{font-size:20px}h3{font-size:17px}
 .menu-item.locked{background:#e5e7eb;color:#6b7280}
 .listbtn{display:flex;justify-content:space-between;align-items:center;width:100%;padding:15px 16px;background:#fff;border:1px solid var(--line);border-radius:14px;margin-top:8px;font-size:16px;text-align:left}
 .listbtn.sel{border-color:var(--green);background:#e8f5ee;font-weight:700}
-.bottombar{position:sticky;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom,0px)}
-.bottombar button{flex:1;padding:12px 2px 10px;font-size:11px;color:var(--muted);position:relative}
-.bottombar button.on{color:var(--green);font-weight:700}
-.bottombar .ic{font-size:22px;display:block}
+/* v1.10.38 (usuario, captura Recibir Viajes): barra del chofer ordenada,
+   iconos en pastilla y etiquetas parejas (nada de texto desacomodado). */
+/* v1.10.38: Recibir Viajes sin solicitudes, bonito como el mockup del
+   panel chofer (tarjeta, icono grande, estado y aviso), no texto suelto. */
+.inbox-empty{margin-top:16px;background:#fff;border:1.5px solid var(--line);border-radius:22px;padding:30px 22px 24px;text-align:center;box-shadow:0 8px 24px rgba(17,24,39,.05)}
+.inbox-empty .bigic{width:88px;height:88px;margin:0 auto;border-radius:28px;background:linear-gradient(135deg,#14532d,#0f7a3d 55%,#f97316);display:flex;align-items:center;justify-content:center;font-size:46px;box-shadow:0 10px 22px rgba(15,122,61,.25)}
+.inbox-empty h3{font-size:21px;margin-top:16px}
+.inbox-empty p{color:var(--muted);font-size:15px;line-height:1.5;margin-top:8px}
+.inbox-empty .status{display:inline-flex;align-items:center;gap:7px;margin-top:16px;padding:7px 13px;border-radius:999px;font-size:13px;font-weight:800}
+.inbox-empty .status.on{background:#e8f5ee;color:#14532d}
+.inbox-empty .status.off{background:#fef3c7;color:#92400e}
+.inbox-empty .status i{width:9px;height:9px;border-radius:50%;background:currentColor;display:block}
+.inbox-empty .tips{display:flex;gap:8px;margin-top:18px}
+.inbox-empty .tip{flex:1;background:#f9fafb;border:1px solid var(--line);border-radius:14px;padding:11px 7px;font-size:12px;line-height:1.35;color:var(--muted)}
+.inbox-empty .tip b{display:block;font-size:19px;margin-bottom:4px}
+.inbox-empty .btn{margin-top:18px}
 .notices{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:12px;right:12px;z-index:300;display:flex;flex-direction:column;gap:8px;pointer-events:none}
 .notice{pointer-events:auto;background:#111827;color:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center}
 .notice.green{background:var(--green)}
@@ -305,7 +317,6 @@ input[type=file]{padding:8px}
    negro de velocidad, zoom propio y barra inferior del modo chofer. */
 .strip.top.taxitop,.strip.bottom.taxibot{background:transparent;box-shadow:none;padding:0;display:flex;flex-direction:column;gap:8px}
 #view-taximetro .strip.bottom{bottom:calc(env(safe-area-inset-bottom,0px) + 70px)}
-#view-taximetro .bottombar{position:fixed;left:0;right:0;bottom:0;z-index:70}
 .taxidark{background:rgba(17,24,39,.88);color:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
 .taxidark .td-row{display:flex;align-items:center;gap:10px;font-size:14px;padding:3px 0}
 .taxidark .td-lab{color:#f2a81d;font-weight:700;width:74px;flex-shrink:0}
@@ -567,6 +578,8 @@ input[type=file]{padding:8px}
 .menu-card b{font-size:19px;display:block}
 .menu-card .muted{margin-top:2px}
 .menu-card .chev{margin-left:auto;font-size:24px;color:var(--muted)}
+.menu-card{position:relative}.driver-wait-badge{position:absolute;top:-9px;right:-6px;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:#dc2626;color:#fff;font-size:13px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff;z-index:2}
+.driver-bell{position:relative;background:none;border:none;font-size:22px;padding:6px 10px;vertical-align:middle}.driver-bell-badge{position:absolute;top:-2px;right:0;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff}
 .driver-card{display:block;width:100%;text-align:left;background:#14532d;color:#fff;border-radius:18px;padding:18px 16px;margin-top:12px}
 .driver-card b{font-size:18px;display:block}
 .driver-card .hint{font-size:14px;opacity:.9;margin-top:4px}
@@ -716,13 +729,6 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <!-- ============ MODO CHOFER ============ -->
 <div class="view" id="view-chofer">
   <div class="page" id="chofer-page"></div>
-  <div class="bottombar">
-    <button id="cb-negocios" onclick="openNegocios()"><span class="ic">🏪</span>Negocios</button>
-    <button id="cb-recibir" onclick="driverTab('recibir')"><span class="ic">📩</span>Recibir Viajes <span class="badge hidden" id="driver-badge">0</span></button>
-    <button id="cb-taxi" onclick="driverTab('taximetro')"><span class="ic">⏱️</span>Taxímetro</button>
-    <button id="cb-inicio" onclick="driverTab('inicio')"><span class="ic">👤</span>Perfil</button>
-    <button id="cb-salir" onclick="exitDriverMode()"><span class="ic">🚪</span>Salir de modo chofer</button>
-  </div>
 </div>
 
 <!-- ============ TAXÍMETRO (pantalla completa) ============ -->
@@ -739,13 +745,6 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
     </div>
     <button class="recenter hidden" id="taxi-recenter" onclick="taxiRecenter()">◎ Centrar en mi ubicación</button>
     <button class="compassbtn hidden" id="taxi-compass" onclick="taxiResetNorth()">🧭</button>
-  </div>
-  <div class="bottombar">
-    <button id="txb-negocios" onclick="openNegocios()"><span class="ic">🏪</span>Negocios</button>
-    <button id="txb-recibir" onclick="driverTab('recibir')"><span class="ic">📩</span>Recibir Viajes <span class="badge hidden" id="taxi-driver-badge">0</span></button>
-    <button id="txb-taxi" onclick="driverTab('taximetro')"><span class="ic">⏱️</span>Taxímetro</button>
-    <button id="txb-inicio" onclick="driverTab('inicio')"><span class="ic">👤</span>Perfil</button>
-    <button id="txb-salir" onclick="exitDriverMode()"><span class="ic">🚪</span>Salir de modo chofer</button>
   </div>
 </div>
 
@@ -778,7 +777,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.37'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.38'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -965,8 +964,8 @@ function fireAlert(kind, opts){
   const strong = !!opts.strong;
   playSanFerGoTone(strong);
   try { if(navigator.vibrate) navigator.vibrate(strong ? [300,100,300,100,500] : [200,100,200]); } catch(e){}
-  const title = opts.title || 'SanFerGo';
-  const body = opts.body || '';
+  const title = opts.title || opts.body || 'Tienes un aviso nuevo.'; // sin titulo SanFerGo
+  const body = opts.title ? (opts.body || '') : '';
   if(opts.notice !== false) showNotice('<b>'+esc(title)+'</b><br>'+esc(body), opts.kind||'green', opts.btnText, opts.btnFn, 8000);
   try {
     if('Notification' in window && Notification.permission==='granted'){
@@ -5498,10 +5497,10 @@ function renderTaxiStrips(){
     // Inicio del taxímetro (app real, v1.4.1): píldora oscura del plan, mapa
     // con la mototaxi y "Estás aquí", tarjeta oscura con el texto + INICIAR
     // a la derecha. Sin línea de tarifa ni "Volver": la salida es la barra
-    // inferior (Inicio / Taxímetro / Recibir Viajes).
+    // v1.10.38 sin barra inferior: pastilla ‹ Panel chofer arriba.
     const taxiBlocked = !taxiIsPremium() && taxiRunsToday() >= FREE_DAILY_LIMIT;
     top.classList.add('taxitop'); bot.classList.add('taxibot');
-    top.innerHTML = taxiLimitHtml(true)
+    top.innerHTML = (taxiFromDriver ? '<button class="backpill" style="background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18)" onclick="go(\'chofer\')">‹ Panel chofer</button>' : '') + taxiLimitHtml(true)
       + (taxiLimitShown ? '<div class="card" style="background:#14532d;color:#fff;border:none;margin-top:2px"><b>Has completado tus '+FREE_DAILY_LIMIT+' recorridos gratis</b><p style="opacity:.92;margin-top:6px">Ya hiciste tus '+FREE_DAILY_LIMIT+' recorridos del taxímetro de hoy con el plan gratis. Paga la suscripción para obtener recorridos ilimitados y los demás beneficios de ser premium.</p><p style="opacity:.92;margin-top:6px">Elige tu suscripción: $50 / semana · $150 / mes · $500 / año · recorridos ilimitados</p><p style="margin-top:10px"><a href="#" style="color:#fff;text-decoration:underline;font-size:14px" onclick="taxiLimitShown=false;go(\'taxihist\');return false">Borrar mi historial del taxímetro</a></p><div class="btnrow"><button class="btn amber" onclick="go(\'chofer\');driverHomeExpanded=\'plan\';renderDriverHome()">Ver mi plan y suscripción</button><button class="btn ghost" style="color:#fff;border-color:#fff" onclick="taxiLimitShown=false;renderTaxiStrips()">Entendido</button></div></div>' : '');
     bot.innerHTML = '<div class="taxidark taxiidle"><span class="td-disc">Esta aplicación es independiente de los sistemas de transporte, las tarifas que se muestran son un aproximado.</span>'
       + '<button class="amber" onclick="'+(taxiBlocked?'taxiLimitReached()':'startTaxi()')+'">INICIAR</button></div>';
@@ -6433,11 +6432,20 @@ function enterDriverMode(){
   autoOnlineOnEnterDriver(); // v1.10.10: en línea automático al entrar
 }
 function exitDriverMode(){ driverSessionActive = false; store.mode='passenger'; go('home'); }
+let driverWaitingCount = 0; // v1.10.38: viaje/mandado/pedido esperando, insignia roja en tarjeta Recibir Viajes
+async function refreshDriverWaitingCount(){
+  if(!myDriver) return;
+  try {
+    const j = await api('/api/requests?open=1&light=1&dismissed_for='+myDriver.id);
+    const open = (j.requests||[]).filter(r=> r.kind==='viaje' ? myDriver.vehicle==='mototaxi' : true);
+    updateDriverBadge(open.length);
+  } catch(e){}
+}
 function renderDriverPanel(){
   const p = $('#chofer-page'); if(!p || !myDriver) return;
   const d = myDriver;
   const card = (icon, cls, title, desc, onclick, style) =>
-    '<button class="menu-card"'+(style?' style="'+style+'"':'')+' onclick="'+onclick+'"><span class="icbox '+cls+'">'+icon+'</span><span><b>'+title+'</b><span class="muted">'+desc+'</span></span><span class="chev">›</span></button>';
+     '<button class="menu-card"'+(style?' style="'+style+'"':'')+' onclick="'+onclick+'">'+(title==='Recibir Viajes'?'<span id="driver-wait-badge" class="driver-wait-badge"></span>':'')+'<span class="icbox '+cls+'">'+icon+'</span><span><b>'+title+'</b><span class="muted">'+desc+'</span></span><span class="chev">›</span></button>';
   p.innerHTML = '<div class="home-top"><div class="logo">SanFer<span>Go</span></div><div class="sub">San Fernando, Chiapas</div></div>'
     + '<h2 style="margin-top:16px">Panel chofer</h2>'
     + '<p class="muted mt">Gestiona tu actividad de hoy · '+esc(d.name)+' · '+(d.online?'En línea':'Fuera de línea')+'</p>'
@@ -6447,17 +6455,13 @@ function renderDriverPanel(){
     + card('⏱️','amber','Taxímetro','Calcula el costo del viaje en tiempo real.',"driverTab('taximetro')")
     + card('👤','green','Perfil','Tus datos, documentos y estadísticas.',"driverTab('inicio')")
     + '<button class="driver-card" style="background:#b91c1c" onclick="exitDriverMode()"><span class="chev">›</span><b>Salir de modo chofer</b><span class="hint">Cerrar sesión de chofer y volver al modo pasajero</span></button>'
-    + (myAccount ? '<p class="center mt"><a href="#" onclick="go(\'cuenta\');return false" style="color:var(--green);font-weight:700;font-size:14px">Mi cuenta · @'+esc(myAccount.username)+'</a></p>' : '')
+    + (myAccount ? '<p class="center mt"><button type="button" class="driver-bell" onclick="bizScreen=\'notifications\';go(\'negocios\');renderNegocios()" aria-label="Avisos">🔔<span id="driver-bell-badge" class="driver-bell-badge"></span></button> <a href="#" onclick="go(\'cuenta\');return false" style="color:var(--green);font-weight:700;font-size:14px">Mi cuenta · @'+esc(myAccount.username)+'</a></p>' : '')
     + '<p class="muted center mt">Versión '+APP_VERSION+'</p>';
-  paintDriverActiveBanners();
+  paintDriverActiveBanners(); paintBizNotifBadge(); refreshBizNotifBadge(); updateDriverBadge(driverWaitingCount); refreshDriverWaitingCount();
 }
 function driverTab(tab){
   driverTabName = tab;
-  const suf = tab==='taximetro' ? 'taxi' : tab; // los botones se llaman cb-taxi/txb-taxi, no 'taximetro'
-  ['inicio','taxi','recibir','negocios','salir'].forEach(t=>{
-    const b1 = document.getElementById('cb-'+t); if(b1) b1.classList.toggle('on', t===suf);
-    const b2 = document.getElementById('txb-'+t); if(b2) b2.classList.toggle('on', t===suf);
-  });
+  // v1.10.38: sin barra inferior del chofer; las tarjetas del panel mandan.
   if(tab==='taximetro'){ openTaximeter(true); return; }
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-chofer').classList.add('active');
@@ -6563,7 +6567,7 @@ function renderDriverHome(){
     renderDriverExpanded();
     return;
   }
-  p.innerHTML = '<div class="driver-active-banner" id="driver-active-banner"></div>'
+  p.innerHTML = backPill('Panel chofer', "driverTab('panel')") + '<div class="driver-active-banner" id="driver-active-banner"></div>'
   + '<div class="card white"><div class="flex">'
     + (d.selfie?'<img style="width:84px;height:84px;border-radius:50%;object-fit:cover;background:#e5e7eb;border:3px solid #16a34a" src="'+d.selfie+'">':'<div class="avatar" style="width:84px;height:84px;font-size:34px;display:flex;align-items:center;justify-content:center;border:3px solid #16a34a">👤</div>')
     + '<div class="flex1"><b style="font-size:19px">'+esc(d.name)+'</b><div class="muted">'+vehicleLine+'</div></div></div>'
@@ -6836,7 +6840,7 @@ async function loadDriverInbox(force){
   if(inboxLoading) return;
   const p = $('#chofer-page');
   if(!p) return;
-  const head = '<div class="driver-active-banner"></div><h2>Recibir Viajes</h2><p class="muted mt">Acepta al precio del pasajero o manda tu contraoferta.</p>';
+  const head = backPill('Panel chofer', "driverTab('panel')") + '<div class="driver-active-banner"></div><h2>Recibir Viajes</h2><p class="muted mt">Acepta al precio del pasajero o manda tu contraoferta.</p>';
   // 'Cargando…' SOLO en la primera carga, cuando aún no hay lista en
   // pantalla. En cada refresco la lista anterior se queda puesta hasta
   // que la nueva llega (v1.4.36: antes cada llamada borraba todo y la
@@ -6917,7 +6921,13 @@ async function loadDriverInbox(force){
       html += '<div class="card red"><b>Llegaste a tus '+FREE_DAILY_LIMIT+' servicios de hoy con el plan gratis: ya no puedes aceptar más hasta mañana. Elige tu suscripción — $50 por semana, $150 por mes o $500 por año — desde tu panel y sigue hoy mismo sin límite.</b></div>';
     }
     if(!list.length){
-      html += '<p class="muted center mt">'+(myDriver.vehicle==='moto' ? 'Ahorita no hay mandados en moto buscando conductor. Cuando un pasajero publique, aparecerá aquí.' : 'Ahorita no hay viajes ni mandados en mototaxi buscando conductor. Cuando un pasajero publique, aparecerá aquí.')+'</p>';
+      // v1.10.38: estado vacío bonito (tarjeta como el mockup), con estado
+      // en línea/fuera de línea y qué va a pasar cuando entre una solicitud.
+      html += '<div class="inbox-empty"><div class="bigic">🛺</div><h3>Esperando solicitudes</h3><p>'
+        + (myDriver.vehicle==='moto' ? 'Ahorita no hay mandados en moto buscando conductor. Cuando un pasajero publique, aparecerá aquí.' : 'Ahorita no hay viajes ni mandados en mototaxi buscando conductor. Cuando un pasajero publique, aparecerá aquí.')
+        + '</p><span class="status '+(myDriver.online?'on':'off')+'"><i></i>'+(myDriver.online?'En línea · recibiendo viajes':'Fuera de línea')+'</span>'
+        + '<div class="tips"><div class="tip"><b>🔔</b>Te avisamos aquí y con notificación</div><div class="tip"><b>🛺</b>Acepta al precio del pasajero</div><div class="tip"><b>💬</b>O manda tu contraoferta</div></div>'
+        + '<button class="btn" onclick="loadDriverInbox(true)">Actualizar</button></div>';
       p.innerHTML = html;
       renderInboxOverlay(list);
       return;
@@ -7195,10 +7205,10 @@ function driverCounterPrompt(rid, price){
   renderDriverInbox();
 }
 function updateDriverBadge(n){
-  ['driver-badge','taxi-driver-badge'].forEach(id=>{
-    const b = document.getElementById(id); if(!b) return;
-    b.textContent = n; b.classList.toggle('hidden', !n);
-  });
+  driverWaitingCount = n || 0;
+  const b = document.getElementById('driver-wait-badge'); if(!b) return;
+  b.textContent = driverWaitingCount > 99 ? '99+' : String(driverWaitingCount);
+  b.style.display = driverWaitingCount ? 'inline-flex' : 'none';
 }
 // v1.4.42: guardia contra doble toque. Sin ella, tocar Aceptar dos veces
 // mientras el primer POST viajaba mandaba un segundo POST que el servidor
@@ -7447,7 +7457,7 @@ async function renderAdminNotifications(){
   const page = $('#admin-page');
   page.innerHTML = adminBack('🔔 Notificaciones')
     + '<div class="card white"><b>Nueva notificación</b>'
-    + '<label class="mt">Título</label><input id="an-title" maxlength="120" placeholder="Ej. ¡Hoy hay promo!">'
+    + '<label class="mt">Título (opcional)</label><input id="an-title" maxlength="120" placeholder="Ej. ¡Hoy hay promo!">'
     + '<label class="mt">Mensaje</label><textarea id="an-body" maxlength="500" rows="3" placeholder="Escribe el aviso…"></textarea>'
     + '<label class="mt">¿Para quién?</label><select id="an-audience" onchange="admNotifAudience=this.value;document.getElementById(\'an-people\').style.display=this.value===\'personas\'?\'block\':\'none\'">'
     + '<option value="todos">Todos</option><option value="choferes">Choferes</option><option value="pasajeros">Pasajeros</option><option value="negocios">Negocios</option><option value="personas">Persona(s) específica(s)</option></select>'
@@ -7474,7 +7484,7 @@ async function renderAdminNotifications(){
       const when = n.status==='pendiente' && n.scheduled_at ? 'Programada: ' + fmtDateTime(n.scheduled_at)
         : n.status==='enviada' ? 'Enviada: ' + fmtDateTime(n.sent_at||n.created_at) + ' · ' + (n.recipients||0) + ' persona(s)'
         : 'Cancelada';
-      return '<div class="card white" style="margin-top:10px"><b>'+esc(n.title)+'</b><p class="mt">'+esc(n.body)+'</p>'
+      return '<div class="card white" style="margin-top:10px">'+(n.title?'<b>'+esc(n.title)+'</b>':'')+'<p class="mt">'+esc(n.body)+'</p>'
         + '<p class="muted mt">'+esc(aud[n.audience]||n.audience)+' · '+esc(when)+'</p>'
         + (n.status==='pendiente' ? '<button class="btn small danger" onclick="cancelAdminNotification('+n.id+')">Cancelar programación</button>' : '')
         + '</div>';
@@ -7502,7 +7512,7 @@ function admNotifTogglePerson(id, name){
 async function sendAdminNotification(){
   const title = document.getElementById('an-title').value.trim();
   const body = document.getElementById('an-body').value.trim();
-  if(!title || !body) return toast('Escribe título y mensaje.');
+  if(!body) return toast('Escribe el mensaje.'); // titulo opcional
   if(admNotifAudience==='personas' && !admNotifPeople.length) return toast('Elige al menos una persona.');
   const when = document.getElementById('an-when').value;
   const payload = { token: store.token, title, body, audience: admNotifAudience,
@@ -8712,7 +8722,7 @@ function showVisitToast(n){
   const el = document.createElement('div');
   el.className = 'notice green';
   el.style.cursor = 'pointer';
-  el.innerHTML = '<div class="txt"><b>'+esc(n.type!=='visit' ? n.title : '👀 ¡Están viendo tu negocio!')+'</b><br>'+esc(n.type!=='visit' ? n.body : 'Alguien entró a ver '+(n.business_name||'tu negocio')+' hace un momento.')+'</div>';
+  el.innerHTML = '<div class="txt"><b>'+esc(n.type!=='visit' ? (n.title||n.body) : '👀 ¡Están viendo tu negocio!')+'</b>'+((n.type!=='visit' && n.title) || n.type==='visit' ? '<br>'+esc(n.type!=='visit' ? n.body : 'Alguien entró a ver '+(n.business_name||'tu negocio')+' hace un momento.') : '')+'</div>';
   // v1.10.25: sin X; deslizar hacia arriba descarta, tap abre el destino.
   el.style.touchAction = 'none';
   let startY = null, dy = 0;
@@ -8745,7 +8755,7 @@ function recordBusinessVisit(id){
   try { api('/api/business-visit', { token: store.token || '', business_id: id, visitor_key: bizVisitorKey() }).catch(()=>{}); } catch(e){}
 }
 function paintBizNotifBadge(){
-  for(const id of ['biz-notif-badge','home-notif-badge']){
+  for(const id of ['biz-notif-badge','home-notif-badge','driver-bell-badge']){
     const el = document.getElementById(id); if(!el) continue;
     el.textContent = bizNotifUnread > 99 ? '99+' : String(bizNotifUnread);
     el.style.display = bizNotifUnread ? 'inline-flex' : 'none';
@@ -8787,7 +8797,7 @@ async function renderBizNotifications(){
   try {
     const j = await api('/api/owner-notifications', { token: store.token });
     const list = j.notifications || []; window.__bizNotifs = list;
-    box.innerHTML = list.length ? list.map(n=>'<div class="swipe-wrap" data-notif="'+n.id+'" style="margin-top:10px"><button type="button" class="swipe-x" style="font-size:15px" onclick="deleteBizNotification('+n.id+',event)">Borrar</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)"><div class="card white" style="'+(n.read_at?'':'border:1.5px solid #f59e0b')+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b>'+esc(n.title)+'</b><button type="button" aria-label="Borrar notificación" title="Borrar" style="flex:none;font-size:17px;padding:2px 6px" onclick="deleteBizNotification('+n.id+',event)">🗑️</button></div><p class="mt" style="cursor:pointer" onclick="openNotifTarget((window.__bizNotifs||[]).find(x=>x.id==='+n.id+')||{})">'+esc(n.body)+'</p><p class="muted mt">'+esc(fmtDateTime(n.created_at))+(n.read_at?'':' · <b style="color:#b45309">Nuevo</b>')+'</p></div></div></div>').join('')
+    box.innerHTML = list.length ? list.map(n=>'<div class="swipe-wrap" data-notif="'+n.id+'" style="margin-top:10px"><button type="button" class="swipe-x" style="font-size:15px" onclick="deleteBizNotification('+n.id+',event)">Borrar</button><div class="swipe-inner" onpointerdown="swipeDown(event)" onpointermove="swipeMove(event)" onpointerup="swipeUp(event)" onpointercancel="swipeCancel(event)"><div class="card white" style="'+(n.read_at?'':'border:1.5px solid #f59e0b')+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b>'+esc(n.title)+'</b><button type="button" aria-label="Borrar notificación" title="Borrar" style="flex:none;font-size:17px;padding:2px 6px" onclick="deleteBizNotification('+n.id+',event)">🗑️</button></div><p class="mt" style="cursor:pointer" onclick="openNotifTarget((window.__bizNotifs||[]).find(x=>x.id==='+n.id+')||{})">'+esc(n.title?n.body:'')+'</p><p class="muted mt">'+esc(fmtDateTime(n.created_at))+(n.read_at?'':' · <b style="color:#b45309">Nuevo</b>')+'</p></div></div></div>').join('')
       : '<div class="card white center" style="margin-top:10px;padding:28px 16px"><div style="font-size:40px">🔔</div><p class="muted mt">Todavía no tienes notificaciones. Aquí te avisamos de las visitas a tu negocio y de tus promociones.</p></div>';
     if(j.unread){ await api('/api/owner-notifications/read', { token: store.token }); bizNotifUnread = 0; paintBizNotifBadge(); }
   } catch(e){ box.innerHTML = '<div class="card white"><p class="muted">No se pudieron cargar las notificaciones.</p><button class="btn" style="margin-top:10px" onclick="renderBizNotifications()">Reintentar</button></div>'; }
@@ -13492,7 +13502,7 @@ function startPolling(){
         }
       }
       if(myDriver && store.mode==='driver'){
-        const j = await api('/api/requests?open=1&light=1');
+        const j = await api('/api/requests?open=1&light=1&dismissed_for='+myDriver.id);
         const open = j.requests.filter(r=> r.kind==='viaje' ? myDriver.vehicle==='mototaxi' : true);
         updateDriverBadge(open.length);
         // Alerta al chofer en línea esté en la pantalla que esté (Inicio, Taxímetro, etc.)
