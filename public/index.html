@@ -778,7 +778,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.36'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.37'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -1454,6 +1454,7 @@ function myLocation(){
 
 /* ===== Navegación ===== */
 function go(view){
+  if(view==='home' && typeof driverHomeActive==='function' && driverHomeActive()) view='chofer'; // v1.10.37: perfil de chofer = panel chofer es su inicio
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   const el = document.getElementById('view-'+view);
   if(el) el.classList.add('active');
@@ -1475,7 +1476,7 @@ function go(view){
   if(view==='login') renderLogin();
   if(view==='cuenta') renderCuenta();
   if(view==='taximetro') openTaximeter(false);
-  if(view==='chofer') driverTab('inicio');
+  if(view==='chofer') driverTab('panel'); // v1.10.37 panel chofer (tarjetas)
   if(view==='live') setTimeout(()=>{ if(liveMap) liveMap.resize(); }, 60);
   if(view==='picker') setTimeout(()=>{ if(pickMap) pickMap.resize(); }, 60);
   // (v1.8.1) Al navegar a una pantalla donde el flotante no vive, se
@@ -2392,6 +2393,7 @@ async function applySession(j){
 // iniciar sesión, sin pasar por el menú ni por 'Mi cuenta'.
 function goAfterLogin(){
   if(myAccount && myAccount.role === 'admin'){ adminScreen = null; go('admin'); }
+  else if(myDriver){ enterDriverMode(); } // v1.10.37: perfil de chofer abre en su panel, no en el inicio normal
   else { go('home'); } // v1.10.33: la racha ya no sale al iniciar sesion/Inicio, solo al entrar a Negocios
 }
 async function doLogout(){
@@ -2399,7 +2401,7 @@ async function doLogout(){
   stopDriverGpsWatch(); // v1.4.65: sin sesión ya no hay servicio activo que reportar
   store.token = null; myAccount = null; myPassenger = null; myDriver = null; myPromoCredits = []; myPromoUsedCount = 0; // v1.10.4
   negociosLocked = true; mandadosLocked = true; sectionLocksLoadedFor = null; // (v1.9.0) la próxima sesión parte de bloqueado hasta que /api/me diga lo contrario
-  store.pid = null; store.did = null; // v1.4.20: no dejar el id del chofer/pasajero en el teléfono para la próxima cuenta
+  store.pid = null; store.did = null; store.mode = 'driver'; // v1.10.37: la proxima sesion de chofer abre en su panel // v1.4.20: no dejar el id del chofer/pasajero en el teléfono para la próxima cuenta
   await loadMe();
   openLogin('login');
   toast('Sesión cerrada.');
@@ -6371,6 +6373,7 @@ function applyDriverPresence(j){
 function repaintDriverOnlineUi(){
   if(currentView === 'chofer'){
     if(driverTabName === 'inicio') renderDriverHome();
+    else if(driverTabName === 'panel') renderDriverPanel();
     else if(driverTabName === 'recibir') loadDriverInbox(false);
   } else if(currentView === 'home') renderHome();
 }
@@ -6411,21 +6414,43 @@ async function autoOnlineOnEnterDriver(){
     }
   } catch(e){ toast(e.message); repaintDriverOnlineUi(); }
 }
+function driverHomeActive(){
+  // v1.10.37 (usuario): si el perfil es de chofer, su pagina de inicio
+  // es el panel del chofer (tarjetas Negocios/Recibir Viajes/Taximetro/
+  // Perfil/Salir de modo chofer), no el inicio normal. Solo sale al
+  // inicio normal cuando toca Salir de modo chofer (store.mode queda
+  // 'passenger' y se respeta al reabrir hasta que vuelva a entrar como
+  // chofer desde Trabajar como chofer / iniciar sesion).
+  return !!(myDriver && !(myAccount && myAccount.role==='admin') && store.mode !== 'passenger');
+}
 function enterDriverMode(){
   if(!myDriver) return;
   store.mode = 'driver';
   driverSessionActive = true;
   driverManualOffSession = false; // sesión nueva: el apagado de antes ya no manda
   startDriverPresenceHeartbeat();
-  go('chofer');
-  // v1.4.63: al entrar a trabajar como chofer, la pestaña inicial es
-  // Recibir Viajes, no Inicio (la barra sigue con Inicio / Taxímetro /
-  // Recibir Viajes para cambiar cuando quiera). Si hay un viaje activo,
-  // el aviso verde con "Ver mi viaje en curso" sigue ahí como antes.
-  driverTab('recibir');
+  go('chofer'); // v1.10.37: aterriza en el panel chofer (tarjetas), no directo en Recibir
   autoOnlineOnEnterDriver(); // v1.10.10: en línea automático al entrar
 }
 function exitDriverMode(){ driverSessionActive = false; store.mode='passenger'; go('home'); }
+function renderDriverPanel(){
+  const p = $('#chofer-page'); if(!p || !myDriver) return;
+  const d = myDriver;
+  const card = (icon, cls, title, desc, onclick, style) =>
+    '<button class="menu-card"'+(style?' style="'+style+'"':'')+' onclick="'+onclick+'"><span class="icbox '+cls+'">'+icon+'</span><span><b>'+title+'</b><span class="muted">'+desc+'</span></span><span class="chev">›</span></button>';
+  p.innerHTML = '<div class="home-top"><div class="logo">SanFer<span>Go</span></div><div class="sub">San Fernando, Chiapas</div></div>'
+    + '<h2 style="margin-top:16px">Panel chofer</h2>'
+    + '<p class="muted mt">Gestiona tu actividad de hoy · '+esc(d.name)+' · '+(d.online?'En línea':'Fuera de línea')+'</p>'
+    + '<div class="driver-active-banner" id="driver-active-banner"></div>'
+    + card('🏪','green','Negocios','Tiendas y negocios locales de San Fernando.','openNegocios()')
+    + card('📩','amber','Recibir Viajes','Acepta solicitudes de viaje cercanas.',"driverTab('recibir')")
+    + card('⏱️','amber','Taxímetro','Calcula el costo del viaje en tiempo real.',"driverTab('taximetro')")
+    + card('👤','green','Perfil','Tus datos, documentos y estadísticas.',"driverTab('inicio')")
+    + '<button class="driver-card" style="background:#b91c1c" onclick="exitDriverMode()"><span class="chev">›</span><b>Salir de modo chofer</b><span class="hint">Cerrar sesión de chofer y volver al modo pasajero</span></button>'
+    + (myAccount ? '<p class="center mt"><a href="#" onclick="go(\'cuenta\');return false" style="color:var(--green);font-weight:700;font-size:14px">Mi cuenta · @'+esc(myAccount.username)+'</a></p>' : '')
+    + '<p class="muted center mt">Versión '+APP_VERSION+'</p>';
+  paintDriverActiveBanners();
+}
 function driverTab(tab){
   driverTabName = tab;
   const suf = tab==='taximetro' ? 'taxi' : tab; // los botones se llaman cb-taxi/txb-taxi, no 'taximetro'
@@ -6437,6 +6462,7 @@ function driverTab(tab){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-chofer').classList.add('active');
   currentView = 'chofer';
+  if(tab==='panel'){ renderDriverPanel(); refreshMyDriver().then(d=>{ if(d && currentView==='chofer' && driverTabName==='panel') renderDriverPanel(); }); refreshDriverActiveBanner(); }
   if(tab==='inicio'){ renderDriverHome(); refreshMyDriver().then(d=>{ if(d && currentView==='chofer' && driverTabName==='inicio') renderDriverHome(); }); refreshDriverActiveBanner(); }
   if(tab==='recibir'){ renderDriverInbox(); refreshDriverActiveBanner(); }
 }
@@ -8677,7 +8703,7 @@ function openNotifTarget(n){
   if(t==='negocios'){ openNegocios(); return; } // v1.10.33 aviso racha
   if(t==='viajes'){ go('viajes'); return; }
   if(t==='mandados'){ go('mandados'); return; }
-  if(t==='chofer'){ go('chofer'); driverTab('recibir'); return; } // v1.10.36 panel del chofer
+  if(t==='chofer'){ go('chofer'); driverTab('recibir'); return; } // v1.10.37 panel del chofer
   bizScreen='notifications'; go('negocios'); renderNegocios();
 }
 function showVisitToast(n){
@@ -10307,7 +10333,7 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
     + (it.available ? '' : '<div style="color:var(--red);font-weight:700;margin-top:4px;font-size:13px">No disponible</div>');
   if(!isOwner){
     if(isProd && bizCanOrder(b) && it.available){
-      // v1.10.36 (usuario, captura Gorra): botones de la tarjeta del
+      // v1.10.37 (usuario, captura Gorra): botones de la tarjeta del
       // bazar mas pequenos y ordenados (antes tres bloques grandes).
       const cmpBtn = 'margin-top:6px;padding:7px 6px;font-size:13px;line-height:1.15;border-radius:10px';
       h += (qty ? '<div class="stepper" style="margin:6px 0 0;gap:8px"><button class="pm" style="width:32px;height:32px;font-size:18px" onclick="bizCartSet('+it.id+',-1)">−</button><span class="val" style="font-size:18px;min-width:0">'+qty+'</span><button class="pm" style="width:32px;height:32px;font-size:18px" onclick="bizCartSet('+it.id+',1)">+</button></div>'
@@ -13550,7 +13576,7 @@ document.addEventListener('visibilitychange', ()=>{
   await loadPlaces();
   await loadMe();
   if (myAccount && bizDeepLinkId && negociosCanEnter()) { preloadEntryAds(); openBusiness(bizDeepLinkId); }
-  else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else { renderHome(); showEntryAd('home'); } } // v1.10.34: sin racha en Inicio (comentario fuera de las llaves)
+  else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else if (driverHomeActive()) { driverSessionActive = true; startDriverPresenceHeartbeat(); go('chofer'); autoOnlineOnEnterDriver(); } else { renderHome(); showEntryAd('home'); } } // v1.10.37: chofer abre en su panel salvo que haya salido de modo chofer // v1.10.34: sin racha en Inicio (comentario fuera de las llaves)
   else openLogin('login');
   startPolling();
   // v1.10.21: sondeo de notificaciones GLOBAL e independiente (cada
