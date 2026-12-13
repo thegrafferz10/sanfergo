@@ -2189,7 +2189,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.34' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.35' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -4301,7 +4301,7 @@ async function api(req, res, pathname) {
     }
     return ins.lastInsertRowid;
   }
-  // Pedido (solo tipo 'entrega'): productos y envío SIEMPRE separados.
+  // Pedido (entrega y catálogo/bazar v1.10.35): productos y envío SIEMPRE separados.
   // La entrega se hace como un mandado normal que pide el propio negocio.
   // Tope gratis: 30 pedidos/citas al mes por negocio; con Premium, ilimitados.
   if (pathname === '/api/create-order') {
@@ -4310,7 +4310,7 @@ async function api(req, res, pathname) {
     if (!validId(body.business_id)) return badId(res);
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
     if (!b || b.status !== 'activo') return send(res, 404, { ok: false, error: 'Negocio no encontrado o no activo.' });
-    if (b.type !== 'entrega') return send(res, 400, { ok: false, error: 'Este negocio no vende por entrega.' });
+    if (b.type !== 'entrega' && b.type !== 'catalogo') return send(res, 400, { ok: false, error: 'Este negocio no vende por entrega.' }); // v1.10.35 bazar/catálogo
     if (!bizEffectiveOpen(b)) return send(res, 400, { ok: false, error: 'El negocio está cerrado por ahora.' }); // v1.9.1: abierto EFECTIVO (horario + override), no el crudo
     if (!bizHasPin(b)) { notifyOwnerNoLocation(b); return send(res, 400, { ok: false, error: NO_LOCATION_ERROR, code: 'no_location' }); } // v1.10.30
     if (!businessIsPremium(b) && businessMonthCount(b.id) >= FREE_BIZ_MAX_MONTHLY) return send(res, 400, { ok: false, error: `Este negocio llegó a sus ${FREE_BIZ_MAX_MONTHLY} pedidos/citas gratis del mes. Activa el paquete Premium ($100 al mes) para pedidos ilimitados.` });
