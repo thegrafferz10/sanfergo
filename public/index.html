@@ -69,7 +69,7 @@ h1{font-size:26px}h2{font-size:20px}h3{font-size:17px}
 .listbtn{display:flex;justify-content:space-between;align-items:center;width:100%;padding:15px 16px;background:#fff;border:1px solid var(--line);border-radius:14px;margin-top:8px;font-size:16px;text-align:left}
 .listbtn.sel{border-color:var(--green);background:#e8f5ee;font-weight:700}
 .bottombar{position:sticky;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom,0px)}
-.bottombar button{flex:1;padding:12px 4px 10px;font-size:12px;color:var(--muted);position:relative}
+.bottombar button{flex:1;padding:12px 2px 10px;font-size:11px;color:var(--muted);position:relative}
 .bottombar button.on{color:var(--green);font-weight:700}
 .bottombar .ic{font-size:22px;display:block}
 .notices{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:12px;right:12px;z-index:300;display:flex;flex-direction:column;gap:8px;pointer-events:none}
@@ -717,9 +717,11 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <div class="view" id="view-chofer">
   <div class="page" id="chofer-page"></div>
   <div class="bottombar">
-    <button id="cb-inicio" class="on" onclick="driverTab('inicio')"><span class="ic">🏠</span>Inicio</button>
-    <button id="cb-taxi" onclick="driverTab('taximetro')"><span class="ic">⏱️</span>Taxímetro</button>
+    <button id="cb-negocios" onclick="openNegocios()"><span class="ic">🏪</span>Negocios</button>
     <button id="cb-recibir" onclick="driverTab('recibir')"><span class="ic">📩</span>Recibir Viajes <span class="badge hidden" id="driver-badge">0</span></button>
+    <button id="cb-taxi" onclick="driverTab('taximetro')"><span class="ic">⏱️</span>Taxímetro</button>
+    <button id="cb-inicio" onclick="driverTab('inicio')"><span class="ic">👤</span>Perfil</button>
+    <button id="cb-salir" onclick="exitDriverMode()"><span class="ic">🚪</span>Salir de modo chofer</button>
   </div>
 </div>
 
@@ -739,9 +741,11 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
     <button class="compassbtn hidden" id="taxi-compass" onclick="taxiResetNorth()">🧭</button>
   </div>
   <div class="bottombar">
-    <button id="txb-inicio" onclick="driverTab('inicio')"><span class="ic">🏠</span>Inicio</button>
-    <button id="txb-taxi" class="on" onclick="driverTab('taximetro')"><span class="ic">⏱️</span>Taxímetro</button>
+    <button id="txb-negocios" onclick="openNegocios()"><span class="ic">🏪</span>Negocios</button>
     <button id="txb-recibir" onclick="driverTab('recibir')"><span class="ic">📩</span>Recibir Viajes <span class="badge hidden" id="taxi-driver-badge">0</span></button>
+    <button id="txb-taxi" onclick="driverTab('taximetro')"><span class="ic">⏱️</span>Taxímetro</button>
+    <button id="txb-inicio" onclick="driverTab('inicio')"><span class="ic">👤</span>Perfil</button>
+    <button id="txb-salir" onclick="exitDriverMode()"><span class="ic">🚪</span>Salir de modo chofer</button>
   </div>
 </div>
 
@@ -774,7 +778,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.35'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.36'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -6425,7 +6429,7 @@ function exitDriverMode(){ driverSessionActive = false; store.mode='passenger'; 
 function driverTab(tab){
   driverTabName = tab;
   const suf = tab==='taximetro' ? 'taxi' : tab; // los botones se llaman cb-taxi/txb-taxi, no 'taximetro'
-  ['inicio','taxi','recibir'].forEach(t=>{
+  ['inicio','taxi','recibir','negocios','salir'].forEach(t=>{
     const b1 = document.getElementById('cb-'+t); if(b1) b1.classList.toggle('on', t===suf);
     const b2 = document.getElementById('txb-'+t); if(b2) b2.classList.toggle('on', t===suf);
   });
@@ -8673,6 +8677,7 @@ function openNotifTarget(n){
   if(t==='negocios'){ openNegocios(); return; } // v1.10.33 aviso racha
   if(t==='viajes'){ go('viajes'); return; }
   if(t==='mandados'){ go('mandados'); return; }
+  if(t==='chofer'){ go('chofer'); driverTab('recibir'); return; } // v1.10.36 panel del chofer
   bizScreen='notifications'; go('negocios'); renderNegocios();
 }
 function showVisitToast(n){
@@ -8729,7 +8734,7 @@ async function refreshBizNotifBadge(){
     // v1.10.20: toast flotante al detectar visita NUEVA (la primera
     // carga solo siembra el id para no avisar visitas viejas; el
     // servidor ya limita 1 por cliente+negocio por hora).
-    const visits = (j.notifications || []).filter(n=>['visit','admin','cita','pedido','promo_cita'].includes(n.type) && !n.read_at);
+    const visits = (j.notifications || []).filter(n=>['visit','admin','cita','pedido','promo_cita','chofer','sin_chofer','sin_ubicacion','racha_inicio'].includes(n.type) && !n.read_at);
     const maxId = visits.reduce((m,n)=>Math.max(m, n.id||0), 0);
     if(bizNotifSeenId === null){ bizNotifSeenId = maxId; }
     else if(maxId > bizNotifSeenId){
@@ -9778,7 +9783,7 @@ function bizStyledProfileHtml(b, isOwner){
     // barra mide ~130-150px con el área segura del iPhone, y con 110px
     // el contenido quedaba tapado detrás de la barra al bajar al final.
     const ctaBg = st === 'bazar' ? 'linear-gradient(90deg,#0f7a3d,#f97316)' : b.accent_color ? bizToneGrad(bizToneOf(b)) : (st === 'restaurante' ? 'linear-gradient(90deg,#f43f5e,#f97316)' : 'linear-gradient(90deg,#12a150,#f97316)');
-    const barBtn = '<button class="btn" style="margin:0;background:'+ctaBg+'" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})">'+(st === 'restaurante' ? 'Ver Menú y Ordenar' : st === 'bazar' ? 'Ver Catálogo y Ordenar' : '🛺 Pedir a domicilio')+'</button>';
+    const barBtn = '<button class="btn" style="margin:0;background:'+ctaBg+'" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})">'+(st === 'restaurante' ? 'Ver Menú y Ordenar' : st === 'bazar' ? 'Ver catálogo y pedir' : '🛺 Pedir a domicilio')+'</button>';
     h += '<div id="biz-order-spacer" style="height:150px"></div>'
       + '<div id="biz-order-bar" style="position:fixed;left:0;right:0;bottom:0;z-index:35;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px))">'
       + '<div style="max-width:640px;margin:0 auto"><div id="biz-cart-bar"></div>'+barBtn
@@ -10302,10 +10307,13 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
     + (it.available ? '' : '<div style="color:var(--red);font-weight:700;margin-top:4px;font-size:13px">No disponible</div>');
   if(!isOwner){
     if(isProd && bizCanOrder(b) && it.available){
-      h += (qty ? '<div class="stepper" style="margin:8px 0 0;gap:8px"><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',-1)">−</button><span class="val" style="font-size:20px;min-width:0">'+qty+'</span><button class="pm" style="width:36px;height:36px;font-size:20px" onclick="bizCartSet('+it.id+',1)">+</button></div>'
-        : '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizCartSet('+it.id+',1)">'+(b.type==='catalogo'?'Agregar al carrito':'Agregar')+'</button>')
-        + '<button class="btn small" style="margin-top:8px;background:#14532d" onclick="bizCartOrderNow('+it.id+')">'+(b.type==='catalogo'?'Comprar por la app':'Ordenar')+'</button>'
-        + (b.type==='catalogo' ? bizBuyWaBtnHtml(b, it, true, 'margin-top:8px') : '');
+      // v1.10.36 (usuario, captura Gorra): botones de la tarjeta del
+      // bazar mas pequenos y ordenados (antes tres bloques grandes).
+      const cmpBtn = 'margin-top:6px;padding:7px 6px;font-size:13px;line-height:1.15;border-radius:10px';
+      h += (qty ? '<div class="stepper" style="margin:6px 0 0;gap:8px"><button class="pm" style="width:32px;height:32px;font-size:18px" onclick="bizCartSet('+it.id+',-1)">−</button><span class="val" style="font-size:18px;min-width:0">'+qty+'</span><button class="pm" style="width:32px;height:32px;font-size:18px" onclick="bizCartSet('+it.id+',1)">+</button></div>'
+        : '<button class="btn small" style="'+cmpBtn+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizCartSet('+it.id+',1)">'+(b.type==='catalogo'?'Agregar al carrito':'Agregar')+'</button>')
+        + '<button class="btn small" style="'+cmpBtn+';background:#14532d" onclick="bizCartOrderNow('+it.id+')">'+(b.type==='catalogo'?'Comprar por la app':'Ordenar')+'</button>'
+        + (b.type==='catalogo' ? bizBuyWaBtnHtml(b, it, true, 'margin-top:6px;padding:7px 6px;font-size:13px;border-radius:10px') : '');
     } else if(!isProd && b.type==='citas' && it.available!==0){
       h += '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizWizOpen('+it.id+')">Reservar cita</button>'
         + bizBuyWaBtnHtml(b, it, false, 'margin-top:8px');
