@@ -774,7 +774,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.32'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.33'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -1463,7 +1463,7 @@ function go(view){
   // serie y al cerrar el flotante todavía tocaba esperar la lista).
   if(view==='viajes'){ renderViajes(); showEntryAd('viajes'); }
   if(view==='mandados'){ renderMandados(); showEntryAd('mandados'); }
-  if(view==='negocios'){ if(bizScreen==='detail') bizDetailStale = true; renderNegocios(); /* (v1.6.4) En Administrar y en el perfil NO sale el flotante de entrada: en Administrar no hay anuncios, y en el perfil sale el popup propio del negocio (sin dos popups a la vez). (v1.6.7) Tampoco sale en la pantalla propia de subir anuncios. */ if(bizScreen!=='manage' && bizScreen!=='detail' && bizScreen!=='ad') showEntryAd('negocios'); }
+  if(view==='negocios'){ if(bizScreen==='detail') bizDetailStale = true; renderNegocios(); /* (v1.6.4) En Administrar y en el perfil NO sale el flotante de entrada. (v1.10.33 usuario) La racha SOLO sale al entrar a la LISTA de Negocios, intercalada DESPUES del anuncio vertical: showEntryAd termina de pintar (o no hay anuncio) y recien entonces se encola la racha; si el anuncio esta abierto queda en cola y sale al cerrarlo, nunca apilada ni en Inicio. */ if(bizScreen==='main') showEntryAd('negocios').then(()=>maybeShowStreakPopup()); }
   if(view==='perdidos') renderPerdidos();
   if(view==='historia') renderHistoria();
   if(view==='taxihist') renderTaxiHist();
@@ -1607,28 +1607,65 @@ function nextPopup(){ if(popupOverlayOpen()) return; const fn = popupQueue.shift
 // v1.10.32: popup de racha diaria. Reclamar una vez por periodo
 // (mediodia a mediodia); si faltas un dia se reinicia; ciclo mensual.
 // Dia 5 $10, dia 10 $15, dia 15 $30 gratis (viaje/mandado/envio).
+function streakPopupKey(){ return 'sfg_streak_popup_' + ((myAccount && (myAccount.id || myAccount.username)) || 'anon'); }
+function streakPopupAlreadyShown(){
+  if(!myStreak) return true;
+  if(streakPopupShownFor === myStreak.period) return true;
+  try { return localStorage.getItem(streakPopupKey()) === myStreak.period; } catch(e){ return false; }
+}
 function maybeShowStreakPopup(){
+  // v1.10.33 (usuario): SOLO al entrar a la lista de Negocios, una vez
+  // por periodo (mediodia a mediodia): si cierra con la X sin reclamar
+  // no vuelve a salir hasta despues del mediodia siguiente.
+  if(currentView!=='negocios' || bizScreen!=='main') return;
   if(!store.token || !myAccount || myAccount.role==='admin' || !myStreak || !myStreak.can_claim) return;
-  if(streakPopupShownFor === myStreak.period) return;
-  streakPopupShownFor = myStreak.period;
+  if(streakPopupAlreadyShown()) return;
   enqueuePopup(showStreakPopupNow);
 }
 function showStreakPopupNow(){
-  if(!myStreak) return;
-  closeStreakPopup();
+  if(!myStreak || streakPopupAlreadyShown()){ nextPopup(); return; }
+  if(currentView!=='negocios' || bizScreen!=='main'){ nextPopup(); return; } // toco Ver negocio: no sale sobre el perfil ni se consume
+  streakPopupShownFor = myStreak.period;
+  try { localStorage.setItem(streakPopupKey(), myStreak.period); } catch(e){}
   const st = myStreak; const next = st.next_day || 1;
-  const cells = Array.from({length:15},(_,i)=>{ const d=i+1; const rw={5:10,10:15,15:30}[d]; const fr={3:'🥉',7:'🥈',12:'🥇',15:'💎'}[d]; const ad={7:'📣3d',15:'📣1sem'}[d];
-    const done = d < next; const today = d === next;
-    return '<div style="border:2px solid '+(today?'#f97316':done?'#16a34a':'#e5e7eb')+';background:'+(today?'#fff7ed':done?'#dcfce7':'#fff')+';border-radius:12px;padding:8px 2px;text-align:center"><div style="font-size:16px">'+(done?'✅':rw?'🎁':'🔥')+'</div><b style="font-size:12px">Día '+d+'</b>'+(rw?'<div style="font-size:11px;color:#b45309;font-weight:800">$'+rw+'</div>':'')+(fr?'<div style="font-size:11px">'+fr+' marco</div>':'')+(ad?'<div style="font-size:10px;color:#0369a1;font-weight:800">'+ad+'</div>':'')+'</div>'; }).join('');
+  // v1.10.33: secciones que se desbloquean al avanzar: primero dias
+  // 1-5; al reclamar el 5 se abre 6-10 ($15), al reclamar el 10 se
+  // abre 11-15 ($30 gratis). Las cerradas se ven con candado.
+  const unlockedUpTo = next<=5 ? 5 : (next<=10 ? 10 : 15);
+  const rewardTxt = {3:'🥉 marco',5:'$10',7:'🥈 marco · 📣3d',10:'$15',12:'🥇 marco',15:'$30 gratis · 💎 · 📣1sem'};
+  const section = (from,to,label) => {
+    const locked = to > unlockedUpTo;
+    const cells = Array.from({length:5},(_,i)=>{ const d=from+i; const done=d<next; const today=d===next;
+      const bg = locked ? 'rgba(255,255,255,.10)' : today ? '#22c55e' : done ? '#bbf7d0' : 'rgba(255,255,255,.14)';
+      const bd = today ? '3px solid #facc15' : done ? '2px solid #86efac' : '2px solid rgba(255,255,255,.55)';
+      const fg = done && !today ? '#14532d' : '#fff';
+      return '<div style="position:relative;flex:1;min-width:0">'
+        + (done?'<div style="position:absolute;top:-7px;right:2px;z-index:2;width:20px;height:20px;border-radius:50%;background:#16a34a;color:#fff;font-size:12px;font-weight:900;line-height:20px;box-shadow:0 2px 6px rgba(0,0,0,.25)">✓</div>':'')
+        + '<div style="height:72px;border-radius:999px;border:'+bd+';background:'+bg+';color:'+fg+';display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 1px;box-sizing:border-box;opacity:'+(locked?.55:1)+(today?';box-shadow:0 0 0 4px rgba(250,204,21,.35),0 8px 18px rgba(0,0,0,.25)':'')+'">'
+        + '<div style="font-size:15px;line-height:1">'+(locked?'🔒':today?'✨':done?'🎁':'🔥')+'</div>'
+        + '<b style="font-size:12px;white-space:nowrap">Día '+d+'</b>'
+        + '<div style="font-size:10px;font-weight:800;line-height:1.15">'+(rewardTxt[d]||'&nbsp;')+'</div></div>'
+        + (today?'<div style="position:absolute;left:50%;transform:translateX(-50%);bottom:-10px;background:#facc15;color:#713f12;font-size:11px;font-weight:900;border-radius:999px;padding:1px 10px;box-shadow:0 2px 6px rgba(0,0,0,.25)">Hoy</div>':'')
+        + '</div>'; }).join('');
+    return '<div style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;color:#dcfce7;font-size:12px;font-weight:800;margin:0 2px 8px"><span>'+label+'</span>'+(locked?'<span>🔒 Se desbloquea en el día '+(from-1)+'</span>':'<span>✓ Desbloqueada</span>')+'</div>'
+      + '<div style="display:flex;gap:6px;padding-bottom:8px">'+cells+'</div></div>';
+  };
   const ov=document.createElement('div'); ov.id='streak-popup';
-  ov.style.cssText='position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px';
-  ov.innerHTML='<div style="background:#fff;border-radius:22px;max-width:430px;width:100%;max-height:92vh;overflow-y:auto;padding:22px;box-sizing:border-box;text-align:center">'
-    +'<div style="font-size:44px">🔥</div><h2 style="margin:4px 0">¡Racha diaria!</h2>'
-    +'<p class="muted">Entra cada día y reclama. Día 5: <b>$10</b> · Día 10: <b>$15</b> · Día 15: <b>$30 gratis</b> para viaje, mandado o envío de pedido. Si cuesta más, pagas la diferencia.<br>Marcos de perfil: día 3 🥉 bronce · día 7 🥈 plata · día 12 🥇 oro · día 15 💎 diamante.<br>Si tienes negocio: día 7 publicidad 3 días y día 15 publicidad 1 semana en toda la app.</p>'
-    +'<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:14px 0">'+cells+'</div>'
-    +'<p class="muted">La racha se reinicia si faltas un día y el ciclo termina cada mes. El día cambia a las 12:00 p.m.</p>'
-    +'<button type="button" class="btn" style="width:100%;margin-top:12px" onclick="claimStreak()">Reclamar día '+next+(st.next_reward?' · ganar $'+st.next_reward:'')+'</button>'
-    +'<button type="button" class="linklike" onclick="closeStreakPopup()">Ahora no</button></div>';
+  ov.style.cssText='position:fixed;inset:0;z-index:90;background:rgba(6,24,16,.72);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+  ov.innerHTML='<div style="width:min(94vw,430px);max-height:94vh;overflow-y:auto;box-sizing:border-box">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,.10);border-radius:16px;color:#fff;padding:10px 14px;margin-bottom:34px"><b>📍 SanFerGo</b><b>🔥 Racha '+(st.streak||0)+' días</b></div>'
+    +'<div style="position:relative;background:linear-gradient(145deg,#16a34a,#15803d 55%,#22c55e);border-radius:30px;padding:52px 18px 20px;text-align:center;box-shadow:0 18px 44px rgba(0,0,0,.4);overflow:visible">'
+    +'<button type="button" aria-label="Cerrar premios diarios" onclick="closeStreakPopup()" style="position:absolute;top:12px;right:12px;width:48px;height:48px;border:0;border-radius:50%;background:#1c2420;color:#fff;font-size:26px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer">✕</button>'
+    +'<div style="position:absolute;top:-34px;left:50%;transform:translateX(-50%);width:72px;height:72px;border-radius:50%;background:#86efac;display:flex;align-items:center;justify-content:center;font-size:38px;box-shadow:0 8px 20px rgba(0,0,0,.25)">🎁</div>'
+    +'<h2 style="margin:0;color:#fff;font-size:34px;line-height:1.05;text-shadow:0 2px 8px rgba(0,0,0,.2)">Premios diarios</h2>'
+    +'<p style="color:#f0fdf4;font-weight:700;margin:10px 4px 2px">Inicia sesión cada día para ganar recompensas</p>'
+    + section(1,5,'Días 1–5 · gana $10')
+    + section(6,10,'Días 6–10 · gana $15')
+    + section(11,15,'Días 11–15 · $30 gratis')
+    +'<button type="button" onclick="claimStreak()" style="width:100%;border:0;border-radius:18px;background:#22c55e;color:#fff;font-size:20px;font-weight:900;padding:16px;margin-top:18px;box-shadow:0 8px 20px rgba(0,0,0,.25);cursor:pointer">🎁 Reclamar premio</button>'
+    +'<p style="color:#fff;font-weight:800;margin:14px 0 4px">Entra cada día y no pierdas tu racha 🔥</p>'
+    +'<p style="color:#bbf7d0;font-size:12px;margin:0">Día 5: $10 · Día 10: $15 · Día 15: $30 gratis para viaje, mandado o envío de pedido; si cuesta más, pagas la diferencia. Marcos día 3/7/12/15 y, si tienes negocio, publicidad día 7 (3 días) y día 15 (1 semana).<br>La racha se reinicia si faltas un día y el ciclo termina cada mes. El día cambia a las 12:00 p.m.</p>'
+    +'</div></div>';
   ov.addEventListener('click',e=>{ if(e.target===ov) closeStreakPopup(); });
   document.body.appendChild(ov);
 }
@@ -2351,7 +2388,7 @@ async function applySession(j){
 // iniciar sesión, sin pasar por el menú ni por 'Mi cuenta'.
 function goAfterLogin(){
   if(myAccount && myAccount.role === 'admin'){ adminScreen = null; go('admin'); }
-  else { go('home'); (typeof setTimeout==='function' && typeof maybeShowStreakPopup==='function' ? setTimeout(maybeShowStreakPopup, 600) : null); }
+  else { go('home'); } // v1.10.33: la racha ya no sale al iniciar sesion/Inicio, solo al entrar a Negocios
 }
 async function doLogout(){
   try { await api('/api/logout', { token: store.token }); } catch(e){}
@@ -8633,6 +8670,7 @@ function openNotifTarget(n){
   if(t==='mis_citas'){ bizScreen='my-appts'; go('negocios'); return; }
   if(t==='mi_pedido'){ bizScreen='my-orders'; go('negocios'); return; }
   if(t==='negocio' && bid){ go('negocios'); openBusiness(bid); return; }
+  if(t==='negocios'){ openNegocios(); return; } // v1.10.33 aviso racha
   if(t==='viajes'){ go('viajes'); return; }
   if(t==='mandados'){ go('mandados'); return; }
   bizScreen='notifications'; go('negocios'); renderNegocios();
@@ -13501,7 +13539,7 @@ document.addEventListener('visibilitychange', ()=>{
   await loadPlaces();
   await loadMe();
   if (myAccount && bizDeepLinkId && negociosCanEnter()) { preloadEntryAds(); openBusiness(bizDeepLinkId); }
-  else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else { renderHome(); showEntryAd('home'); (typeof setTimeout==='function' && typeof maybeShowStreakPopup==='function' ? setTimeout(maybeShowStreakPopup, 600) : null); } }
+  else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else { renderHome(); showEntryAd('home'); // v1.10.33: sin racha en Inicio } }
   else openLogin('login');
   startPolling();
   // v1.10.21: sondeo de notificaciones GLOBAL e independiente (cada
