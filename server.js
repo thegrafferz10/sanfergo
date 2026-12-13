@@ -588,7 +588,16 @@ addCol('businesses', 'default_section_label', 'TEXT');
 addCol('businesses', 'bank_name', 'TEXT'); // v1.10.30 datos de transferencia del negocio
 addCol('businesses', 'bank_clabe', 'TEXT'); // v1.10.30 CLABE 18 digitos
 addCol('businesses', 'bank_holder', 'TEXT'); // v1.10.30 titular de la cuenta
-addCol('business_orders', 'prep_no_driver_warned', 'INTEGER DEFAULT 0'); // v1.10.30 aviso 10 min antes sin chofer // v1.10.12: nombre personalizado del apartado general (sin apartado); NULL = el de siempre según estilo (Platos Populares / Otros productos)
+addCol('business_orders', 'prep_no_driver_warned', 'INTEGER DEFAULT 0');
+addCol('accounts', 'streak_count', 'INTEGER DEFAULT 0'); // v1.10.32 racha diaria
+addCol('accounts', 'streak_last_period', 'TEXT'); // periodo mediodia-mediodia YYYY-MM-DD
+addCol('accounts', 'streak_cycle', 'TEXT'); // ciclo mensual YYYY-MM
+addCol('promo_credits', 'source', "TEXT DEFAULT 'cita'"); // cita | racha
+addCol('promo_credits', 'streak_day', 'INTEGER');
+addCol('business_orders', 'promo_credit_id', 'INTEGER'); // v1.10.32 descuento al envio
+addCol('business_orders', 'promo_discount', 'REAL DEFAULT 0');
+addCol('accounts', 'streak_frame', 'TEXT'); // v1.10.32 marco de perfil racha: bronce|plata|oro|diamante
+addCol('businesses', 'streak_ads_until', 'TEXT'); // v1.10.32 publicidad app-wide por racha del dueno // v1.10.30 aviso 10 min antes sin chofer // v1.10.12: nombre personalizado del apartado general (sin apartado); NULL = el de siempre según estilo (Platos Populares / Otros productos)
 // v1.10.9: avisos manuales por WhatsApp del supervisor (admin) a un
 // chofer por una solicitud en espera. Solo registro para no avisar dos
 // veces; el mensaje lo manda el admin a mano desde su WhatsApp.
@@ -657,7 +666,7 @@ function cleanEmail(e) { return String(e || '').trim().toLowerCase(); }
 function cleanUsername(u) { return String(u || '').trim().toLowerCase(); }
 function publicAccount(a) {
   if (!a) return null;
-  return { id: a.id, name: a.name, username: a.username, phone: a.phone, email: a.email, email_verified: a.email_verified ? 1 : 0, role: a.role, status: a.status || 'activo', suspend_reason: a.suspend_reason || null, passenger_id: a.passenger_id, driver_id: a.driver_id, created_at: a.created_at };
+  return { id: a.id, name: a.name, username: a.username, phone: a.phone, email: a.email, email_verified: a.email_verified ? 1 : 0, role: a.role, status: a.status || 'activo', suspend_reason: a.suspend_reason || null, passenger_id: a.passenger_id, driver_id: a.driver_id, streak_frame: a.streak_frame || null, created_at: a.created_at };
 }
 // v1.4.30: el mensaje de rechazo al entrar con la cuenta suspendida
 // incluye el motivo cuando el admin escribió uno.
@@ -1149,6 +1158,11 @@ function publicDriver(d) {
 function businessIsPremium(b) {
   return !!(b && b.premium_until && new Date(b.premium_until) > new Date());
 }
+// v1.10.32: publicidad en toda la app tambien con el impulso de racha
+// del dueno (dia 7 = 3 dias, dia 15 = 1 semana), sin ser Premium.
+function businessAdsBoostActive(b) {
+  return businessIsPremium(b) || !!(b && b.streak_ads_until && new Date(b.streak_ads_until) > new Date());
+}
 // ---- Promoción cita $30 (v1.10.4) ----
 // El admin prende la promo por negocio; cuando el negocio ACEPTA la
 // cita de un cliente (confirm-appointment 'confirmar'), el cliente gana
@@ -1173,7 +1187,7 @@ function promoStatsForBusiness(bid) {
 function publicPromoCredit(c) {
   if (!c) return null;
   return { id: c.id, account_id: c.account_id, passenger_id: c.passenger_id, business_id: c.business_id,
-    business_name: c.business_name || null, appointment_id: c.appointment_id,
+    business_name: c.business_name || (c.source==='racha' ? 'Racha diaria' : null), appointment_id: c.appointment_id, source: c.source || 'cita', streak_day: c.streak_day || null,
     amount: c.amount != null ? c.amount : PROMO_CITA_AMOUNT, status: c.status,
     request_id: c.request_id, created_at: c.created_at, used_at: c.used_at };
 }
@@ -1191,6 +1205,70 @@ function promoCreditsPayload(accountId) {
   return { credits: promoCreditsForAccount(accountId), used_count: promoUsedCountForAccount(accountId),
     referral_enabled: referralPromoEnabled(),
     referral_hint: 'Recomienda SanFerGo y gana otro viaje gratis' };
+}
+
+// v1.10.32: racha diaria. El dia de racha corre de MEDIODIA a
+// mediodia (America/Mexico_City, UTC-6 fijo como el resto): reclamar
+// antes de las 12 cuenta para el periodo que empezo ayer al mediodia.
+// Si se salta un periodo, la racha vuelve a 1. El ciclo termina cada
+// mes: al cambiar el mes del periodo, la racha vuelve a 1.
+// Premios: dia 5 = $10, dia 10 = $15, dia 15 = $30 (gratis), usable en
+// viaje, mandado o envio de pedido; si cuesta mas paga la diferencia.
+// UN credito a la vez: si ya hay uno disponible/apartado no se otorga
+// otro (la fila business_id=0 se reusa al gastarse).
+const STREAK_REWARDS = { 5: 10, 10: 15, 15: 30 };
+// Premios intermedios: marcos de perfil dia 3 bronce, 7 plata, 12 oro,
+// 15 diamante (se queda el mas alto); duenos de negocio: dia 7
+// publicidad 3 dias, dia 15 publicidad 1 semana en toda la app.
+const STREAK_FRAMES = { 3: 'bronce', 7: 'plata', 12: 'oro', 15: 'diamante' };
+const STREAK_FRAME_RANK = { bronce: 1, plata: 2, oro: 3, diamante: 4 };
+const STREAK_ADS_DAYS = { 7: 3, 15: 7 };
+function streakPeriod(nowMs) {
+  const d = new Date((nowMs || Date.now()) - 6*3600*1000 - 12*3600*1000);
+  return d.toISOString().slice(0,10);
+}
+function streakPrevPeriod(period) {
+  const d = new Date(period + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate()-1);
+  return d.toISOString().slice(0,10);
+}
+function streakStatus(acc) {
+  const period = streakPeriod(); const cycle = period.slice(0,7);
+  const last = acc.streak_last_period || null;
+  let count = acc.streak_count || 0;
+  if (acc.streak_cycle !== cycle) count = 0;
+  else if (last !== period && last !== streakPrevPeriod(period)) count = 0;
+  const claimed = last === period && acc.streak_cycle === cycle;
+  const nextDay = claimed ? count : count + 1;
+  return { streak: count, claimed_today: claimed, can_claim: !claimed,
+    period, cycle, resets_at: '12:00 p.m.', next_day: nextDay,
+    next_reward: STREAK_REWARDS[nextDay] || null,
+    frame: acc.streak_frame || null, next_frame: STREAK_FRAMES[nextDay] || null,
+    next_ads_days: STREAK_ADS_DAYS[nextDay] || null,
+    rewards: [{day:3,frame:'bronce'},{day:5,amount:10},{day:7,frame:'plata',ads_days:3},{day:10,amount:15},{day:12,frame:'oro'},{day:15,amount:30,frame:'diamante',ads_days:7}] };
+}
+function grantStreakCredit(acc, day, amount) {
+  const existing = db.prepare("SELECT * FROM promo_credits WHERE account_id=? AND business_id=0").get(acc.id);
+  if (existing && ['available','reserved'].includes(existing.status)) return null; // un credito a la vez
+  let id;
+  if (existing) {
+    db.prepare(`UPDATE promo_credits SET status='available', passenger_id=?, appointment_id=NULL, amount=?,
+      request_id=NULL, used_at=NULL, created_at=datetime('now'), source='racha', streak_day=? WHERE id=?`)
+      .run(acc.passenger_id || null, amount, day, existing.id);
+    id = existing.id;
+  } else {
+    const r = db.prepare(`INSERT INTO promo_credits (account_id, passenger_id, business_id, appointment_id, amount, status, source, streak_day)
+      VALUES (?,?,0,NULL,?,'available','racha',?)`).run(acc.id, acc.passenger_id || null, amount, day);
+    id = r.lastInsertRowid;
+  }
+  return publicPromoCredit(db.prepare('SELECT * FROM promo_credits WHERE id=?').get(id));
+}
+function releasePromoForOrder(o) {
+  if (o && o.promo_credit_id)
+    db.prepare("UPDATE promo_credits SET status='available', request_id=NULL WHERE id=? AND status='reserved'").run(o.promo_credit_id);
+}
+function consumePromoForOrder(o) {
+  if (o && o.promo_credit_id)
+    db.prepare("UPDATE promo_credits SET status='used', used_at=datetime('now') WHERE id=? AND status='reserved'").run(o.promo_credit_id);
 }
 // Otorga el crédito al confirmar la cita. Idempotente: si ya hay fila
 // available/reserved/used para (cuenta, negocio) no otorga otro; una
@@ -1327,6 +1405,7 @@ function expireStaleOrders() {
         WHERE id=? AND status='pendiente'`).run(o.id);
       if (!upd.changes) continue;
       n++;
+      releasePromoForOrder(o);
       if (o.request_id) db.prepare(`UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'`).run(o.request_id);
       const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
       if (o.account_id) notifyAccount(o.account_id, o.business_id, 'pedido',
@@ -1612,7 +1691,7 @@ function publicBusinessAdminLight(b, extras) {
     category: b.category != null ? b.category : null, colony: b.colony != null ? b.colony : null,
     schedule: b.schedule != null ? b.schedule : null,
     delivery_fee: b.delivery_fee != null ? b.delivery_fee : null,
-    views: b.views != null ? b.views : 0, premium_until: b.premium_until || null,
+    views: b.views != null ? b.views : 0, premium_until: b.premium_until || null, streak_ads_until: b.streak_ads_until || null,
     created_at: b.created_at, style: b.style != null ? b.style : null,
     default_section_label: b.default_section_label || null,
     accent_color: b.accent_color != null ? b.accent_color : null,
@@ -2096,7 +2175,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.31' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.32' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2766,7 +2845,45 @@ async function api(req, res, pathname) {
     if (a.driver_id) expireStaleDriverPresence(); // v1.10.10: arranque con presencia efectiva
     const driver = a.driver_id ? db.prepare('SELECT * FROM drivers WHERE id=?').get(a.driver_id) : null;
     const promoMe = promoCreditsPayload(a.id); // v1.10.4
-    return send(res, 200, { ok: true, account: publicAccount(a), passenger, driver: driver ? publicDriver(driver) : null, negocios_locked: negociosLocked(), mandados_locked: mandadosLocked(), referral_enabled: referralPromoEnabled(), promo_credits: promoMe.credits, promo_used_count: promoMe.used_count });
+    return send(res, 200, { ok: true, account: publicAccount(a), passenger, driver: driver ? publicDriver(driver) : null, negocios_locked: negociosLocked(), mandados_locked: mandadosLocked(), referral_enabled: referralPromoEnabled(), promo_credits: promoMe.credits, promo_used_count: promoMe.used_count, streak: streakStatus(a) });
+  }
+  // v1.10.32: racha diaria (reclamar una vez por periodo mediodia-mediodia)
+  if (pathname === '/api/streak') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    return send(res, 200, { ok: true, streak: streakStatus(a), credits: promoCreditsForAccount(a.id) });
+  }
+  if (pathname === '/api/streak/claim') {
+    const a = accountFromToken(body.token || q.get('token'));
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    const st = streakStatus(a);
+    if (!st.can_claim) return send(res, 200, { ok: true, already_claimed: true, streak: st, credit: null, credits: promoCreditsForAccount(a.id) });
+    const day = st.next_day;
+    db.prepare('UPDATE accounts SET streak_count=?, streak_last_period=?, streak_cycle=? WHERE id=?').run(day, st.period, st.cycle, a.id);
+    const amount = STREAK_REWARDS[day] || null;
+    const credit = amount ? grantStreakCredit(a, day, amount) : null;
+    // Marco de perfil (se queda el mas alto ganado).
+    let frame = null;
+    if (STREAK_FRAMES[day] && (STREAK_FRAME_RANK[STREAK_FRAMES[day]] || 0) > (STREAK_FRAME_RANK[a.streak_frame] || 0)) {
+      frame = STREAK_FRAMES[day];
+      db.prepare('UPDATE accounts SET streak_frame=? WHERE id=?').run(frame, a.id);
+    }
+    // Publicidad para negocios del dueno: dia 7 = 3 dias, dia 15 = 1 semana.
+    let adsBoost = null;
+    if (STREAK_ADS_DAYS[day]) {
+      const owned = db.prepare("SELECT id, name, streak_ads_until FROM businesses WHERE owner_account_id=? AND status='activo'").all(a.id);
+      if (owned.length) {
+        const until = new Date(Date.now() + STREAK_ADS_DAYS[day] * 86400000);
+        for (const b of owned) {
+          const cur = b.streak_ads_until ? new Date(b.streak_ads_until) : null;
+          const eff = cur && cur > until ? cur : until;
+          db.prepare('UPDATE businesses SET streak_ads_until=? WHERE id=?').run(eff.toISOString(), b.id);
+        }
+        adsBoost = { days: STREAK_ADS_DAYS[day], until: until.toISOString(), businesses: owned.map(b => b.name) };
+      }
+    }
+    const fresh = db.prepare('SELECT * FROM accounts WHERE id=?').get(a.id);
+    return send(res, 200, { ok: true, already_claimed: false, streak: streakStatus(fresh), reward_amount: amount, credit, frame, ads_boost: adsBoost, credits: promoCreditsForAccount(a.id) });
   }
   // v1.10.4: créditos de la promo cita disponibles del cliente (para
   // el banner de inicio y el interruptor al pedir viaje/mandado).
@@ -2963,8 +3080,8 @@ async function api(req, res, pathname) {
     const ba = db.prepare(`SELECT * FROM business_ads WHERE ads_id=? ORDER BY id DESC LIMIT 1`).get(a.id);
     if(!ba) return true;
     if(ba.status !== 'aprobado') return false;
-    const b = db.prepare('SELECT premium_until FROM businesses WHERE id=?').get(a.business_id);
-    return businessIsPremium(b);
+    const b = db.prepare('SELECT premium_until, streak_ads_until FROM businesses WHERE id=?').get(a.business_id);
+    return businessAdsBoostActive(b);
   }
   if (pathname === '/api/ads') {
     // v1.10.7: ?surface=carousel|home|entry recorta los medios que
@@ -3459,7 +3576,7 @@ async function api(req, res, pathname) {
       FROM business_services WHERE business_id=? ORDER BY id ASC`).all(b.id)
       .map(r => ({ ...r, image: null, has_image: !!r.has_image }));
     return send(res, 200, { ok: true, business: { id: b.id, name: b.name, type: b.type, status: b.status,
-      is_premium: businessIsPremium(b) ? 1 : 0, premium_until: b.premium_until || null, products, services } });
+      is_premium: businessIsPremium(b) ? 1 : 0, premium_until: b.premium_until || null, streak_ads_until: b.streak_ads_until || null, products, services } });
   }
   // v1.10.4: el admin prende/apaga la promo cita $30 de un negocio
   // (Administrador → Negocios/Tiendas). Apagarla no quita los créditos
@@ -3916,7 +4033,7 @@ async function api(req, res, pathname) {
   function publishBizAdAppWide(ba){
     if ((ba.format || 'horizontal') === 'video') return null;
     const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(ba.business_id);
-    if(!b || !businessIsPremium(b)) return null;
+    if(!b || !businessAdsBoostActive(b)) return null;
     const fmt = ba.format || 'horizontal';
     const prev = db.prepare(`SELECT * FROM ads WHERE business_id=? AND COALESCE(format,'horizontal')=? ORDER BY id DESC LIMIT 1`).get(ba.business_id, fmt);
     const entries = fmt === 'horizontal' ? ['negocios'] : adEntries(ba).filter(x => x !== 'home'); // v1.10.18: negocio sin Inicio
@@ -3995,7 +4112,7 @@ async function api(req, res, pathname) {
     const ad = db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid);
     // (v1.6.8) Si el negocio ya es Premium, el anuncio sale en toda la
     // app desde ahorita, sin esperar nada.
-    if (businessIsPremium(b)) {
+    if (businessAdsBoostActive(b)) {
       const adsId = publishBizAdAppWide(ad);
       if (adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, ad.id);
     }
@@ -4160,8 +4277,13 @@ async function api(req, res, pathname) {
       'Pedido ' + b.name + ': ' + descItems + (o.note ? ' · Nota: ' + o.note : ''),
       o.passenger_phone || null, o.passenger_name || null,
       efectivo ? 'por_pagar' : 'pagado', efectivo ? o.products_total : 0,
-      o.items_json, efectivo ? o.total : o.delivery_fee, o.id);
+      o.items_json, efectivo ? o.total : Math.max(0, o.delivery_fee - (o.promo_discount || 0)), o.id);
     db.prepare('UPDATE business_orders SET request_id=? WHERE id=?').run(ins.lastInsertRowid, o.id);
+    if (o.promo_credit_id) {
+      db.prepare('UPDATE requests SET promo_credit_id=?, promo_discount=?, client_pays=? WHERE id=?')
+        .run(o.promo_credit_id, o.promo_discount || 0, efectivo ? o.total : Math.max(0, o.delivery_fee - (o.promo_discount || 0)), ins.lastInsertRowid);
+      db.prepare("UPDATE promo_credits SET request_id=? WHERE id=? AND status='reserved'").run(ins.lastInsertRowid, o.promo_credit_id);
+    }
     return ins.lastInsertRowid;
   }
   // Pedido (solo tipo 'entrega'): productos y envío SIEMPRE separados.
@@ -4199,19 +4321,33 @@ async function api(req, res, pathname) {
     const quote = orderDeliveryQuote(b, body.delivery_lat, body.delivery_lng);
     const deliveryFee = quote.fee;
     const payMethod = body.payment_method === 'transferencia' ? 'transferencia' : 'efectivo';
+    // v1.10.32: credito (racha/cita) descuenta SOLO el envio; paga diferencia.
+    let orderCredit = null, orderDiscount = 0;
+    if (body.use_promo_credit === true || body.use_promo_credit === 1 || body.use_promo_credit === '1' || body.promo_credit_id != null) {
+      if (!a) return send(res, 400, { ok: false, error: 'Inicia sesión para usar tu crédito.' });
+      orderCredit = body.promo_credit_id != null
+        ? db.prepare("SELECT * FROM promo_credits WHERE id=? AND account_id=? AND status='available'").get(body.promo_credit_id, a.id)
+        : db.prepare("SELECT * FROM promo_credits WHERE account_id=? AND status='available' ORDER BY created_at ASC, id ASC LIMIT 1").get(a.id);
+      if (!orderCredit) return send(res, 400, { ok: false, error: 'No tienes un crédito disponible.' });
+      orderDiscount = promoDiscountFor(deliveryFee, orderCredit.amount);
+    }
     const custName = String(body.customer_name || (a && a.name) || '').trim();
     const custPhone = String(body.customer_phone || (a && a.phone) || '').trim();
     const zoneTxt = String(body.delivery_zone || '').trim() || null;
     const addrTxt = String(body.delivery_address || body.detail || '').trim() || null;
     if (!addrTxt) return send(res, 400, { ok: false, error: 'Pon una referencia de tu casa para que el chofer te encuentre.' }); // v1.10.30 referencia obligatoria
-    const r = db.prepare(`INSERT INTO business_orders (business_id, account_id, passenger_name, passenger_phone, items_json, products_total, delivery_fee, total, status, detail, delivery_zone, delivery_address, payment_method, note, delivery_lat, delivery_lng, delivery_km)
-      VALUES (?,?,?,?,?,?,?,?, 'pendiente', ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, a ? a.id : null, custName, custPhone, JSON.stringify(cleanItems), productsTotal, deliveryFee, productsTotal + deliveryFee,
+    const r = db.prepare(`INSERT INTO business_orders (business_id, account_id, passenger_name, passenger_phone, items_json, products_total, delivery_fee, total, status, detail, delivery_zone, delivery_address, payment_method, note, delivery_lat, delivery_lng, delivery_km, promo_credit_id, promo_discount)
+      VALUES (?,?,?,?,?,?,?,?, 'pendiente', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, a ? a.id : null, custName, custPhone, JSON.stringify(cleanItems), productsTotal, deliveryFee, productsTotal + deliveryFee - orderDiscount,
       String(body.detail || body.delivery_address || '').trim() || null,
       zoneTxt, addrTxt, payMethod, String(body.note || '').trim() || null,
-      quote.lat, quote.lng, quote.km);
+      quote.lat, quote.lng, quote.km, orderCredit ? orderCredit.id : null, orderDiscount);
+    if (orderCredit) {
+      const updC = db.prepare("UPDATE promo_credits SET status='reserved' WHERE id=? AND status='available'").run(orderCredit.id);
+      if (!updC.changes) { db.prepare('DELETE FROM business_orders WHERE id=?').run(r.lastInsertRowid); return send(res, 400, { ok: false, error: 'Ese crédito ya no está disponible.' }); }
+    }
     if (b.owner_account_id && (!a || a.id !== b.owner_account_id)) {
       notifyAccount(b.owner_account_id, b.id, 'pedido', '🛍️ Nuevo pedido en ' + b.name,
-        (custName || 'Un cliente') + ' pidió ' + cleanItems.map(i=>i.qty + '× ' + i.name).join(', ') + ' · Total $' + (productsTotal + deliveryFee) + '. Revísalo en Pedidos.',
+        (custName || 'Un cliente') + ' pidió ' + cleanItems.map(i=>i.qty + '× ' + i.name).join(', ') + ' · Total $' + (productsTotal + deliveryFee - orderDiscount) + '. Revísalo en Pedidos.',
         'pedido-' + r.lastInsertRowid, 'pedidos', r.lastInsertRowid);
     }
     return send(res, 200, { ok: true, order: db.prepare('SELECT * FROM business_orders WHERE id=?').get(r.lastInsertRowid) });
@@ -4234,6 +4370,7 @@ async function api(req, res, pathname) {
     if (!mine) return send(res, 403, { ok: false, error: 'Solo quien hizo el pedido puede cancelarlo.' });
     if (o.status !== 'pendiente') return send(res, 400, { ok: false, error: 'Este pedido ya fue aceptado por el negocio y no se puede cancelar.' });
     db.prepare(`UPDATE business_orders SET status='cancelado' WHERE id=?`).run(body.order_id);
+    releasePromoForOrder(o);
     if (o.request_id) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
     const ob = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
     if (ob && ob.owner_account_id && (!a || a.id !== ob.owner_account_id))
@@ -4319,6 +4456,8 @@ async function api(req, res, pathname) {
         if (dAcct) notifyAccount(dAcct.id, b.id, 'pedido', '✅ Pedido listo en ' + b.name, 'El pedido de ' + (o.passenger_name || 'tu cliente') + ' ya está listo: pasa a recogerlo.', 'pedido-listo-chofer-' + o.id, 'mandados', o.request_id);
       }
     }
+    if (['cancelado','rechazado'].includes(String(body.status))) releasePromoForOrder(o);
+    if (['entregado','entregado_por_negocio'].includes(String(body.status))) consumePromoForOrder(o);
     if (['cancelado','rechazado','entregado_por_negocio'].includes(String(body.status)) && o.request_id) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
     if (o.account_id && ['aceptado','rechazado','cancelado','en_camino','entregado','entregado_por_negocio'].includes(String(body.status))) {
       const lbl = { aceptado:'✅ Tu pedido fue aceptado', rechazado:'❌ Tu pedido no fue aceptado', cancelado:'❌ Tu pedido fue cancelado', en_camino:'🛺 Tu pedido va en camino', entregado:'✅ Tu pedido fue entregado', entregado_por_negocio:'🛺 Tu pedido va en camino' }[body.status];
@@ -5410,9 +5549,11 @@ async function api(req, res, pathname) {
       if (r.business_order_id) {
         const bo = db.prepare('SELECT * FROM business_orders WHERE id=?').get(r.business_order_id);
         if (bo) {
-          const total = bo.products_total + finalPrice;
-          db.prepare(`UPDATE business_orders SET delivery_fee=?, total=? WHERE id=?`).run(finalPrice, total, bo.id);
-          db.prepare(`UPDATE requests SET client_pays=? WHERE id=?`).run(bo.payment_method==='transferencia' ? finalPrice : total, request_id);
+          let disc = bo.promo_discount || 0;
+          if (bo.promo_credit_id) { const pc = db.prepare('SELECT amount FROM promo_credits WHERE id=?').get(bo.promo_credit_id); disc = promoDiscountFor(finalPrice, pc ? pc.amount : disc); }
+          const total = bo.products_total + finalPrice - disc;
+          db.prepare(`UPDATE business_orders SET delivery_fee=?, total=?, promo_discount=? WHERE id=?`).run(finalPrice, total, disc, bo.id);
+          db.prepare(`UPDATE requests SET promo_discount=?, client_pays=? WHERE id=?`).run(bo.promo_credit_id ? disc : r.promo_discount, bo.payment_method==='transferencia' ? Math.max(0, finalPrice - disc) : total, request_id);
         }
       }
       return send(res, 200, { ok: true, request: req2 });
