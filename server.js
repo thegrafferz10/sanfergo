@@ -589,15 +589,15 @@ addCol('businesses', 'bank_name', 'TEXT'); // v1.10.30 datos de transferencia de
 addCol('businesses', 'bank_clabe', 'TEXT'); // v1.10.30 CLABE 18 digitos
 addCol('businesses', 'bank_holder', 'TEXT'); // v1.10.30 titular de la cuenta
 addCol('business_orders', 'prep_no_driver_warned', 'INTEGER DEFAULT 0');
-addCol('accounts', 'streak_count', 'INTEGER DEFAULT 0'); // v1.10.32 racha diaria
+addCol('accounts', 'streak_count', 'INTEGER DEFAULT 0'); // v1.10.33 racha diaria
 addCol('accounts', 'streak_last_period', 'TEXT'); // periodo mediodia-mediodia YYYY-MM-DD
 addCol('accounts', 'streak_cycle', 'TEXT'); // ciclo mensual YYYY-MM
 addCol('promo_credits', 'source', "TEXT DEFAULT 'cita'"); // cita | racha
 addCol('promo_credits', 'streak_day', 'INTEGER');
-addCol('business_orders', 'promo_credit_id', 'INTEGER'); // v1.10.32 descuento al envio
+addCol('business_orders', 'promo_credit_id', 'INTEGER'); // v1.10.33 descuento al envio
 addCol('business_orders', 'promo_discount', 'REAL DEFAULT 0');
-addCol('accounts', 'streak_frame', 'TEXT'); // v1.10.32 marco de perfil racha: bronce|plata|oro|diamante
-addCol('businesses', 'streak_ads_until', 'TEXT'); // v1.10.32 publicidad app-wide por racha del dueno // v1.10.30 aviso 10 min antes sin chofer // v1.10.12: nombre personalizado del apartado general (sin apartado); NULL = el de siempre según estilo (Platos Populares / Otros productos)
+addCol('accounts', 'streak_frame', 'TEXT'); // v1.10.33 marco de perfil racha: bronce|plata|oro|diamante
+addCol('businesses', 'streak_ads_until', 'TEXT'); // v1.10.33 publicidad app-wide por racha del dueno // v1.10.30 aviso 10 min antes sin chofer // v1.10.12: nombre personalizado del apartado general (sin apartado); NULL = el de siempre según estilo (Platos Populares / Otros productos)
 // v1.10.9: avisos manuales por WhatsApp del supervisor (admin) a un
 // chofer por una solicitud en espera. Solo registro para no avisar dos
 // veces; el mensaje lo manda el admin a mano desde su WhatsApp.
@@ -1158,7 +1158,7 @@ function publicDriver(d) {
 function businessIsPremium(b) {
   return !!(b && b.premium_until && new Date(b.premium_until) > new Date());
 }
-// v1.10.32: publicidad en toda la app tambien con el impulso de racha
+// v1.10.33: publicidad en toda la app tambien con el impulso de racha
 // del dueno (dia 7 = 3 dias, dia 15 = 1 semana), sin ser Premium.
 function businessAdsBoostActive(b) {
   return businessIsPremium(b) || !!(b && b.streak_ads_until && new Date(b.streak_ads_until) > new Date());
@@ -1207,7 +1207,7 @@ function promoCreditsPayload(accountId) {
     referral_hint: 'Recomienda SanFerGo y gana otro viaje gratis' };
 }
 
-// v1.10.32: racha diaria. El dia de racha corre de MEDIODIA a
+// v1.10.33: racha diaria. El dia de racha corre de MEDIODIA a
 // mediodia (America/Mexico_City, UTC-6 fijo como el resto): reclamar
 // antes de las 12 cuenta para el periodo que empezo ayer al mediodia.
 // Si se salta un periodo, la racha vuelve a 1. El ciclo termina cada
@@ -2074,6 +2074,20 @@ function notifyAccount(accountId, businessId, type, title, body, tag, linkTarget
     .run(accountId, businessId || 0, type, title, body, linkTarget || null, linkId || businessId || null); } catch(e) {}
   try { sendPushToAccount(accountId, body, tag || ('notif-' + type), title); } catch(e) {}
 }
+// v1.10.33 (usuario): aviso UNICO a todos los usuarios de que ya
+// empezo la racha diaria. Se crea una sola vez por cuenta la primera
+// vez que entra (Avisos + flotante al sondear + web push si hay
+// suscripcion); tocarlo lleva a Negocios, donde sale Premios diarios.
+function ensureStreakLaunchNotice(a){
+  if(!a || a.role==='admin') return;
+  try {
+    const exists = db.prepare(`SELECT id FROM owner_notifications WHERE owner_account_id=? AND type='racha_inicio' LIMIT 1`).get(a.id);
+    if(exists) return;
+    notifyAccount(a.id, 0, 'racha_inicio', '🔥 ¡Ya empezó la racha diaria en SanFerGo!',
+      'Entra cada día a Negocios y reclama tu premio: día 5 ganas $10, día 10 $15 y día 15 un viaje, mandado o envío gratis de $30 (si cuesta más, pagas la diferencia). También hay marcos de perfil y publicidad para tu negocio. ¡No pierdas tu racha! El día cambia a las 12:00 p.m.',
+      'racha-inicio', 'negocios', null);
+  } catch(e) {}
+}
 function sweepAdminNotifications(){
   try {
     const due = db.prepare(`SELECT * FROM admin_notifications WHERE status='pendiente' AND scheduled_at IS NOT NULL AND scheduled_at <= datetime('now')`).all();
@@ -2175,7 +2189,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.32' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.33' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2844,10 +2858,11 @@ async function api(req, res, pathname) {
     const passenger = a.passenger_id ? db.prepare('SELECT * FROM passengers WHERE id=?').get(a.passenger_id) : null;
     if (a.driver_id) expireStaleDriverPresence(); // v1.10.10: arranque con presencia efectiva
     const driver = a.driver_id ? db.prepare('SELECT * FROM drivers WHERE id=?').get(a.driver_id) : null;
+    ensureStreakLaunchNotice(a); // v1.10.33 aviso unico racha a todos
     const promoMe = promoCreditsPayload(a.id); // v1.10.4
     return send(res, 200, { ok: true, account: publicAccount(a), passenger, driver: driver ? publicDriver(driver) : null, negocios_locked: negociosLocked(), mandados_locked: mandadosLocked(), referral_enabled: referralPromoEnabled(), promo_credits: promoMe.credits, promo_used_count: promoMe.used_count, streak: streakStatus(a) });
   }
-  // v1.10.32: racha diaria (reclamar una vez por periodo mediodia-mediodia)
+  // v1.10.33: racha diaria (reclamar una vez por periodo mediodia-mediodia)
   if (pathname === '/api/streak') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
@@ -4321,7 +4336,7 @@ async function api(req, res, pathname) {
     const quote = orderDeliveryQuote(b, body.delivery_lat, body.delivery_lng);
     const deliveryFee = quote.fee;
     const payMethod = body.payment_method === 'transferencia' ? 'transferencia' : 'efectivo';
-    // v1.10.32: credito (racha/cita) descuenta SOLO el envio; paga diferencia.
+    // v1.10.33: credito (racha/cita) descuenta SOLO el envio; paga diferencia.
     let orderCredit = null, orderDiscount = 0;
     if (body.use_promo_credit === true || body.use_promo_credit === 1 || body.use_promo_credit === '1' || body.promo_credit_id != null) {
       if (!a) return send(res, 400, { ok: false, error: 'Inicia sesión para usar tu crédito.' });
