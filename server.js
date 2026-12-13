@@ -2078,6 +2078,37 @@ function notifyAccount(accountId, businessId, type, title, body, tag, linkTarget
 // empezo la racha diaria. Se crea una sola vez por cuenta la primera
 // vez que entra (Avisos + flotante al sondear + web push si hay
 // suscripcion); tocarlo lleva a Negocios, donde sale Premios diarios.
+// v1.10.36 (usuario): aviso al panel del chofer cuando entra un
+// viaje, mandado o pedido de negocio (despacho). Solo choferes
+// aprobados, no bloqueados, del vehiculo del servicio y EN LINEA
+// efectivo; viaje gratis solo el chofer del dueno. Queda en Avisos,
+// sale flotante al sondear, web push si hay suscripcion y en la app
+// notificacion del sistema (con la app viva; cerrada sigue sin FCM).
+// Tap -> panel del chofer (link_target 'chofer').
+function notifyDriversNewRequest(r, label){
+  try {
+    if(!r || r.status !== 'buscando') return 0;
+    const vehicle = r.kind === 'viaje' ? 'mototaxi' : (r.vehicle || null);
+    const oid = ownerDriverId();
+    const rows = db.prepare(`SELECT d.id, d.vehicle, d.online, d.last_seen_at, a.id AS account_id
+      FROM drivers d JOIN accounts a ON a.driver_id = d.id
+      WHERE d.status='aprobado' AND COALESCE(d.is_blocked,0)=0`).all();
+    let sent = 0;
+    for(const d of rows){
+      if(r.is_free_trip && d.id !== oid) continue;
+      if(vehicle && d.vehicle !== vehicle) continue;
+      if(r.passenger_id && db.prepare('SELECT passenger_id FROM accounts WHERE id=?').get(d.account_id)?.passenger_id === r.passenger_id && !r.business_order_id) continue;
+      if(!driverEffectiveOnline(d)) continue;
+      const route = [r.origin_zone, r.dest_zone].filter(Boolean).join(' \u2192 ');
+      notifyAccount(d.account_id, 0, 'chofer',
+        label + ' en SanFerGo \u00b7 $' + Math.round(Number(r.price) || 0),
+        (route ? route + '. ' : '') + 'Entra a tu panel de chofer para aceptarlo antes de que se lo lleve otro.',
+        'chofer-req-' + r.id, 'chofer', r.id);
+      sent++;
+    }
+    return sent;
+  } catch(e) { return 0; }
+}
 function ensureStreakLaunchNotice(a){
   if(!a || a.role==='admin') return;
   try {
@@ -2189,7 +2220,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.35' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.36' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -4294,6 +4325,7 @@ async function api(req, res, pathname) {
       efectivo ? 'por_pagar' : 'pagado', efectivo ? o.products_total : 0,
       o.items_json, efectivo ? o.total : Math.max(0, o.delivery_fee - (o.promo_discount || 0)), o.id);
     db.prepare('UPDATE business_orders SET request_id=? WHERE id=?').run(ins.lastInsertRowid, o.id);
+    notifyDriversNewRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(ins.lastInsertRowid), '🛍️ Nuevo pedido de ' + b.name); // v1.10.36
     if (o.promo_credit_id) {
       db.prepare('UPDATE requests SET promo_credit_id=?, promo_discount=?, client_pays=? WHERE id=?')
         .run(o.promo_credit_id, o.promo_discount || 0, efectivo ? o.total : Math.max(0, o.delivery_fee - (o.promo_discount || 0)), ins.lastInsertRowid);
@@ -5252,7 +5284,9 @@ async function api(req, res, pathname) {
       if (promoCredit) { try { db.exec('ROLLBACK'); } catch (_) {} }
       throw e;
     }
-    return send(res, 200, { ok: true, request: decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(r.lastInsertRowid)) });
+    const newReq = db.prepare('SELECT * FROM requests WHERE id=?').get(r.lastInsertRowid);
+    notifyDriversNewRequest(newReq, kind === 'viaje' ? '🛺 Nuevo viaje' : '📦 Nuevo mandado'); // v1.10.36
+    return send(res, 200, { ok: true, request: decorateRequest(newReq) });
   }
   if (pathname === '/api/requests') {
     expireStaleRequests(); // v1.10.8: barrido en lecturas relevantes
