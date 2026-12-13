@@ -80,6 +80,10 @@ h1{font-size:26px}h2{font-size:20px}h3{font-size:17px}
 .notice button{background:#fff;color:#111827;border-radius:10px;padding:8px 12px;font-weight:700;font-size:13px;white-space:nowrap}
 .avatar{width:56px;height:56px;border-radius:50%;object-fit:cover;background:#e5e7eb}
 .avatar.sm{width:44px;height:44px}
+.avatar.frame-bronce{border:4px solid #b45309;box-shadow:0 0 0 3px #fde68a}
+.avatar.frame-plata{border:4px solid #9ca3af;box-shadow:0 0 0 3px #e5e7eb}
+.avatar.frame-oro{border:4px solid #f59e0b;box-shadow:0 0 0 3px #fef3c7,0 0 14px #f59e0b}
+.avatar.frame-diamante{border:4px solid #38bdf8;box-shadow:0 0 0 3px #e0f2fe,0 0 16px #38bdf8}
 .rowavatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#e5e7eb;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:#14532d}
 .rowavatar img{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
 .flex{display:flex;align-items:center;gap:12px}
@@ -409,19 +413,19 @@ input[type=file]{padding:8px}
    ceñida a la imagen (width:max-content, max-height:56dvh, ~266 px de
    ancho) y el usuario dijo que en la app está súper bien y la web debe
    verse así: por eso ahora es 340 px como en la app. */
-#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup{position:fixed;inset:0;height:100vh;height:100dvh;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) 12px calc(16px + env(safe-area-inset-bottom,0px));pointer-events:auto;overscroll-behavior:contain} /* v1.10.20: fondo a pantalla completa y tarjeta centrada con márgenes seguros; antes padding 4dvh + max-height 92dvh desbordaba en iPhone y recortaba arriba */
-#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:100%;margin:auto;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#entry-ad-overlay,#biz-ad-popup,#biz-ad-config-popup,#biz-impulsa-popup{position:fixed;inset:0;height:100vh;height:100dvh;z-index:90;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) 12px calc(16px + env(safe-area-inset-bottom,0px));pointer-events:auto;overscroll-behavior:contain} /* v1.10.20: fondo a pantalla completa y tarjeta centrada con márgenes seguros; antes padding 4dvh + max-height 92dvh desbordaba en iPhone y recortaba arriba */
+#entry-ad-overlay .adfloat,#biz-ad-popup .adfloat,#biz-ad-config-popup .adfloat,#biz-impulsa-popup .adfloat{pointer-events:auto;position:relative;width:min(92vw,340px);max-height:100%;margin:auto;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:0;border-radius:24px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
 /* v1.10.14 (diseño del usuario): pie (PUBLICIDAD/nombre/Ver negocio) y X FIJOS; la imagen alta se mueve/scrollea dentro de la tarjeta sin empujar el pie fuera. */
-#entry-ad-overlay .admedia,#biz-ad-popup .admedia,#biz-ad-config-popup .admedia{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
-#entry-ad-overlay .adfoot,#biz-ad-popup .adinfo,#biz-ad-config-popup .adfoot{flex:none}
-#entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx{z-index:3}
+#entry-ad-overlay .admedia,#biz-ad-popup .admedia,#biz-ad-config-popup .admedia,#biz-impulsa-popup .admedia{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#entry-ad-overlay .adfoot,#biz-ad-popup .adinfo,#biz-ad-config-popup .adfoot,#biz-impulsa-popup .adfoot{flex:none}
+#entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx,#biz-impulsa-popup .adx{z-index:3}
 #entry-ad-overlay .adfloat img,#biz-ad-popup .adfloat img,#biz-ad-config-popup .adfloat img{width:100%;max-height:none;object-fit:contain;background:#fff;display:block;cursor:pointer}
 #entry-ad-overlay .adfloat video,#biz-ad-popup .adfloat video,#biz-ad-config-popup .adfloat video{width:100%;display:block;background:#000;cursor:pointer}
-#entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx{position:absolute;top:12px;right:12px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
-#entry-ad-overlay .adfoot,#biz-ad-popup .adfoot,#biz-ad-config-popup .adfoot{padding:16px}
-#entry-ad-overlay .adfoot .pub,#biz-ad-popup .adfoot .pub,#biz-ad-config-popup .adfoot .pub{font-size:11px;color:#b45309;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
-#entry-ad-overlay .adfoot h2,#biz-ad-popup .adfoot h2,#biz-ad-config-popup .adfoot h2{font-size:22px;margin-top:2px}
-#entry-ad-overlay .adfoot .btn,#biz-ad-popup .adfoot .btn,#biz-ad-config-popup .adfoot .btn{background:#14532d;margin-top:10px}
+#entry-ad-overlay .adx,#biz-ad-popup .adx,#biz-ad-config-popup .adx,#biz-impulsa-popup .adx{position:absolute;top:12px;right:12px;width:48px;height:48px;border-radius:50%;background:#1c2420;color:#fff;font-size:28px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:2}
+#entry-ad-overlay .adfoot,#biz-ad-popup .adfoot,#biz-ad-config-popup .adfoot,#biz-impulsa-popup .adfoot{padding:16px}
+#entry-ad-overlay .adfoot .pub,#biz-ad-popup .adfoot .pub,#biz-ad-config-popup .adfoot .pub,#biz-impulsa-popup .adfoot .pub{font-size:11px;color:#b45309;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+#entry-ad-overlay .adfoot h2,#biz-ad-popup .adfoot h2,#biz-ad-config-popup .adfoot h2,#biz-impulsa-popup .adfoot h2{font-size:22px;margin-top:2px}
+#entry-ad-overlay .adfoot .btn,#biz-ad-popup .adfoot .btn,#biz-ad-config-popup .adfoot .btn,#biz-impulsa-popup .adfoot .btn{background:#14532d;margin-top:10px}
 /* (v1.7.3) Bienvenida estilo NIVO, aprobado por el usuario: botones
    BLANCOS, imagen vertical más chica y pie con icono de tienda. Solo el
    popup propio (#biz-ad-popup): las reglas compartidas de arriba quedan
@@ -770,7 +774,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.31'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.32'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -1011,6 +1015,7 @@ let mandadosLocked = true; // v1.10.26: por defecto BLOQUEADO hasta que /api/me 
 let referralEnabled = true; // v1.4.67: la promo de viajes gratis por recomendación — prendida por defecto; el admin la apaga desde el panel y /api/me dice cómo está
 let myPromoCredits = []; // v1.10.4: créditos disponibles de la promo cita $30 (de /api/me o /api/promo-credits)
 let myPromoUsedCount = 0; // v1.10.4: créditos ya usados (para el aviso de recomendación)
+let myStreak = null; let streakPopupShownFor = null; // v1.10.32 racha diaria
 function promoCreditAvailable(){ return (myPromoCredits||[])[0] || null; }
 function promoDiscountFor(price, credit){ const amt = credit && credit.amount != null ? Number(credit.amount) : 30; return Math.min(amt, Math.max(0, Number(price)||0)); }
 function promoClientPays(price, credit){ return Math.max(0, (Number(price)||0) - promoDiscountFor(price, credit)); }
@@ -1066,7 +1071,7 @@ async function loadMe(){
         negociosLocked = !!j.negocios_locked; // v1.4.64: el candado viene del servidor (por defecto bloqueado)
         mandadosLocked = !!j.mandados_locked; // v1.4.79: el candado de Mandados viene del servidor (por defecto bloqueado, espejo de Negocios)
         referralEnabled = j.referral_enabled !== false; // v1.4.67: la promo de viajes gratis viene del servidor (por defecto prendida)
-        myPromoCredits = j.promo_credits || []; myPromoUsedCount = j.promo_used_count || 0; // v1.10.4: promo cita $30
+        myPromoCredits = j.promo_credits || []; myPromoUsedCount = j.promo_used_count || 0; myStreak = j.streak || null; // v1.10.32 racha
         sectionLocksLoadedFor = store.token; // (v1.9.0) candados frescos para esta sesión
         myPassenger = j.passenger || null;
         myDriver = j.driver || null;
@@ -1591,13 +1596,59 @@ function renderHome(){
 // v1.10.4: banner en Inicio cuando el cliente tiene su crédito de
 // $30 de la cita sin usar. El aviso completo también queda en
 // Negocios → Avisos (owner-notifications generalizada).
+
+// v1.10.32: cola de popups de entrada — se intercalan, nunca se
+// apilan: anuncio vertical, racha, configura anuncio e Impulsa salen
+// uno por uno; al cerrar uno entra el siguiente.
+var popupQueue = [];
+function popupOverlayOpen(){ return !!document.querySelector('#entry-ad-overlay,#streak-popup,#biz-ad-popup,#biz-ad-config-popup,#biz-impulsa-popup'); }
+function enqueuePopup(fn){ if(popupOverlayOpen()) popupQueue.push(fn); else fn(); }
+function nextPopup(){ if(popupOverlayOpen()) return; const fn = popupQueue.shift(); if(fn) setTimeout(fn, 250); }
+// v1.10.32: popup de racha diaria. Reclamar una vez por periodo
+// (mediodia a mediodia); si faltas un dia se reinicia; ciclo mensual.
+// Dia 5 $10, dia 10 $15, dia 15 $30 gratis (viaje/mandado/envio).
+function maybeShowStreakPopup(){
+  if(!store.token || !myAccount || myAccount.role==='admin' || !myStreak || !myStreak.can_claim) return;
+  if(streakPopupShownFor === myStreak.period) return;
+  streakPopupShownFor = myStreak.period;
+  enqueuePopup(showStreakPopupNow);
+}
+function showStreakPopupNow(){
+  if(!myStreak) return;
+  closeStreakPopup();
+  const st = myStreak; const next = st.next_day || 1;
+  const cells = Array.from({length:15},(_,i)=>{ const d=i+1; const rw={5:10,10:15,15:30}[d]; const fr={3:'🥉',7:'🥈',12:'🥇',15:'💎'}[d]; const ad={7:'📣3d',15:'📣1sem'}[d];
+    const done = d < next; const today = d === next;
+    return '<div style="border:2px solid '+(today?'#f97316':done?'#16a34a':'#e5e7eb')+';background:'+(today?'#fff7ed':done?'#dcfce7':'#fff')+';border-radius:12px;padding:8px 2px;text-align:center"><div style="font-size:16px">'+(done?'✅':rw?'🎁':'🔥')+'</div><b style="font-size:12px">Día '+d+'</b>'+(rw?'<div style="font-size:11px;color:#b45309;font-weight:800">$'+rw+'</div>':'')+(fr?'<div style="font-size:11px">'+fr+' marco</div>':'')+(ad?'<div style="font-size:10px;color:#0369a1;font-weight:800">'+ad+'</div>':'')+'</div>'; }).join('');
+  const ov=document.createElement('div'); ov.id='streak-popup';
+  ov.style.cssText='position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px';
+  ov.innerHTML='<div style="background:#fff;border-radius:22px;max-width:430px;width:100%;max-height:92vh;overflow-y:auto;padding:22px;box-sizing:border-box;text-align:center">'
+    +'<div style="font-size:44px">🔥</div><h2 style="margin:4px 0">¡Racha diaria!</h2>'
+    +'<p class="muted">Entra cada día y reclama. Día 5: <b>$10</b> · Día 10: <b>$15</b> · Día 15: <b>$30 gratis</b> para viaje, mandado o envío de pedido. Si cuesta más, pagas la diferencia.<br>Marcos de perfil: día 3 🥉 bronce · día 7 🥈 plata · día 12 🥇 oro · día 15 💎 diamante.<br>Si tienes negocio: día 7 publicidad 3 días y día 15 publicidad 1 semana en toda la app.</p>'
+    +'<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:14px 0">'+cells+'</div>'
+    +'<p class="muted">La racha se reinicia si faltas un día y el ciclo termina cada mes. El día cambia a las 12:00 p.m.</p>'
+    +'<button type="button" class="btn" style="width:100%;margin-top:12px" onclick="claimStreak()">Reclamar día '+next+(st.next_reward?' · ganar $'+st.next_reward:'')+'</button>'
+    +'<button type="button" class="linklike" onclick="closeStreakPopup()">Ahora no</button></div>';
+  ov.addEventListener('click',e=>{ if(e.target===ov) closeStreakPopup(); });
+  document.body.appendChild(ov);
+}
+function closeStreakPopup(){ const ov=document.getElementById('streak-popup'); if(ov){ ov.remove(); if(typeof nextPopup==='function') nextPopup(); } }
+async function claimStreak(){
+  try {
+    const j = await api('/api/streak/claim', { token: store.token });
+    myStreak = j.streak; if(j.credits) myPromoCredits = j.credits;
+    closeStreakPopup();
+    toast([j.credit?'🎉 ¡Ganaste $'+j.credit.amount+'!':'', j.frame?'🖼️ Marco '+j.frame+' para tu perfil':'', j.ads_boost?'📣 Publicidad '+j.ads_boost.days+' días para tu negocio':''].filter(Boolean).join(' · ') || '🔥 Día '+j.streak.streak+' reclamado. ¡Sigue así!'); if(j.frame && myAccount) myAccount.streak_frame=j.frame;
+    if(currentView==='home') renderHome();
+  } catch(e){ toast(e.message); }
+}
 function fillHomePromoBanner(){
   const b = document.getElementById('home-promo-banner'); if(!b) return;
   const c = promoCreditAvailable();
   if(!c){ b.innerHTML = ''; return; }
   b.innerHTML = '<div class="card" style="background:#fef3c7;border:1px solid #f59e0b">'
-    + '<b>🎉 ¡Ganaste un viaje o mandado de $30 por tu cita en '+esc(c.business_name||'el negocio')+'!</b>'
-    + '<p class="muted mt">Si cuesta más, pagas solo la diferencia. Se usa una sola vez: elige viaje o mandado y el descuento se aplica solo al publicar.</p>'
+    + (c.source==='racha' ? '<b>🎉 ¡Tienes $'+c.amount+' de tu racha diaria!</b>' : '<b>🎉 ¡Ganaste un viaje o mandado de $30 por tu cita en '+esc(c.business_name||'el negocio')+'!</b>')
+    + '<p class="muted mt">Si cuesta más, pagas solo la diferencia. Se usa una sola vez en viaje, mandado o envío de pedido.</p>'
     + '<div class="btnrow"><button class="btn small" onclick="go(\'viajes\')">Pedir viaje</button>'
     + '<button class="btn amber small" onclick="openMandados()">Pedir mandado</button></div></div>';
 }
@@ -1749,6 +1800,7 @@ function closeEntryAd(){
     // v1.10.7: al cerrar, la sección ya cargó detrás; ahora sí se
     // precarga el siguiente flotante para la próxima entrada.
     if(entryAdPreloadPending){ const e = entryAdPreloadPending; entryAdPreloadPending = null; preloadEntryAdNext(e); }
+    if(typeof nextPopup==='function') nextPopup();
   }
 }
 
@@ -2299,7 +2351,7 @@ async function applySession(j){
 // iniciar sesión, sin pasar por el menú ni por 'Mi cuenta'.
 function goAfterLogin(){
   if(myAccount && myAccount.role === 'admin'){ adminScreen = null; go('admin'); }
-  else go('home');
+  else { go('home'); (typeof setTimeout==='function' && typeof maybeShowStreakPopup==='function' ? setTimeout(maybeShowStreakPopup, 600) : null); }
 }
 async function doLogout(){
   try { await api('/api/logout', { token: store.token }); } catch(e){}
@@ -2324,10 +2376,10 @@ function renderCuenta(){
   let html = backPill('Regresar al inicio', "go('home')")
     + '<h2>Mi cuenta</h2>'
     + '<div class="card white"><div class="flex">'
-    + (myPassenger && myPassenger.face_photo ? '<img class="avatar" src="'+myPassenger.face_photo+'">' : '<div class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;background:#14532d;color:#fff">'+esc(initial)+'</div>')
+    + (myPassenger && myPassenger.face_photo ? '<img class="avatar'+(a.streak_frame?' frame-'+a.streak_frame:'')+'" src="'+myPassenger.face_photo+'">' : '<div class="avatar'+(a.streak_frame?' frame-'+a.streak_frame:'')+'" style="display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;background:#14532d;color:#fff">'+esc(initial)+'</div>')
     + '<div class="flex1"><b style="font-size:19px">'+esc(a.name)+'</b><div class="muted">Usuario: @'+esc(a.username)+'</div><div class="muted">Teléfono: '+esc(a.phone||'—')+'</div><div class="muted">Correo: '+esc(a.email||'—')+'</div></div></div>'
     + '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><span class="chip">SESIÓN INICIADA</span>'
-    + (a.role==='admin' ? '<span class="chip red">ADMINISTRADOR</span>' : '') + '</div></div>';
+    + (a.role==='admin' ? '<span class="chip red">ADMINISTRADOR</span>' : '') + (a.streak_frame ? '<span class="chip">🖼️ Marco '+esc(a.streak_frame)+'</span>' : '') + '</div></div>';
   if(a.role==='admin'){
     html += '<div class="card white" style="border:2px solid #dc2626"><h3>Panel de administrador</h3>'
       + '<p class="muted mt">Entraste con la cuenta de administrador de SanFerGo. Desde tu panel ves a todos los choferes y pasajeros, las cuentas registradas, y administras los anuncios y las tiendas.</p>'
@@ -9376,7 +9428,7 @@ async function renderBizDetail(force){
     // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
     // Premium): la vertical o el video de inicio salen como popup, una
     // sola vez por cada vez que se abre el perfil (no en cada repintado).
-    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } } bizMaybeAdConfigPopup(cached);
+    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } } bizMaybeAdConfigPopup(cached); bizMaybeImpulsaPopup(cached);
     paintBizDetail(cached);
     return;
   }
@@ -9387,7 +9439,7 @@ async function renderBizDetail(force){
   // se borró en otra pantalla o dispositivo, desaparece solo.
   if(cached && bizDetailStale && bizScreen === 'detail'){
     if(!document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"></div>';
-    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } } bizMaybeAdConfigPopup(cached);
+    if(bizAdPopupShownFor !== cached.id){ const pop = bizPickAdPopup(cached); if(pop){ bizAdPopupShownFor = cached.id; bizShowOwnAdPopup(pop, cached); } } bizMaybeAdConfigPopup(cached); bizMaybeImpulsaPopup(cached);
     paintBizDetail(cached);
   }
   if(!cached && !document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"><p class="muted mt">Cargando…</p></div>';
@@ -9401,7 +9453,7 @@ async function renderBizDetail(force){
     // (v1.6.4) Publicidad propia al abrir el perfil (gratis, con o sin
     // Premium): la vertical o el video de inicio salen como popup, una
     // sola vez por cada vez que se abre el perfil (no en cada repintado).
-    if(bizAdPopupShownFor !== b.id){ const pop = bizPickAdPopup(b); if(pop){ bizAdPopupShownFor = b.id; bizShowOwnAdPopup(pop, b); } } bizMaybeAdConfigPopup(b);
+    if(bizAdPopupShownFor !== b.id){ const pop = bizPickAdPopup(b); if(pop){ bizAdPopupShownFor = b.id; bizShowOwnAdPopup(pop, b); } } bizMaybeAdConfigPopup(b); bizMaybeImpulsaPopup(b);
     if(bizScreen !== 'detail' || bizCurrent !== id) return;
     if(!document.getElementById('biz-detail')) page.innerHTML = '<div id="biz-detail"></div>';
     paintBizDetail(b);
@@ -9431,7 +9483,7 @@ function bizOpenAdConfig(){
   bizAdFormat = 'vertical'; bizScreen = 'ad'; bizAdOpen = true; bizGearOpen = false;
   closeBizAdConfigPopup(); renderNegocios();
 }
-function closeBizAdConfigPopup(){ const ov = document.getElementById('biz-ad-config-popup'); if(ov) ov.remove(); }
+function closeBizAdConfigPopup(){ const ov = document.getElementById('biz-ad-config-popup'); if(ov){ ov.remove(); if(typeof nextPopup==='function') nextPopup(); } }
 function bizMaybeAdConfigPopup(b){
   if(!b || bizAdConfigPopupShownFor === b.id) return;
   const isOwner = !!(myAccount && b.owner_account_id === myAccount.id && b.is_owner);
@@ -9440,6 +9492,9 @@ function bizMaybeAdConfigPopup(b){
     : (Array.isArray(b.active_ad_formats) ? b.active_ad_formats.includes('vertical') : null);
   if(hasVertical !== false) return; // con vertical (o sin dato) no se avisa
   bizAdConfigPopupShownFor = b.id;
+  enqueuePopup(()=>bizShowAdConfigPopupNow());
+}
+function bizShowAdConfigPopupNow(){
   closeBizAdConfigPopup();
   const ov = document.createElement('div');
   ov.id = 'biz-ad-config-popup';
@@ -9452,6 +9507,38 @@ function bizMaybeAdConfigPopup(b){
     + '<div class="adfoot"><button class="btn" style="margin-top:0" onclick="bizOpenAdConfig()">Ir a Configuración</button>'
     + '<div class="pub" style="margin-top:12px">Publicidad</div></div></div>';
   ov.addEventListener('click', e=>{ if(e.target === ov) closeBizAdConfigPopup(); });
+  document.body.appendChild(ov);
+}
+
+// v1.10.32: popup a la duena sin Premium "Impulsa tu negocio en
+// SanFerGo": destacados + publicidad en toda la app; tocar lleva al
+// pago de la suscripcion Premium. Se intercala en la cola de popups.
+var bizImpulsaShownFor = null;
+function bizMaybeImpulsaPopup(b){
+  if(!b || bizImpulsaShownFor === b.id) return;
+  const isOwner = !!(myAccount && b.owner_account_id === myAccount.id && b.is_owner);
+  if(!isOwner || b.is_premium) return;
+  bizImpulsaShownFor = b.id;
+  enqueuePopup(()=>bizShowImpulsaPopupNow(b));
+}
+function closeBizImpulsaPopup(){ const ov = document.getElementById('biz-impulsa-popup'); if(ov){ ov.remove(); if(typeof nextPopup==='function') nextPopup(); } }
+function bizImpulsaGoPremium(id){
+  closeBizImpulsaPopup(); popupQueue = [];
+  bizPremiumStep = id; bizGearOpen = false; bizTab = 'premium'; openBusinessManage(id, false);
+}
+function bizShowImpulsaPopupNow(b){
+  closeBizImpulsaPopup();
+  const ov = document.createElement('div');
+  ov.id = 'biz-impulsa-popup';
+  ov.innerHTML = '<div class="adfloat"><button class="adx" aria-label="Cerrar" onclick="closeBizImpulsaPopup()">✕</button>'
+    + '<div class="admedia"><div class="adfoot" style="padding-bottom:0"><div style="font-size:26px;font-weight:900;padding-right:56px">San<span style="color:#f97316">Fer</span>Go</div>'
+    + '<h2 style="margin-top:10px;padding-right:8px">🚀 Impulsa tu negocio en SanFerGo</h2>'
+    + '<p class="mt">Con Premium tu negocio sale en <b>Negocios destacados</b>, tu publicidad rota en toda la app y llevas la insignia ★ Premium · Verificado.</p>'
+    + '<p class="muted mt">Solo $100 al mes. Toca y paga tu suscripción Premium.</p>'
+    + '</div></div>'
+    + '<div class="adfoot"><button class="btn" style="margin-top:0" onclick="bizImpulsaGoPremium('+b.id+')">Quiero el Premium · $100 al mes</button>'
+    + '<div class="pub" style="margin-top:12px">SanFerGo Premium</div></div></div>';
+  ov.addEventListener('click', e=>{ if(e.target === ov) closeBizImpulsaPopup(); });
   document.body.appendChild(ov);
 }
 function bizPickAdPopup(b){
@@ -9469,6 +9556,37 @@ var bizProductScrollRestore = null; // scroll a restaurar al volver
 // (v1.7.0) Pinta la ficha del negocio con los datos ya cargados, sin
 // pedir nada ni borrar la página: la usan el primer render y todos los
 // repintados desde el caché (engranaje, Seguir/Me gusta, editores).
+
+// v1.10.32 (usuario): aviso amarillo en el perfil de la DUEÑA cuando
+// su ficha está incompleta, como el aviso de negocio cerrado. Cada
+// faltante es tocable y lleva directo a corregirlo. Cliente/admin no.
+function bizIncompleteItems(b){
+  // v1.10.32: UN faltante a la vez, en este orden de prioridad.
+  const items=[];
+  if(!bizPinOf(b)) items.push({label:'📍 Poner la ubicación en el mapa', fn:'bizProfileOpenContactEditor()'});
+  if(b.type==='entrega' && !(b.bank_name && b.bank_clabe && b.bank_holder))
+    items.push({label:'🏦 Poner cuenta para transferencia', fn:'bizProfileOpenContactEditor()'});
+  if(!b.photo) items.push({label:'🖼️ Agregar foto de portada', fn:"var i=document.getElementById('biz-cover-input');if(i)i.click();"});
+  if(!b.logo) items.push({label:'⭐ Agregar logo', fn:"var i=document.getElementById('biz-logo-input');if(i)i.click();"});
+  if(b.type==='citas'){
+    if(!(b.services||[]).length) items.push({label:'✂️ Agregar tus servicios', fn:"bizProfileTab='servicios';renderBizDetail();setTimeout(function(){var m=document.getElementById('biz-menu');if(m)m.scrollIntoView({behavior:'smooth'})},50)"});
+  } else if(!(b.products||[]).length){
+    items.push({label:'🛍️ Agregar un platillo o producto', fn:'bizOpenAddProduct()'});
+  }
+  if(!(b.photos||[]).length) items.push({label:'📸 Agregar fotos a la galería', fn:"bizProfileTab=(bizStyleOf(bizDetailBiz)==='unas'||bizStyleOf(bizDetailBiz)==='citas')?'galeria':'fotos';renderBizDetail();window.scrollTo(0,document.body.scrollHeight)"});
+  if(String(b.whatsapp||'').replace(/\D/g,'').length<10) items.push({label:'💬 Poner el WhatsApp del negocio', fn:'bizProfileOpenContactEditor()'});
+  if(!String(b.schedule||'').trim()) items.push({label:'🕐 Poner el horario', fn:'bizProfileOpenScheduleEditor()'});
+  return items.slice(0,1);
+}
+function bizIncompleteHtml(b,isOwner){
+  if(!isOwner) return '';
+  const items=bizIncompleteItems(b);
+  if(!items.length) return '';
+  const it=items[0];
+  return '<div class="card warn" id="biz-incomplete"><b>⚠️ Tu perfil está incompleto.</b>'
+    + '<button type="button" onclick="'+it.fn+'" style="display:block;width:100%;text-align:left;background:#fff;border:1px solid #f59e0b;border-radius:12px;padding:12px;margin-top:10px;font-weight:700;font-size:15px;color:#92400e">'+it.label+' ›</button>'
+    + '</div>';
+}
 function paintBizDetail(b){
   const box = $('#biz-detail'); if(!box) return;
     const isMine = !!(myAccount && b.owner_account_id === myAccount.id);
@@ -9489,6 +9607,7 @@ function paintBizDetail(b){
     const waLink = bizWaLink(b, waMsg);
     const mapsUrl = bizMapsUrl(b); // (v1.8.9) pin exacto si existe; si no, la colonia como antes
     let html = bizProfileHeaderHtml(b, isMine, isOwner, waLink, mapsUrl, (bizPendingAppts.bizId===b.id)?bizPendingAppts.n:0);
+    html += bizIncompleteHtml(b, isOwner); // v1.10.32 aviso perfil incompleto (solo dueña)
     // v1.10.4: promo cita $30 activa (si venció, el servidor manda
     // promo_cita_30=0 y el aviso desaparece solo).
     if(b.promo_cita_30){
@@ -10526,7 +10645,8 @@ function bizOwnAdBannerHtml(ad){
 // popup y deja ver el negocio) y solo "SanFerGo" al pie. Sin píldora
 // "Negocio recomendado" ni estrella: el usuario las quitó para no copiar
 // a NIVO. La etiqueta vieja "Publicidad / nombre" ya no sale.
-function bizShowOwnAdPopup(ad, b){
+function bizShowOwnAdPopup(ad, b){ if(typeof enqueuePopup==='function') enqueuePopup(()=>bizShowOwnAdPopupNow(ad, b)); else bizShowOwnAdPopupNow(ad, b); }
+function bizShowOwnAdPopupNow(ad, b){
   closeBizAdPopup();
   const ov = document.createElement('div');
   ov.id = 'biz-ad-popup';
@@ -10546,7 +10666,7 @@ function bizShowOwnAdPopup(ad, b){
 }
 function closeBizAdPopup(){
   const ov = document.getElementById('biz-ad-popup');
-  if(ov) ov.remove();
+  if(ov){ ov.remove(); if(typeof nextPopup==='function') nextPopup(); }
 }
 // (v1.7.1) Bocina del popup de video: silencia o activa el sonido. Lee
 // el estado real del video en cada toque, así si el navegador lo arrancó
@@ -11917,7 +12037,9 @@ function bizOrderWizHtml(b, t){
       + '<div class="kv"><span>Envío zona '+esc(w.zone||'')+'</span><b>'+fmt$(w.fee||0)+'</b></div>'
       + '<div class="kv"><span>Total</span><b>'+fmt$(t.sub+(w.fee||0))+'</b></div></div>';
   }
-  const total = t.sub + (w.fee||0);
+  const cred = promoCreditAvailable();
+  const disc = (cred && w.usePromo !== false) ? promoDiscountFor(w.fee||0, cred) : 0;
+  const total = t.sub + (w.fee||0) - disc;
   const opt = (val, title, desc) => '<button type="button" onclick="bizOrderWiz.pay=\''+val+'\';renderBizDetailCartOnly()" style="width:100%;text-align:left;border:2px solid '+(w.pay===val?'#0f7a3d':'#e5e7eb')+';background:'+(w.pay===val?'#e8f5ee':'#fff')+';border-radius:14px;padding:14px;margin-top:10px;cursor:pointer"><b>'+(w.pay===val?'● ':'○ ')+title+'</b><br><span class="muted">'+desc+'</span></button>';
   // v1.10.30: Pago sin tarjeta de resumen (ya se vio en Pedido);
   // el total va en el boton Confirmar fijo de abajo.
@@ -11931,13 +12053,15 @@ function bizOrderWizHtml(b, t){
           + (w.showBank ? bizBankHtml(b.bank_name, b.bank_clabe, b.bank_holder, t.sub, b.whatsapp) : '')
         : bizBankHtml(null, null, null, t.sub, b.whatsapp))
       : '')
+    + (cred ? '<button type="button" onclick="bizOrderWiz.usePromo=!(bizOrderWiz.usePromo!==false);renderBizDetailCartOnly()" style="width:100%;text-align:left;border:2px solid '+(w.usePromo!==false?'#f59e0b':'#e5e7eb')+';background:'+(w.usePromo!==false?'#fef3c7':'#fff')+';border-radius:14px;padding:14px;margin-top:10px;cursor:pointer"><b>'+(w.usePromo!==false?'● ':'○ ')+'🎉 Usar mi crédito de $'+cred.amount+' en el envío</b><br><span class="muted">Descuenta '+fmt$(disc)+' del envío; pagas la diferencia.</span></button>' : '')
     + '<label class="mt">Nota para el negocio</label><input id="biz-o-note" value="'+esc(w.note)+'" placeholder="Ej. Sin cebolla, por favor">';
 }
 // v1.10.30: Continuar/Confirmar FIJO abajo de la hoja; el contenido
 // del paso se desplaza detras (sticky bottom).
 function bizOrderWizFooter(b, t){
   const w = bizOrderWiz; if(!w) return '';
-  const total = t.sub + (w.fee||0);
+  const credF = promoCreditAvailable(); const discF = (credF && w.usePromo !== false) ? promoDiscountFor(w.fee||0, credF) : 0;
+  const total = t.sub + (w.fee||0) - discF;
   if(w.step===1) return '<button type="button" class="btn" style="margin:0" onclick="bizOrderWizGo(2)">Continuar</button>';
   if(w.step===2) return '<button type="button" class="btn" style="margin:0" onclick="bizOrderWizGo(3)">Continuar</button>'
     + '<button type="button" class="linklike" onclick="bizOrderWizGo(1)">← Regresar</button>';
@@ -12012,8 +12136,8 @@ async function bizOrder(bid){
     await api('/api/create-order', { token: store.token, business_id: bid, items,
       customer_name: w.name.trim(), customer_phone: w.phone.trim(), delivery_zone: w.zone || '',
       delivery_address: w.ref || '', delivery_lat: w.lat, delivery_lng: w.lng,
-      payment_method: w.pay || 'efectivo', note: w.note || '' });
-    bizCart = {}; bizCartSave(); bizOrderShow = false; bizCartSheet = false; bizOrderWiz = null; bizOrderDone = true;
+      payment_method: w.pay || 'efectivo', note: w.note || '', use_promo_credit: !!(promoCreditAvailable() && w.usePromo !== false), promo_credit_id: (promoCreditAvailable() && w.usePromo !== false) ? promoCreditAvailable().id : undefined });
+    bizCart = {}; bizCartSave(); refreshPromoCredits(); bizOrderShow = false; bizCartSheet = false; bizOrderWiz = null; bizOrderDone = true;
     renderBizDetail(true);
   } catch(e){ toast(e.message); }
 }
@@ -13377,7 +13501,7 @@ document.addEventListener('visibilitychange', ()=>{
   await loadPlaces();
   await loadMe();
   if (myAccount && bizDeepLinkId && negociosCanEnter()) { preloadEntryAds(); openBusiness(bizDeepLinkId); }
-  else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else { renderHome(); showEntryAd('home'); } }
+  else if (myAccount) { preloadEntryAds(); if (myAccount.role === 'admin') { adminScreen = null; go('admin'); } else { renderHome(); showEntryAd('home'); (typeof setTimeout==='function' && typeof maybeShowStreakPopup==='function' ? setTimeout(maybeShowStreakPopup, 600) : null); } }
   else openLogin('login');
   startPolling();
   // v1.10.21: sondeo de notificaciones GLOBAL e independiente (cada
