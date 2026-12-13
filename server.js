@@ -2078,7 +2078,7 @@ function notifyAccount(accountId, businessId, type, title, body, tag, linkTarget
 // empezo la racha diaria. Se crea una sola vez por cuenta la primera
 // vez que entra (Avisos + flotante al sondear + web push si hay
 // suscripcion); tocarlo lleva a Negocios, donde sale Premios diarios.
-// v1.10.36 (usuario): aviso al panel del chofer cuando entra un
+// v1.10.37 (usuario): aviso al panel del chofer cuando entra un
 // viaje, mandado o pedido de negocio (despacho). Solo choferes
 // aprobados, no bloqueados, del vehiculo del servicio y EN LINEA
 // efectivo; viaje gratis solo el chofer del dueno. Queda en Avisos,
@@ -2220,7 +2220,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.36' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.37' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -4325,7 +4325,7 @@ async function api(req, res, pathname) {
       efectivo ? 'por_pagar' : 'pagado', efectivo ? o.products_total : 0,
       o.items_json, efectivo ? o.total : Math.max(0, o.delivery_fee - (o.promo_discount || 0)), o.id);
     db.prepare('UPDATE business_orders SET request_id=? WHERE id=?').run(ins.lastInsertRowid, o.id);
-    notifyDriversNewRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(ins.lastInsertRowid), '🛍️ Nuevo pedido de ' + b.name); // v1.10.36
+    notifyDriversNewRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(ins.lastInsertRowid), '🛍️ Nuevo pedido de ' + b.name); // v1.10.37
     if (o.promo_credit_id) {
       db.prepare('UPDATE requests SET promo_credit_id=?, promo_discount=?, client_pays=? WHERE id=?')
         .run(o.promo_credit_id, o.promo_discount || 0, efectivo ? o.total : Math.max(0, o.delivery_fee - (o.promo_discount || 0)), ins.lastInsertRowid);
@@ -5285,7 +5285,7 @@ async function api(req, res, pathname) {
       throw e;
     }
     const newReq = db.prepare('SELECT * FROM requests WHERE id=?').get(r.lastInsertRowid);
-    notifyDriversNewRequest(newReq, kind === 'viaje' ? '🛺 Nuevo viaje' : '📦 Nuevo mandado'); // v1.10.36
+    notifyDriversNewRequest(newReq, kind === 'viaje' ? '🛺 Nuevo viaje' : '📦 Nuevo mandado'); // v1.10.37
     return send(res, 200, { ok: true, request: decorateRequest(newReq) });
   }
   if (pathname === '/api/requests') {
