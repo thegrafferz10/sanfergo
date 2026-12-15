@@ -86,6 +86,10 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
 const RESEND_FROM = process.env.RESEND_FROM || 'SanFerGo <onboarding@resend.dev>';
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+// v1.10.41: entrar con Facebook. Sin estas variables el botón no aparece
+// y /api/facebook-login responde facebook_unavailable (como Google).
+const FACEBOOK_APP_ID = process.env.FACEBOOK_APP_ID || '';
+const FACEBOOK_APP_SECRET = process.env.FACEBOOK_APP_SECRET || '';
 // v1.4.91 (detalle 2): Web Push para el chat. La llave PRIVADA solo
 // viene de la variable de entorno VAPID_PRIVATE_KEY (nunca se guarda en
 // el repo); la pública se sirve en /api/config. Sin llaves, el push
@@ -574,6 +578,7 @@ addCol('business_orders', 'ready_at', 'TEXT');
 // Correo verificado (v1.4.17): 1 si la cuenta llegó por código de correo o
 // por Google; las cuentas viejas quedan en 0 (su correo no se verificó).
 addCol('accounts', 'email_verified', 'INTEGER DEFAULT 0');
+addCol('accounts', 'facebook_id', 'TEXT'); // v1.10.41: id de Facebook enlazado (entrar con Facebook)
 addCol('accounts', 'status', "TEXT DEFAULT 'activo'"); // v1.4.30: 'activo' | 'suspendido' | 'bloqueado' (Administrar pasajeros)
 addCol('accounts', 'suspend_reason', 'TEXT'); // v1.4.30: motivo de la suspensión (opcional); se borra al reactivar
 addCol('businesses', 'promo_cita_30', 'INTEGER DEFAULT 0'); // v1.10.4: promo cita $30 en este negocio (la prende el admin, dura UN MES)
@@ -2235,13 +2240,13 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.40' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.41' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
   // v1.4.91: vapidPublicKey es pública (no un secreto) y pushEnabled dice
   // si el servidor puede mandar notificaciones push del chat.
-  if (pathname === '/api/config') return send(res, 200, { ok: true, googleClientId: GOOGLE_CLIENT_ID || null, emailCode: emailCodeEnabled(), vapidPublicKey: VAPID_PUBLIC_KEY || null, pushEnabled });
+  if (pathname === '/api/config') return send(res, 200, { ok: true, googleClientId: GOOGLE_CLIENT_ID || null, facebookAppId: FACEBOOK_APP_ID || null, emailCode: emailCodeEnabled(), vapidPublicKey: VAPID_PUBLIC_KEY || null, pushEnabled });
   if (pathname === '/api/places') return send(res, 200, { ok: true, places: PLACES, landmarks: LANDMARKS, fare: { base: BASE_FARE, per_300m: PER_300M, wait_per_min: WAIT_PER_MIN, min: MIN_TRIP, extra_stop: MANDADO_EXTRA_STOP } });
 
   if (pathname === '/api/resolve-location') {
@@ -2866,6 +2871,57 @@ async function api(req, res, pathname) {
       if (body.referral_code) recordReferral(body.referral_code, account);
     }
     // v1.4.30: una cuenta suspendida o bloqueada tampoco entra con Google.
+    if (account.status === 'suspendido') return send(res, 400, { ok: false, error: suspendedMessage(account) });
+    if (account.status === 'bloqueado') return send(res, 400, { ok: false, error: 'Tu cuenta está bloqueada. Contacta al administrador.' });
+    const token = newSession(account.id);
+    const passenger = account.passenger_id ? db.prepare('SELECT * FROM passengers WHERE id=?').get(account.passenger_id) : null;
+    const driver = account.driver_id ? db.prepare('SELECT * FROM drivers WHERE id=?').get(account.driver_id) : null;
+    return send(res, 200, { ok: true, account: publicAccount(account), token, passenger, driver: driver ? publicDriver(driver) : null });
+  }
+  // ---- Entrar con Facebook (v1.10.41), espejo de Google ----
+  if (pathname === '/api/facebook-login') {
+    const accessToken = String(body.access_token || '').trim();
+    if (!accessToken) return send(res, 400, { ok: false, error: 'Falta el token de Facebook.' });
+    if (!FACEBOOK_APP_ID || !FACEBOOK_APP_SECRET) return send(res, 400, { ok: false, error: 'Entrar con Facebook aún no está activado en SanFerGo.', facebook_unavailable: true });
+    let me;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
+      const appToken = FACEBOOK_APP_ID + '|' + FACEBOOK_APP_SECRET;
+      const rd = await fetch('https://graph.facebook.com/debug_token?input_token=' + encodeURIComponent(accessToken) + '&access_token=' + encodeURIComponent(appToken), { signal: ctrl.signal });
+      const dbg = await rd.json().catch(() => ({}));
+      const d = dbg && dbg.data;
+      if (!rd.ok || !d || d.is_valid !== true || String(d.app_id) !== String(FACEBOOK_APP_ID))
+        { clearTimeout(timer); return send(res, 401, { ok: false, error: 'Esa cuenta de Facebook no se pudo verificar. Inténtalo de nuevo.' }); }
+      const rm = await fetch('https://graph.facebook.com/me?fields=id,name,email,picture&access_token=' + encodeURIComponent(accessToken), { signal: ctrl.signal });
+      clearTimeout(timer);
+      me = await rm.json().catch(() => ({}));
+      if (!rm.ok || !me.id) throw new Error('me ' + rm.status);
+      if (String(me.id) !== String(d.user_id)) return send(res, 401, { ok: false, error: 'Esa cuenta de Facebook no se pudo verificar. Inténtalo de nuevo.' });
+    } catch (e) { return send(res, 502, { ok: false, error: 'No se pudo verificar tu cuenta de Facebook. Inténtalo de nuevo.' }); }
+    const fbId = String(me.id);
+    const em = me.email ? cleanEmail(me.email) : '';
+    let account = db.prepare('SELECT * FROM accounts WHERE facebook_id=?').get(fbId);
+    if (!account && em) account = db.prepare('SELECT * FROM accounts WHERE email=?').get(em);
+    if (account) {
+      // Ya tiene cuenta (por Facebook, contraseña o Google): se enlaza.
+      db.prepare('UPDATE accounts SET facebook_id=?, email_verified=CASE WHEN ?<>\'\' THEN 1 ELSE email_verified END WHERE id=?').run(fbId, em, account.id);
+      account = db.prepare('SELECT * FROM accounts WHERE id=?').get(account.id);
+    } else {
+      const nm = String(me.name || (em ? em.split('@')[0] : 'Usuario')).trim().slice(0, 60);
+      let base = em ? cleanUsername(em.split('@')[0]).replace(/[^a-z0-9_]/g, '') : ('fb_' + fbId).slice(0, 20);
+      if (base.length < 3) base = 'user_' + base;
+      base = base.slice(0, 18);
+      let un = base, n = 1;
+      while (db.prepare('SELECT id FROM accounts WHERE username=?').get(un)) { n++; un = (base + n).slice(0, 20); }
+      const { salt, hash } = hashPassword(crypto.randomBytes(32).toString('hex'));
+      const pr = db.prepare('INSERT INTO passengers (name, phone, face_photo) VALUES (?,?,NULL)').run(nm, '');
+      const passenger = db.prepare('SELECT * FROM passengers WHERE id=?').get(pr.lastInsertRowid);
+      const r = db.prepare(`INSERT INTO accounts (name, username, phone, email, password_salt, password_hash, role, passenger_id, driver_id, email_verified, facebook_id)
+        VALUES (?,?,NULL,?,?,?,'user',?,NULL,?,?)`).run(nm, un, em || null, salt, hash, passenger.id, em ? 1 : 0, fbId);
+      account = db.prepare('SELECT * FROM accounts WHERE id=?').get(r.lastInsertRowid);
+      if (body.referral_code) recordReferral(body.referral_code, account);
+    }
     if (account.status === 'suspendido') return send(res, 400, { ok: false, error: suspendedMessage(account) });
     if (account.status === 'bloqueado') return send(res, 400, { ok: false, error: 'Tu cuenta está bloqueada. Contacta al administrador.' });
     const token = newSession(account.id);
