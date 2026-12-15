@@ -777,7 +777,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.39'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.40'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -10538,12 +10538,15 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
   // Abierto/Cerrado + cierre, Editar horario y Premium ABAJO de la
   // foto, sobre blanco. Sin engranaje junto al nombre: la
   // Configuración va en la fila de botones (dueña).
+  // (v1.10.40) Lapicito junto al nombre (solo dueña): abre el editor
+  // de contacto, donde está el campo "Nombre del negocio" (bec-name).
+  const pencilBtn = isOwner ? '<button type="button" id="biz-name-pencil" aria-label="Editar nombre del negocio" title="Editar nombre" style="flex:none;width:30px;height:30px;border-radius:50%;border:1.5px solid #f97316;background:#fff7ed;font-size:14px;line-height:1;padding:0" onclick="bizProfileOpenContactEditor()">✏️</button>' : '';
   const shareBtn = isOwner ? '<button type="button" aria-label="Compartir mi negocio" style="flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;line-height:1" onclick="bizShare()">↗</button>' : '';
   const editHorario = isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenScheduleEditor()">Editar horario</button>' : '';
   const logoRing = '<div style="position:relative;flex:none;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'+logoInner+camBtn+'</div>';
   return '<div style="display:flex;align-items:flex-start;margin-top:-52px;position:relative;gap:12px">'
     + logoRing
-    + '<div style="flex:1;min-width:0;padding-top:60px"><div style="display:flex;align-items:center;gap:8px;position:relative"><h2 style="margin:0;text-align:left;flex:1;min-width:0">'+esc(b.name)+'</h2>'+shareBtn+'</div></div>'
+    + '<div style="flex:1;min-width:0;padding-top:60px"><div style="display:flex;align-items:center;gap:8px;position:relative"><h2 style="margin:0;text-align:left;flex:1;min-width:0">'+esc(b.name)+'</h2>'+pencilBtn+shareBtn+'</div></div>'
     + '</div>'
     + '<div style="margin-top:8px">'
     + '<div style="font-size:14px">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></div>'
