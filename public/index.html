@@ -777,7 +777,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.38'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.39'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -11473,6 +11473,7 @@ function bizContactEditorHtml(b){
     : (pin ? '📍 Ubicación guardada en el mapa: los clientes llegan a ese punto exacto.'
            : 'La ubicación es la que ven los clientes al picar "Cómo llegar".');
   return '<div class="card white"><h3>Contacto y ubicación</h3>'
+    + '<label class="mt">Nombre del negocio</label><input id="bec-name" maxlength="80" value="'+esc(b.name||'')+'" placeholder="Ej. Shop San Fernando">'
     + '<label class="mt">WhatsApp del negocio</label><input id="bec-wa" inputmode="tel" value="'+esc(b.whatsapp||'')+'" placeholder="Ej. 961 000 0000">'
     + '<label class="mt">¿En qué colonia está tu negocio?</label><select id="bec-colony"><option value="">—</option>'+bizZoneOptions(b.colony||'')+'</select>'
     + '<button type="button" id="bec-pin-btn" class="btn ghost" style="width:100%;margin-top:12px" onclick="bizOpenPinPicker('+b.id+')">'+(pin ? '📍 Cambiar ubicación en el mapa' : '📍 Poner ubicación en el mapa')+'</button>'
@@ -11485,10 +11486,12 @@ function bizContactEditorHtml(b){
     + '<div class="btnrow"><button class="btn small" onclick="bizProfileSaveContact('+b.id+')">Guardar contacto</button><button class="btn ghost small" onclick="bizContactCancel()">Cancelar</button></div></div>';
 }
 async function bizProfileSaveContact(id){
+  const name = ($('#bec-name').value||'').trim();
   const wa = ($('#bec-wa').value||'').trim();
   const colony = ($('#bec-colony').value||'').trim();
+  if(name.length < 2 || name.length > 80) return toast('El nombre del negocio debe tener entre 2 y 80 caracteres.');
   if(!wa) return toast('Pon el WhatsApp del negocio.');
-  const body = { token: store.token, business_id: id, whatsapp: wa, colony,
+  const body = { token: store.token, business_id: id, name, whatsapp: wa, colony,
     bank_name: ($('#bec-bank').value||'').trim(), bank_clabe: ($('#bec-clabe').value||'').trim(), bank_holder: ($('#bec-holder').value||'').trim() };
   if(bizPinPending && bizPinPending.business_id === id){ body.lat = bizPinPending.lat; body.lng = bizPinPending.lng; }
   try {
