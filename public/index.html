@@ -777,7 +777,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.44'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.45'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -9409,6 +9409,7 @@ const BIZ_STYLE_TABS = {
   unas: [ { id:'servicios', label:'Servicios', view:'services-trabajos' }, { id:'galeria', label:'Galería', view:'gallery' }, { id:'resenas', label:'Reseñas', view:'reviews-info' } ]
 };
 let bizCreateStyle = 'restaurante'; // estilo elegido en el registro (preseleccionado)
+let bizCreateStyleChosen = false; // v1.10.45: eligió uno de los 4 perfiles; cambiar categoría ya no lo pisa
 let bizProfileTab = null; // pestaña activa del perfil con estilo (null = la primera)
 let bizStylePick = null; // estilo elegido en la pantalla "Cambiar estilo" (antes de guardar)
 // (v1.7.5) El estilo por defecto es 'restaurante': ningún negocio
@@ -9940,6 +9941,14 @@ function bizStyleMenuGridHtml(b, isOwner){
 // para la dueña. El apartado y la disponibilidad ya no van en la fila:
 // viven dentro de Editar. Al final de la lista, la dueña tiene el
 // cuadrito punteado "+ Agregar servicio" (ya no el botón naranja).
+// v1.10.45 (usuario): servicio — Agendar y Agendar por WhatsApp
+// en la MISMA fila, WhatsApp mas chico (antes dos bloques grandes).
+function bizServiceAgendarRowHtml(b, sv, label, agendarStyle){
+  return '<div style="display:flex;gap:8px;margin-top:8px;align-items:stretch">'
+    + '<button type="button" onclick="bizWizOpen('+sv.id+')" style="flex:1;min-width:0;'+agendarStyle+'">'+label+'</button>'
+    + bizBuyWaBtnHtml(b, sv, false, 'flex:1.25;min-width:0;padding:7px 4px;font-size:12px;border-radius:999px;gap:4px')
+    + '</div>';
+}
 function bizStyleServiceRowsHtml(b, st, isOwner, title){
   const items = b.services||[];
   const tone = bizToneOf(b);
@@ -9957,7 +9966,7 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
         // (cliente) bajan DEBAJO del texto, ya no aprietan la columna.
         let r = '<div style="padding:12px 0;border-bottom:'+(i<items.length-1?'1px solid #f3f4f6':'none')+'">'
           + '<div style="display:flex;align-items:flex-start;gap:10px">'
-          + (sv.image?'<img src="'+sv.image+'" style="flex:none;width:56px;height:56px;object-fit:cover;border-radius:12px;display:block">':'<div style="flex:none;width:56px;height:56px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:11px">Sin foto</div>')
+          + (sv.image?'<img src="'+sv.image+'" style="flex:none;width:88px;height:88px;object-fit:cover;border-radius:14px;display:block">':'<div style="flex:none;width:88px;height:88px;border-radius:14px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:11px">Sin foto</div>')
           + '<div style="flex:1;min-width:0"><b style="display:block;line-height:1.25;overflow-wrap:break-word">'+esc(sv.name)+'</b>'
           + '<div class="muted" style="white-space:nowrap;margin-top:2px">'+fmt$(sv.price)+(sv.duration_minutes?' · '+sv.duration_minutes+' min':'')+'</div>'
           + (sv.description?'<div class="muted" style="font-size:13px;line-height:1.35;margin-top:2px;overflow-wrap:break-word">'+esc(sv.description)+'</div>':'')
@@ -9965,19 +9974,16 @@ function bizStyleServiceRowsHtml(b, st, isOwner, title){
           + '</div></div>';
         if(!isOwner){
           if(st==='unas' && b.type!=='citas'){
-            r += bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px');
-          } else if(st==='unas'){
-            r += '<div style="margin-top:8px"><button type="button" onclick="bizWizOpen('+sv.id+')" style="background:#fff;color:'+tone.dark+';border:1.5px solid '+tone.light+';border-radius:999px;padding:8px 18px;font-weight:700;font-size:14px">Agendar</button></div>';
+            r += bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px;padding:7px 6px;font-size:12px;border-radius:999px');
+          } else if(st==='unas' && sv.available!==0){
+            r += bizServiceAgendarRowHtml(b, sv, 'Agendar', 'background:#fff;color:'+tone.dark+';border:1.5px solid '+tone.light+';border-radius:999px;padding:8px 6px;font-weight:700;font-size:14px');
           } else if(b.type==='citas' && sv.available!==0){
-            r += '<div style="margin-top:8px"><button type="button" onclick="bizWizOpen('+sv.id+')" style="background:'+tone.accent+';color:#fff;border:none;border-radius:999px;padding:8px 18px;font-weight:700;font-size:14px">Reservar</button></div>';
+            r += bizServiceAgendarRowHtml(b, sv, 'Reservar', 'background:'+tone.accent+';color:#fff;border:none;border-radius:999px;padding:8px 6px;font-weight:700;font-size:14px');
           }
         } else {
           r += '<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="btn ghost small" style="flex:1;min-width:0;width:auto;margin:0;padding:8px 4px;white-space:nowrap" onclick="bizEditItemStart(\'service\','+sv.id+')">Editar</button><button type="button" class="btn ghost small" style="flex:1;min-width:0;width:auto;margin:0;padding:8px 4px;white-space:nowrap" onclick="bizDelItemAsk(\'service\','+sv.id+')">Borrar</button></div>';
         }
         r += '</div>';
-        // (v1.9.6) Barber Shop/citas: además de Reservar en la app,
-        // botón verde para agendar directo por WhatsApp del negocio.
-        if(!isOwner && b.type==='citas' && sv.available!==0) r += bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px');
         if(isOwner) r += '<div id="biz-del-confirm-service-'+sv.id+'"></div>';
         if(isOwner && bizEditItem && bizEditItem.kind==='service' && bizEditItem.id===sv.id) r += bizEditItemFormHtml();
         return r;
@@ -10258,8 +10264,10 @@ function bizBazarGridHtml(b, isOwner){
       + (isOwner ? bizAddTileHtml(b, 'product', 'Agregar producto', true) : '') + '</div>';
     h += catNamed.map(g=> bizSectionHeadingHtml(b, g.section, isOwner)
       + (g.items.length
-        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + g.items.map(catCard).join('') + '</div>'
-        : '<p class="muted" style="margin-top:6px">Aún no hay productos en esta colección.</p>')).join('');
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + g.items.map(catCard).join('')
+          + (isOwner ? bizAddToCollectionTileHtml(b, g.section) : '') + '</div>'
+        : '<p class="muted" style="margin-top:6px">Aún no hay productos en esta colección.</p>'
+          + (isOwner ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' + bizAddToCollectionTileHtml(b, g.section) + '</div>' : ''))).join('');
   }
   h += '<button type="button" onclick="var m=document.getElementById(\'biz-menu\');if(m)m.scrollIntoView({behavior:\'smooth\',block:\'start\'})" style="width:100%;margin-top:14px;background:linear-gradient(90deg,#0f7a3d,#f97316);color:#fff;border:none;border-radius:999px;padding:14px;font-size:17px;font-weight:800">Explorar Catálogo / Visitar ›</button>';
   if(isOwner && bizProfileShowAdd==='service') h += bizProfileAddFormHtml(b, 'service');
@@ -10387,8 +10395,7 @@ function bizBazarGridCard(b, it, isProd, isOwner, priceColor){
         + '<button class="btn small" style="'+cmpBtn+';background:#14532d" onclick="bizCartOrderNow('+it.id+')">'+(b.type==='catalogo'?'Comprar por la app':'Ordenar')+'</button>'
         + (b.type==='catalogo' ? bizBuyWaBtnHtml(b, it, true, 'margin-top:6px;padding:7px 6px;font-size:13px;border-radius:10px') : '');
     } else if(!isProd && b.type==='citas' && it.available!==0){
-      h += '<button class="btn small" style="margin-top:8px'+(b.accent_color?';background:'+bizToneOf(b).accent:'')+'" onclick="bizWizOpen('+it.id+')">Reservar cita</button>'
-        + bizBuyWaBtnHtml(b, it, false, 'margin-top:8px');
+      h += bizServiceAgendarRowHtml(b, it, 'Agendar', 'background:'+(b.accent_color?bizToneOf(b).accent:'var(--green)')+';color:#fff;border:none;border-radius:999px;padding:8px 4px;font-weight:700;font-size:13px');
     } else if((b.type==='catalogo' && !isProd) || (isProd && bizStyleOf(b)==='citas')){
       // (v1.9.6) Comprar directo por WhatsApp (antes "Preguntar"):
       // catálogo del bazar y productos de barbería.
@@ -10855,7 +10862,7 @@ function bizProfileMenuHtml(b, kind, isOwner, anchor, titleOverride){
 function bizProfileProductCard(b, p, isOwner){
   const qty = bizCart[p.id] || 0;
   let h = '<div class="card white"><div class="flex">'
-    + (p.image?'<img src="'+p.image+'" style="width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
+    + (p.image?'<img src="'+p.image+'" style="width:112px;height:112px;object-fit:cover;border-radius:14px">':'<div style="width:112px;height:112px;border-radius:14px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
     + '<div class="flex1"><b>'+esc(p.name)+'</b><div class="muted">'+fmt$(p.price)+'</div>'
     + (p.description?'<div class="muted">'+esc(p.description)+'</div>':'')
     + (p.available ? '' : '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible hoy</div>')
@@ -10876,15 +10883,14 @@ function bizProfileProductCard(b, p, isOwner){
 }
 function bizProfileServiceCard(b, sv, isOwner){
   let h = '<div class="card white"><div class="flex" style="align-items:flex-start">'
-    + (sv.image?'<img src="'+sv.image+'" style="flex:none;width:96px;height:96px;object-fit:cover;border-radius:12px">':'<div style="flex:none;width:96px;height:96px;border-radius:12px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
+    + (sv.image?'<img src="'+sv.image+'" style="flex:none;width:112px;height:112px;object-fit:cover;border-radius:14px">':'<div style="flex:none;width:112px;height:112px;border-radius:14px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px">Sin foto</div>')
     + '<div class="flex1" style="min-width:0"><b style="display:block;line-height:1.25;overflow-wrap:break-word">'+esc(sv.name)+'</b><div class="muted" style="white-space:nowrap;margin-top:2px">'+fmt$(sv.price)+(sv.duration_minutes?' · dura aprox. '+sv.duration_minutes+' min':'')+'</div>'
     + (sv.description?'<div class="muted" style="line-height:1.35;margin-top:2px;overflow-wrap:break-word">'+esc(sv.description)+'</div>':'')
     + (sv.available===0 ? '<div style="color:var(--red);font-weight:700;margin-top:4px">No disponible ahorita</div>' : '')
     + '</div></div>';
   if(!isOwner){
-    if(b.type==='citas' && sv.available!==0) h += '<button class="btn small" style="margin-top:8px" onclick="bizWizOpen('+sv.id+')">Reservar cita</button>'
-      + bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px');
-    if(b.type==='catalogo') h += bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px');
+    if(b.type==='citas' && sv.available!==0) h += bizServiceAgendarRowHtml(b, sv, 'Agendar', 'background:var(--green);color:#fff;border:none;border-radius:999px;padding:8px 6px;font-weight:700;font-size:14px');
+    if(b.type==='catalogo') h += bizBuyWaBtnHtml(b, sv, false, 'margin-top:8px;padding:7px 6px;font-size:12px;border-radius:999px');
   }
   if(isOwner) h += bizProfileItemManageHtml(b, 'service', sv);
   return h + '</div>';
@@ -11179,7 +11185,7 @@ function bizCoverStart(input, ctx){
       cat: bizCategory, type: bizCreateType,
       days: nbDays.slice(), openMin: nbOpenMin, closeMin: nbCloseMin,
       logo: bizLogo, photo: bizPhoto,
-      style: bizCreateStyle // el estilo elegido sobrevive a la guía de portada
+      style: bizCreateStyle, styleChosen: bizCreateStyleChosen // el estilo elegido sobrevive a la guía de portada
     };
   }
   if(bizCoverPick && bizCoverPick.url) URL.revokeObjectURL(bizCoverPick.url);
@@ -11204,7 +11210,7 @@ function bizCoverBackToCreate(){
   bizScreen = 'create';
   bizCreateType = d.type || 'entrega'; bizCategory = d.cat || 'Panadería';
   renderBizCreateForm();
-  bizCreateStyle = d.style || bizStyleForCat(bizCategory); // se restaura lo elegido antes de la portada
+  bizCreateStyle = d.style || bizStyleForCat(bizCategory); bizCreateStyleChosen = !!d.styleChosen; // se restaura lo elegido antes de la portada
   bizPhoto = d.photo || null; bizLogo = d.logo || null;
   nbDays = (d.days || [0, 1, 2, 3, 4, 5]).slice(); nbOpenMin = d.openMin || 540; nbCloseMin = d.closeMin || 1140;
   const set = (id, v)=>{ const el = document.getElementById(id); if(el) el.value = v || ''; };
@@ -11225,15 +11231,15 @@ function renderBizCoverGuide(){
     + '<div id="biz-cover-guide-strip" style="width:100%;height:280px;overflow:hidden;position:relative;touch-action:none;cursor:grab">'
     + '<img id="biz-cover-guide-img" src="' + pick.url + '" draggable="false" style="width:100%;height:280px;object-fit:cover;object-position:50% ' + pick.posY + '%;display:block;pointer-events:none">'
     + '</div></div>'
-    + '<div style="display:flex;align-items:flex-end;margin-top:-52px;position:relative">'
-    + '<div style="flex:1;min-width:0"></div>'
+    // v1.10.45: en la vista previa de portada el logo va a la
+    // IZQUIERDA, no centrado (usuario).
+    + '<div style="display:flex;align-items:flex-end;justify-content:flex-start;margin-top:-52px;position:relative">'
     + '<div style="position:relative;flex:none;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'
     + (pick.logo ? '<img src="' + pick.logo + '" style="width:104px;height:104px;border-radius:32px;object-fit:cover;display:block;background:#fff">' : '<div style="width:104px;height:104px;border-radius:32px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800">' + initial + '</div>')
     + '</div>'
-    + '<div style="flex:1;min-width:0"></div>'
     + '</div>'
     + '<p class="muted center" style="margin-top:8px">↕ Arrastra la foto para acomodar lo que se ve</p>'
-    + '<div class="card warn" style="margin-top:8px">💡 <b>Tip:</b> usa una foto horizontal de 1600 x 1150 o más grande, con el texto y el logo centrados</div>'
+    + '<div class="card warn" style="margin-top:8px">💡 <b>Tip:</b> usa una foto horizontal de 1600 x 1150 o más grande, con el texto centrado y el logo a la izquierda</div>'
     + '<div style="margin-top:12px"><button class="btn" onclick="bizCoverUse()">Usar esta foto</button>'
     + '<span style="position:relative;display:block;margin-top:10px"><button type="button" class="btn ghost" style="margin:0">🖼️ Elegir otra foto</button><input type="file" id="biz-cover-pick-input" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer" onchange="bizCoverPickFile(this)"></span>' + '</div>';
   bizCoverDragInit();
@@ -11430,6 +11436,7 @@ function bizStylePickerHtml(selected, onclickFn){
 }
 function bizSetCreateStyle(id){
   bizCreateStyle = id;
+  bizCreateStyleChosen = true; // v1.10.45: elección explícita, se respeta
   const box = document.getElementById('nb-style-picker');
   if(box) box.innerHTML = bizStylePickerHtml(bizCreateStyle, 'bizSetCreateStyle');
 }
@@ -12648,6 +12655,7 @@ function renderBizCreateForm(){
   if(!BIZ_CATEGORIES.includes(bizCategory)) bizCategory = 'Panadería';
   bizCreateType = bizTypeForCat(bizCategory);
   bizCreateStyle = bizStyleForCat(bizCategory);
+  bizCreateStyleChosen = false;
   page.innerHTML = backPill('Regresar', "bizScreen='main';renderNegocios()")
     + '<h2>Crear un negocio</h2>'
     + '<div id="biz-create-gate"></div>'
@@ -12740,7 +12748,9 @@ function setBizCat(c){
   // según la categoría (ya no se pregunta el tipo).
   bizCategory = c;
   bizCreateType = bizTypeForCat(c);
-  bizCreateStyle = bizStyleForCat(c);
+  // v1.10.45: si ya eligió uno de los 4 perfiles, cambiar la
+  // categoría no le cambia el perfil/configuración.
+  if(!bizCreateStyleChosen) bizCreateStyle = bizStyleForCat(c);
   const hid = document.getElementById('nb-cat'); if(hid) hid.value = c;
   BIZ_CATEGORIES.forEach(x=>{
     const b = document.getElementById('nb-cat-'+x);
