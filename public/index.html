@@ -777,7 +777,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.41'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.42'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -4141,7 +4141,7 @@ async function renderLiveMap(){
       : (from ? [[from.lng, from.lat], [pick.lng, pick.lat]] : [[pick.lng, pick.lat]]);
     fitPoints(liveMap, framePts, liveFollowPadding());
   }
-  if(liveAsDriver) $('#live-recenter').textContent = '◎ Centrar en mi ubicación';
+  if(liveAsDriver) $('#live-recenter').textContent = '◎ Centrar en mi mototaxi';
   else $('#live-recenter').textContent = '◎ Centrar en tu mototaxi';
 }
 function showLiveRecenter(){ $('#live-recenter').classList.remove('hidden'); }
@@ -4228,7 +4228,7 @@ function renderLiveStrips(){
     // v1.4.84: en mandados el botón ancho de chat engorda la columna de
     // abajo: el recentrar sube para no taparlo. En viajes queda el valor
     // de siempre.
-    $('#live-recenter').style.bottom = r.kind==='mandado' ? 'calc(env(safe-area-inset-bottom,0px) + 250px)' : '';
+    $('#live-recenter').style.bottom = r.kind==='mandado' ? 'calc(env(safe-area-inset-bottom,0px) + '+(r.trip_stage==='comprado'?258:250)+'px)' : ''; // v1.10.42: aparece solo si el chofer mueve el mapa (liveFollowOff)
     const targetLabel = inTrip ? 'al destino en '+(r.dest_zone||'') : (r.kind==='mandado' ? 'al punto de recogida en '+(r.origin_zone||'') : 'al punto de encuentro en '+(r.origin_zone||''));
     const tLat = inTrip ? r.dest_lat : r.origin_lat, tLng = inTrip ? r.dest_lng : r.origin_lng;
     const dd = (r.driver_lat && tLat) ? havKm(r.driver_lat, r.driver_lng, tLat, tLng) : null;
@@ -4254,15 +4254,16 @@ function renderLiveStrips(){
     // definición): se muestra el número del propio pasajero, que es quien
     // recibe el mandado. En Enviar sigue el destinatario que puso el
     // pasajero al pedirlo.
-    const recvLine = r.kind==='mandado'
+    const boughtMandado42 = r.kind==='mandado' && r.trip_stage==='comprado'; // v1.10.42: ya comprado, tarjeta limpia sin bloque de texto
+    const recvLine = (r.kind==='mandado' && !boughtMandado42)
       ? 'Recibe: '+esc(r.recipient_name||r.passenger_name||'Quien recibe') + (r.recipient_phone ? ' · '+esc(r.recipient_phone) : (r.passenger_phone ? ' · '+esc(r.passenger_phone) : ''))
       : '';
-    const payLine = r.business_order_id ? bizOrderDriverLine(r) : (r.kind==='mandado' && r.order_payment==='por_pagar'
+    const payLine = boughtMandado42 ? '' : (r.business_order_id ? bizOrderDriverLine(r) : (r.kind==='mandado' && r.order_payment==='por_pagar'
       ? 'Pedido: '+(isQuieroMandado(r) ? 'Necesitas '+fmt$(r.order_amount||0)+' para comprar este mandado' : 'Se pagará · Lleva '+fmt$(r.order_amount||0)+' para recogerlo')
-      : (r.kind==='mandado' && r.order_payment==='pagado' ? 'Pedido: Ya pagado' : ''));
+      : (r.kind==='mandado' && r.order_payment==='pagado' ? 'Pedido: Ya pagado' : '')));
     const miniLinks = [];
     if(r.trip_stage==='en_camino' || r.trip_stage==='llego') miniLinks.push('<a class="minilink" href="tel:'+esc(r.passenger_phone||'')+'">📞 Llamar a '+esc(r.passenger_name||'Pasajero')+'</a>');
-    if(r.kind==='mandado') miniLinks.push('<a class="minilink" href="javascript:void(0)" onclick="driverPasteLocationInline('+r.id+')">📍 Pegar ubicación de WhatsApp</a>');
+    if(r.kind==='mandado' && !boughtMandado42) miniLinks.push('<a class="minilink" href="javascript:void(0)" onclick="driverPasteLocationInline('+r.id+')">📍 Pegar ubicación de WhatsApp</a>');
     // v1.4.60: después de "Ya estoy afuera" (llego) el botón verde para
     // marcarle al pasajero NO desaparece: sigue en la tarjeta durante
     // todo el recorrido (llego y en_viaje), hasta el destino. El enlace
@@ -4283,12 +4284,12 @@ function renderLiveStrips(){
       : null;
     const callBtn96 = callTo96
       ? '<a class="callbtn" href="tel:'+esc(callTo96.phone)+'">📞 Llamar a '+esc(callTo96.name)+'</a>' : '';
-    bot.innerHTML = '<div class="row live-mini"><span>'+esc(r.passenger_name||'Pasajero')+' · '+(r.kind==='mandado' ? esc(r.description||'Mandado') : esc(r.origin_zone||'')+' → '+esc(r.dest_zone||''))+(r.kind==='viaje' ? ' · '+paxText(r.passenger_count) : '')+'</span><span>'+esc(r.payment_method||'efectivo')+'</span></div>'
+    bot.innerHTML = (boughtMandado42 ? '' : '<div class="row live-mini"><span>'+esc(r.passenger_name||'Pasajero')+' · '+(r.kind==='mandado' ? esc(r.description||'Mandado') : esc(r.origin_zone||'')+' → '+esc(r.dest_zone||''))+(r.kind==='viaje' ? ' · '+paxText(r.passenger_count) : '')+'</span><span>'+esc(r.payment_method||'efectivo')+'</span></div>')
       + (recvLine ? '<div class="row live-mini"><span>'+recvLine+'</span></div>' : '')
       + (payLine ? '<div class="row live-mini"><span>'+payLine+'</span></div>' : '')
       + (miniLinks.length ? '<div class="row live-mini-links">'+miniLinks.join('')+'</div>' : '')
       + callBtn60 + callBtn96
-      + (r.kind==='mandado' ? '<div id="driver-paste-box"></div>' : '')
+      + (r.kind==='mandado' && !boughtMandado42 ? '<div id="driver-paste-box"></div>' : '')
       + '<div style="margin-top:6px;background:var(--amber);border-radius:14px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-weight:800;color:#111">Precio final</span><b class="big2" style="color:#111">'+fmt$(r.final_price||r.price)+'</b></div>'
       + (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, true) : '') // v1.10.4: total, lo que cubre SanFerGo y lo que paga el cliente
       + (nxt ? '<button onclick="'+btnOn89+'">'+btnLbl89+'</button>' : '<div class="center" style="padding:10px">Servicio terminado ✓</div>')
@@ -4966,7 +4967,7 @@ function chatMyRole(){ return liveAsDriver ? 'chofer' : 'pasajero'; }
    MANDADOS (mockup aprobado 2026-11-26): abre la misma hoja de chat
    (openChatSheet) y lleva el punto rojo si hay mensajes sin leer. */
 function chatWideBtnHtml(){
-  const label = liveAsDriver ? ((liveReq && liveReq.business_order_id) ? 'Chat con el cliente' : 'Chat con el pasajero') : 'Chat con el conductor'; // v1.10.31: en pedidos de negocio es el cliente
+  const label = liveAsDriver ? 'Chat con el cliente' : 'Chat con el conductor'; // v1.10.42: en mandados del chofer es el cliente
   // v1.4.88: sin manejador en línea aquí — el tap lo atiende la delegación en
   // #live-bottom (la columna se repinta cada 2 s y el nodo nuevo se
   // tragaba el primer toque).
