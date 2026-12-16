@@ -95,7 +95,7 @@ h1{font-size:26px}h2{font-size:20px}h3{font-size:17px}
 .avatar.frame-bronce{border:4px solid #b45309;box-shadow:0 0 0 3px #fde68a}
 .avatar.frame-plata{border:4px solid #9ca3af;box-shadow:0 0 0 3px #e5e7eb}
 .avatar.frame-oro{border:4px solid #f59e0b;box-shadow:0 0 0 3px #fef3c7,0 0 14px #f59e0b}
-.avatar.frame-diamante{border:4px solid #38bdf8;box-shadow:0 0 0 3px #e0f2fe,0 0 16px #38bdf8}
+.avatar.frame-diamante{border:4px solid #38bdf8;box-shadow:0 0 0 3px #e0f2fe,0 0 16px #38bdf8} .biz-frame-bronce{border:5px solid #b45309;box-shadow:0 0 0 3px #fde68a,0 6px 18px rgba(0,0,0,.20)} .biz-frame-plata{border:5px solid #9ca3af;box-shadow:0 0 0 3px #e5e7eb,0 6px 18px rgba(0,0,0,.20)} .biz-frame-oro{border:5px solid #f59e0b;box-shadow:0 0 0 3px #fef3c7,0 0 16px #f59e0b} .biz-frame-diamante{border:5px solid #38bdf8;box-shadow:0 0 0 3px #e0f2fe,0 0 18px #38bdf8}
 .rowavatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#e5e7eb;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:#14532d}
 .rowavatar img{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
 .flex{display:flex;align-items:center;gap:12px}
@@ -777,7 +777,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.43'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.44'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -2450,7 +2450,9 @@ function renderCuenta(){
     + (myPassenger && myPassenger.face_photo ? '<img class="avatar'+(a.streak_frame?' frame-'+a.streak_frame:'')+'" src="'+myPassenger.face_photo+'">' : '<div class="avatar'+(a.streak_frame?' frame-'+a.streak_frame:'')+'" style="display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;background:#14532d;color:#fff">'+esc(initial)+'</div>')
     + '<div class="flex1"><b style="font-size:19px">'+esc(a.name)+'</b><div class="muted">Usuario: @'+esc(a.username)+'</div><div class="muted">Teléfono: '+esc(a.phone||'—')+'</div><div class="muted">Correo: '+esc(a.email||'—')+'</div></div></div>'
     + '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><span class="chip">SESIÓN INICIADA</span>'
-    + (a.role==='admin' ? '<span class="chip red">ADMINISTRADOR</span>' : '') + (a.streak_frame ? '<span class="chip">🖼️ Marco '+esc(a.streak_frame)+'</span>' : '') + '</div></div>';
+    + (a.role==='admin' ? '<span class="chip red">ADMINISTRADOR</span>' : '') + (a.streak_frame ? '<span class="chip">🖼️ Marco '+esc(a.streak_frame)+' aplicado</span>' : '') + '</div>'
+    + (a.streak_frame ? '<p class="muted mt">🖼️ Tu marco <b>'+esc(a.streak_frame)+'</b> ya está puesto automáticamente: se ve alrededor de tu foto aquí en <b>Mi cuenta</b> y alrededor del <b>logo cuadrado de tu negocio</b>. No tienes que activarlo ni subirlo; si ganas uno mejor, se cambia solo.</p>' : '<p class="muted mt">🖼️ Todavía no tienes marco de racha. Al ganarlo (día 3, 7, 12 o 15) se pondrá solo alrededor de tu foto en Mi cuenta y del logo cuadrado de tu negocio.</p>')
+    + '</div>';
   if(a.role==='admin'){
     html += '<div class="card white" style="border:2px solid #dc2626"><h3>Panel de administrador</h3>'
       + '<p class="muted mt">Entraste con la cuenta de administrador de SanFerGo. Desde tu panel ves a todos los choferes y pasajeros, las cuentas registradas, y administras los anuncios y las tiendas.</p>'
@@ -6659,6 +6661,10 @@ let subPlanSel = 0, subConfirm = false;
 // transferir y con los planes y precios. La CLABE, el banco y el titular
 // todavía no los ha dado el usuario: el mensaje PIDE el número, no se
 // inventa ningún dato de cuenta.
+function bizPremiumWaLink(b){
+  const name = b && b.name ? ' para mi negocio ' + b.name : '';
+  return 'https://wa.me/529614868605?text=' + encodeURIComponent('Hola, quiero activar el Paquete Premium de SanFerGo ($100 al mes)' + name + '. ¿Me pasas los datos para transferir?');
+}
 function driverPayWaLink(){
   return 'https://wa.me/529614868605?text=' + encodeURIComponent('Hola, quiero pagar mi suscripción de SanFerGo. ¿Me pasas el número para transferir? Planes: Semanal $50, Mensual $150, Anual $500.');
 }
@@ -10570,10 +10576,10 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
   // Configuración va en la fila de botones (dueña).
   // (v1.10.40) Lapicito junto al nombre (solo dueña): abre el editor
   // de contacto, donde está el campo "Nombre del negocio" (bec-name).
-  const pencilBtn = isOwner ? '<button type="button" id="biz-name-pencil" aria-label="Editar nombre del negocio" title="Editar nombre" style="flex:none;width:30px;height:30px;border-radius:50%;border:1.5px solid #f97316;background:#fff7ed;font-size:14px;line-height:1;padding:0" onclick="bizProfileOpenContactEditor()">✏️</button>' : '';
+  const pencilBtn = isOwner ? '<button type="button" id="biz-name-pencil" aria-label="Editar nombre del negocio" title="Editar nombre" style="flex:none;width:30px;height:30px;border-radius:50%;border:1.5px solid #f97316;background:#fff7ed;font-size:14px;line-height:1;padding:0" onclick="bizEditNameDialog()">✏️</button>' : '';
   const shareBtn = isOwner ? '<button type="button" aria-label="Compartir mi negocio" style="flex:none;width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;line-height:1" onclick="bizShare()">↗</button>' : '';
   const editHorario = isOwner ? ' <button type="button" class="linklike" onclick="bizProfileOpenScheduleEditor()">Editar horario</button>' : '';
-  const logoRing = '<div style="position:relative;flex:none;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'+logoInner+camBtn+'</div>';
+  const logoRing = '<div class="'+(b.owner_streak_frame?'biz-frame-'+b.owner_streak_frame:'')+'" style="position:relative;flex:none;background:#fff;border-radius:32px;box-shadow:0 6px 18px rgba(0,0,0,.20)">'+logoInner+camBtn+'</div>';
   return '<div style="display:flex;align-items:flex-start;margin-top:-52px;position:relative;gap:12px">'
     + logoRing
     + '<div style="flex:1;min-width:0;padding-top:60px"><div style="display:flex;align-items:center;gap:8px;position:relative"><h2 style="margin:0;text-align:left;flex:1;min-width:0">'+esc(b.name)+'</h2>'+pencilBtn+shareBtn+'</div></div>'
@@ -10582,6 +10588,7 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
     + '<div style="font-size:14px">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></div>'
     + '<div style="margin-top:2px;font-size:14px;color:#4b5563">'+(r.meta?r.meta+' · ':'')+r.open+editHorario+'</div>'
     + (b.is_premium ? '<div style="margin-top:8px"><span class="chip amber">★ PREMIUM · VERIFICADO</span></div>' : '')
+    + (b.owner_streak_frame ? '<div style="margin-top:8px"><span class="chip">🖼️ Marco '+esc(b.owner_streak_frame)+' de racha</span></div>' : '')
     + '</div>';
 }
 // (v1.8.6; v1.9.1 todos los estilos) Menú de la dueña: cuelga del
@@ -11511,6 +11518,19 @@ function bizPinEffective(b){
   if(b && bizPinPending && bizPinPending.business_id === b.id) return bizPinPending;
   return bizPinOf(b);
 }
+function bizEditNameDialog(){
+  const b = bizDetailBiz; if(!b) return;
+  openDialog('<h3>✏️ Nombre del negocio</h3>'
+    + '<label class="mt">Nombre del negocio</label><input id="biz-name-only" maxlength="80" value="'+esc(b.name||'')+'" placeholder="Ej. Shop San Fernando">'
+    + '<div class="btnrow" style="margin-top:14px"><button class="btn small" onclick="bizSaveNameOnly('+b.id+')">Guardar nombre</button><button class="btn ghost small" onclick="closeDialog()">Cancelar</button></div>');
+  setTimeout(()=>{ const i=$('#biz-name-only'); if(i){ i.focus(); i.select(); } },50);
+}
+async function bizSaveNameOnly(id){
+  const name = ($('#biz-name-only').value||'').trim();
+  if(name.length < 2 || name.length > 80) return toast('El nombre del negocio debe tener entre 2 y 80 caracteres.');
+  try { await api('/api/update-business', { token: store.token, business_id: id, name }); closeDialog(); toast('Nombre guardado.'); renderBizDetail(true); }
+  catch(e){ toast(e.message); }
+}
 function bizProfileOpenContactEditor(){ bizPinPending = null; bizProfileEditContact = true; renderBizDetail(); }
 function bizContactCancel(){ bizPinPending = null; bizProfileEditContact = false; renderBizDetail(); }
 function bizContactEditorHtml(b){
@@ -11978,7 +11998,8 @@ function bizPremiumCard(b){
   }
   if(step && b){
     html += '<div class="card" style="background:#fffbeb;border:1px solid #f59e0b"><b>'+(prem?'Renovar · $100 por 30 días más':'Paquete Premium · $100 al mes')+'</b>'
-      + '<p class="mt"><b>Paso 1:</b> transfiere $100 a la cuenta de SanFerGo (pide los datos de la transferencia por WhatsApp si todavía no los tienes).</p>'
+      + '<p class="mt"><b>Paso 1:</b> transfiere $100 a la cuenta de SanFerGo. Si todavía no tienes los datos, pídelos por WhatsApp con este botón:</p>'
+      + '<a class="btn" style="text-decoration:none;text-align:center;background:#25d366;border-color:#25d366;color:#fff;margin-top:8px" href="'+bizPremiumWaLink(b)+'" target="_blank">💬 Pedir datos de transferencia por WhatsApp</a>'
       + '<p class="mt"><b>Paso 2:</b> ya que hiciste la transferencia, confírmalo aquí. Tu pago queda pendiente de revisión y el administrador activará tu paquete por 30 días cuando lo confirme.</p>'
       + '<div class="btnrow"><button class="btn amber" onclick="bizPremiumActivate('+b.id+')">Ya hice la transferencia</button><button class="btn ghost" onclick="bizPremiumStep=null;renderNegocios()">Todavía no · Volver</button></div></div>';
   } else if(b){
