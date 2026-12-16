@@ -777,7 +777,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.42'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.43'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -1610,7 +1610,7 @@ function enqueuePopup(fn){ if(popupOverlayOpen()) popupQueue.push(fn); else fn()
 function nextPopup(){ if(popupOverlayOpen()) return; const fn = popupQueue.shift(); if(fn) setTimeout(fn, 250); }
 // v1.10.32: popup de racha diaria. Reclamar una vez por periodo
 // (mediodia a mediodia); si faltas un dia se reinicia; ciclo mensual.
-// Dia 5 $10, dia 10 $15, dia 15 $30 gratis (viaje/mandado/envio).
+// Dia 5 $20, dia 10 $30, dia 15 $50 (viaje/mandado/envio).
 function streakPopupKey(){ return 'sfg_streak_popup_' + ((myAccount && (myAccount.id || myAccount.username)) || 'anon'); }
 function streakPopupAlreadyShown(){
   if(!myStreak) return true;
@@ -1632,43 +1632,39 @@ function showStreakPopupNow(){
   streakPopupShownFor = myStreak.period;
   try { localStorage.setItem(streakPopupKey(), myStreak.period); } catch(e){}
   const st = myStreak; const next = st.next_day || 1;
-  // v1.10.33: secciones que se desbloquean al avanzar: primero dias
-  // 1-5; al reclamar el 5 se abre 6-10 ($15), al reclamar el 10 se
-  // abre 11-15 ($30 gratis). Las cerradas se ven con candado.
-  const unlockedUpTo = next<=5 ? 5 : (next<=10 ? 10 : 15);
-  const rewardTxt = {3:'🥉 marco',5:'$10',7:'🥈 marco · 📣3d',10:'$15',12:'🥇 marco',15:'$30 gratis · 💎 · 📣1sem'};
-  const section = (from,to,label) => {
-    const locked = to > unlockedUpTo;
-    const cells = Array.from({length:5},(_,i)=>{ const d=from+i; const done=d<next; const today=d===next;
-      const bg = locked ? 'rgba(255,255,255,.10)' : today ? '#22c55e' : done ? '#bbf7d0' : 'rgba(255,255,255,.14)';
-      const bd = today ? '3px solid #facc15' : done ? '2px solid #86efac' : '2px solid rgba(255,255,255,.55)';
-      const fg = done && !today ? '#14532d' : '#fff';
-      return '<div style="position:relative;flex:1;min-width:0">'
-        + (done?'<div style="position:absolute;top:-7px;right:2px;z-index:2;width:20px;height:20px;border-radius:50%;background:#16a34a;color:#fff;font-size:12px;font-weight:900;line-height:20px;box-shadow:0 2px 6px rgba(0,0,0,.25)">✓</div>':'')
-        + '<div style="height:72px;border-radius:999px;border:'+bd+';background:'+bg+';color:'+fg+';display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 1px;box-sizing:border-box;opacity:'+(locked?.55:1)+(today?';box-shadow:0 0 0 4px rgba(250,204,21,.35),0 8px 18px rgba(0,0,0,.25)':'')+'">'
-        + '<div style="font-size:15px;line-height:1">'+(locked?'🔒':today?'✨':done?'🎁':'🔥')+'</div>'
-        + '<b style="font-size:12px;white-space:nowrap">Día '+d+'</b>'
-        + '<div style="font-size:10px;font-weight:800;line-height:1.15">'+(rewardTxt[d]||'&nbsp;')+'</div></div>'
-        + (today?'<div style="position:absolute;left:50%;transform:translateX(-50%);bottom:-10px;background:#facc15;color:#713f12;font-size:11px;font-weight:900;border-radius:999px;padding:1px 10px;box-shadow:0 2px 6px rgba(0,0,0,.25)">Hoy</div>':'')
-        + '</div>'; }).join('');
-    return '<div style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;color:#dcfce7;font-size:12px;font-weight:800;margin:0 2px 8px"><span>'+label+'</span>'+(locked?'<span>🔒 Se desbloquea en el día '+(from-1)+'</span>':'<span>✓ Desbloqueada</span>')+'</div>'
-      + '<div style="display:flex;gap:6px;padding-bottom:8px">'+cells+'</div></div>';
-  };
+  // v1.10.43 (usuario, diseno exacto del primer mockup): UNA sola
+  // fila de ovalos. Dias 1-5 (premio dia 5: $20); al reclamar el 5,
+  // el 5 queda de primero y se ven 5-10 (premio dia 10: $30); al
+  // reclamar el 10, el 10 queda de primero y se ven 10-15 (premio
+  // dia 15: $50 para viaje, mandado o envio).
+  const win = next<=5 ? [1,5,20] : (next<=10 ? [5,10,30] : [10,15,50]);
+  const rewardTxt = {3:'🥉 marco',5:'$20',7:'🥈 marco · 📣3d',10:'$30',12:'🥇 marco',15:'$50 gratis'};
+  const cells = Array.from({length:win[1]-win[0]+1},(_,i)=>{ const d=win[0]+i; const done=d<next; const today=d===next;
+    const bg = today ? '#22c55e' : done ? '#a7f3b8' : 'rgba(255,255,255,.08)';
+    const bd = today ? '4px solid #facc15' : done ? '2px solid #a7f3b8' : '2px solid rgba(255,255,255,.75)';
+    const fg = done && !today ? '#14532d' : '#fff';
+    return '<div style="position:relative;flex:1;min-width:0">'
+      + (done?'<div style="position:absolute;top:-9px;right:0;z-index:2;width:22px;height:22px;border-radius:50%;background:#16a34a;color:#fff;font-size:13px;font-weight:900;line-height:22px;box-shadow:0 2px 6px rgba(0,0,0,.25)">✓</div>':'')
+      + (today?'<div style="position:absolute;top:-14px;right:-2px;z-index:2;font-size:22px;text-shadow:0 2px 6px rgba(0,0,0,.3)">✨</div>':'')
+      + '<div style="height:86px;border-radius:999px;border:'+bd+';background:'+bg+';color:'+fg+';display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 1px;box-sizing:border-box'+(today?';box-shadow:0 0 0 4px rgba(250,204,21,.45),0 10px 22px rgba(0,0,0,.3)':'')+'">'
+      + '<b style="font-size:13px;white-space:nowrap">Día '+d+'</b>'
+      + '<div style="font-size:12px;font-weight:900;line-height:1.2">'+(rewardTxt[d]||'&nbsp;')+'</div></div>'
+      + (today?'<div style="position:absolute;left:50%;transform:translateX(-50%);bottom:-11px;background:#facc15;color:#713f12;font-size:12px;font-weight:900;border-radius:8px;padding:2px 12px;box-shadow:0 2px 6px rgba(0,0,0,.25)">Hoy</div>':'')
+      + '</div>'; }).join('');
+  const streakRow = '<div style="display:flex;gap:6px;margin-top:30px;padding-bottom:14px">'+cells+'</div>';
   const ov=document.createElement('div'); ov.id='streak-popup';
   ov.style.cssText='position:fixed;inset:0;z-index:90;background:rgba(6,24,16,.72);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
   ov.innerHTML='<div style="width:min(94vw,430px);max-height:94vh;overflow-y:auto;box-sizing:border-box">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,.10);border-radius:16px;color:#fff;padding:10px 14px;margin-bottom:34px"><b>📍 SanFerGo</b><b>🔥 Racha '+(st.streak||0)+' días</b></div>'
-    +'<div style="position:relative;background:linear-gradient(145deg,#16a34a,#15803d 55%,#22c55e);border-radius:30px;padding:52px 18px 20px;text-align:center;box-shadow:0 18px 44px rgba(0,0,0,.4);overflow:visible">'
+    +'<div style="position:relative;background:radial-gradient(circle at 88% 18%,rgba(134,239,172,.55),transparent 42%),linear-gradient(145deg,#16a34a,#15803d 55%,#22c55e);border-radius:34px;padding:56px 18px 22px;text-align:center;box-shadow:0 18px 44px rgba(0,0,0,.4);overflow:visible">'
     +'<button type="button" aria-label="Cerrar premios diarios" onclick="closeStreakPopup()" style="position:absolute;top:12px;right:12px;width:48px;height:48px;border:0;border-radius:50%;background:#1c2420;color:#fff;font-size:26px;font-weight:800;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer">✕</button>'
     +'<div style="position:absolute;top:-34px;left:50%;transform:translateX(-50%);width:72px;height:72px;border-radius:50%;background:#86efac;display:flex;align-items:center;justify-content:center;font-size:38px;box-shadow:0 8px 20px rgba(0,0,0,.25)">🎁</div>'
     +'<h2 style="margin:0;color:#fff;font-size:34px;line-height:1.05;text-shadow:0 2px 8px rgba(0,0,0,.2)">Premios diarios</h2>'
     +'<p style="color:#f0fdf4;font-weight:700;margin:10px 4px 2px">Inicia sesión cada día para ganar recompensas</p>'
-    + section(1,5,'Días 1–5 · gana $10')
-    + section(6,10,'Días 6–10 · gana $15')
-    + section(11,15,'Días 11–15 · $30 gratis')
+    + streakRow
     +'<button type="button" onclick="claimStreak()" style="width:100%;border:0;border-radius:18px;background:#22c55e;color:#fff;font-size:20px;font-weight:900;padding:16px;margin-top:18px;box-shadow:0 8px 20px rgba(0,0,0,.25);cursor:pointer">🎁 Reclamar premio</button>'
     +'<p style="color:#fff;font-weight:800;margin:14px 0 4px">Entra cada día y no pierdas tu racha 🔥</p>'
-    +'<p style="color:#bbf7d0;font-size:12px;margin:0">Día 5: $10 · Día 10: $15 · Día 15: $30 gratis para viaje, mandado o envío de pedido; si cuesta más, pagas la diferencia. Marcos día 3/7/12/15 y, si tienes negocio, publicidad día 7 (3 días) y día 15 (1 semana).<br>La racha se reinicia si faltas un día y el ciclo termina cada mes. El día cambia a las 12:00 p.m.</p>'
+    +'<p style="color:#bbf7d0;font-size:12px;margin:0">Día 5: $20 · Día 10: $30 · Día 15: $50 para viaje, mandado o envío de pedido; si cuesta más, pagas la diferencia. Marcos día 3/7/12/15 y, si tienes negocio, publicidad día 7 (3 días) y día 15 (1 semana).<br>La racha se reinicia si faltas un día y el ciclo termina cada mes. El día cambia a las 12:00 p.m.</p>'
     +'</div></div>';
   ov.addEventListener('click',e=>{ if(e.target===ov) closeStreakPopup(); });
   document.body.appendChild(ov);
@@ -10607,6 +10603,7 @@ function bizGearMenuHtml(pos){
     + bizGearItem('📊','Estadísticas',"bizGearGo('stats')")
     + (canCreateMore ? bizGearItem('➕','Crear otro negocio',"bizGearOpen=false;bizScreen='create';renderNegocios()") : '')
     + bizGearItem('🔗','Compartir mi negocio',"bizGearOpen=false;renderBizDetail();bizShare()")
+    + '<div style="border-top:1px solid var(--line,#e5e7eb);margin-top:6px;padding-top:6px"><button type="button" style="display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:12px 10px;font-size:15px;font-weight:700;color:#b91c1c;border-radius:10px" onclick="bizDeleteBusiness()"><span style="font-size:18px;flex:none;width:26px;text-align:center">🗑️</span>Borrar negocio</button></div>'
     + '</div>';
 }
 // (v1.9.6) WhatsApp de Negocios: TODOS los números registrados se
@@ -11381,6 +11378,20 @@ async function bizProfileSaveSchedule(id){
 // la app (no azul de enlace). La opción de editar la ficha ya no sale:
 // la ficha se edita desde el perfil mismo (Editar descripción,
 // Editar horario, Editar contacto y ubicación).
+
+// v1.10.43: Borrar negocio hasta abajo de Configuracion, permanente
+// con confirmacion (nombre + aviso de que no se puede deshacer).
+async function bizDeleteBusiness(){
+  const b = bizDetailBiz; if(!b) return;
+  bizGearOpen = false;
+  if(!confirm('¿Borrar tu negocio "'+b.name+'" para siempre?\n\nSe borran su perfil, productos, servicios, pedidos, citas, fotos y anuncios. Esto NO se puede deshacer.')){ renderBizDetail(); return; }
+  if(!confirm('Última confirmación: ¿segura que quieres borrar "'+b.name+'" permanentemente?')){ renderBizDetail(); return; }
+  try {
+    await api('/api/delete-business', { token: store.token, business_id: b.id, confirm: true });
+    toast('Tu negocio "'+b.name+'" se borró para siempre.');
+    bizDetailBiz = null; bizCurrent = null; bizScreen = 'main'; renderNegocios();
+  } catch(e){ toast(e.message); renderBizDetail(); }
+}
 function bizGearItem(icon, label, fn){
   return '<button type="button" style="display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:12px 10px;font-size:15px;font-weight:600;color:var(--dark);border-radius:10px" onclick="'+fn+'"><span style="font-size:18px;flex:none;width:26px;text-align:center">'+icon+'</span>'+esc(label)+'</button>';
 }
@@ -11725,6 +11736,45 @@ function bizAdToText(){
   if(!media) return toast(fmt === 'video' ? 'Sube el video de tu publicidad.' : 'Sube la imagen de tu publicidad.');
   bizAdStep = 3; renderNegocios();
 }
+
+// v1.10.43: anuncios de la duena en Promocion del negocio (activos
+// y pausados) con Pausar/Reactivar y Borrar; las opciones de subir
+// van abajo de esta lista.
+function bizMyAdsHtml(b){
+  const ads = Array.isArray(b.my_ads) ? b.my_ads : [];
+  const fmtLabel = f => f==='video' ? '🎬 Video de inicio' : (f==='vertical' ? '📱 Publicidad en vertical' : '🖼️ Publicidad en horizontal');
+  let html = '<h3>Tus anuncios activos</h3>';
+  if(!ads.length) return html + '<p class="muted mt">Todavía no tienes anuncios activos. Sube el primero con las opciones de abajo.</p>';
+  html += ads.map(ad=>{
+    const paused = ad.status === 'pausado';
+    const media = ad.format==='video'
+      ? (ad.video ? '<video src="'+ad.video+'" muted playsinline controls style="width:84px;height:64px;object-fit:cover;border-radius:10px;background:#000;flex:none"></video>' : '<div style="width:84px;height:64px;border-radius:10px;background:#111827;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;flex:none">🎬</div>')
+      : (ad.image ? '<img src="'+ad.image+'" style="width:84px;height:64px;object-fit:cover;border-radius:10px;flex:none'+(paused?';opacity:.45;filter:grayscale(.6)':'')+'">' : '');
+    return '<div style="display:flex;gap:12px;align-items:center;border:1px solid var(--line,#e5e7eb);border-radius:14px;padding:10px;margin-top:10px">'
+      + media
+      + '<div style="flex:1;min-width:0;text-align:left"><b>'+fmtLabel(ad.format)+'</b>'
+      + ' <span class="chip '+(paused?'':'amber')+'">'+(paused?'⏸️ Pausado':'✅ Activo')+'</span>'
+      + (ad.text ? '<div class="muted" style="font-size:13px;margin-top:2px">'+esc(ad.text)+'</div>' : '')
+      + '<div class="btnrow" style="margin-top:8px">'
+      + (paused
+        ? '<button type="button" class="btn small" onclick="bizMyAdAction('+ad.id+',\'resume\')">▶️ Reactivar</button>'
+        : '<button type="button" class="btn amber small" onclick="bizMyAdAction('+ad.id+',\'pause\')">⏸️ Pausar</button>')
+      + '<button type="button" class="btn ghost small" style="color:#b91c1c" onclick="bizMyAdAction('+ad.id+',\'delete\')">🗑️ Borrar</button>'
+      + '</div></div></div>';
+  }).join('');
+  return html;
+}
+async function bizMyAdAction(adId, action){
+  const b = bizDetailBiz; if(!b) return;
+  if(action==='delete' && !confirm('¿Borrar este anuncio? Ya no se podrá recuperar.')) return;
+  try {
+    await api('/api/my-business-ad-action', { token: store.token, business_id: b.id, ad_id: adId, action });
+    toast(action==='pause' ? 'Anuncio pausado. Ya no se muestra.' : action==='resume' ? 'Anuncio reactivado.' : 'Anuncio borrado.');
+    const j = await api('/api/business?id=' + b.id + '&token=' + encodeURIComponent(store.token || ''));
+    bizDetailBiz = j.business; bizDetailStale = false;
+    if(bizScreen==='ad') renderBizAd();
+  } catch(e){ toast(e.message); }
+}
 function bizAdDialogHtml(b){
   const fmt = bizAdFormat || 'vertical';
   const step = bizAdStep || 1;
@@ -11755,7 +11805,9 @@ function bizAdDialogHtml(b){
   // (v1.7.0) Paso 1 · Elige el formato: solo la intro y las tres
   // tarjetas grandes; picar una lleva al Paso 2.
   if(step === 1){
-    return '<div class="card white">' + intro
+    // v1.10.43 (usuario): primero tus anuncios activos (con pausar/
+    // reactivar y borrar) y ABAJO las opciones para subir uno nuevo.
+    return '<div class="card white">' + bizMyAdsHtml(b) + intro
       + '<h3 class="mt">Paso 1 · Elige el formato</h3><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">'
       + fmtCard('vertical','📱','Publicidad en vertical','Imagen 9:16 · popup al abrir tu negocio')
       + fmtCard('horizontal','🖼️','Publicidad en horizontal','Imagen 16:9 · banner dentro de tu perfil')
