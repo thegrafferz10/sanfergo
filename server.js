@@ -877,16 +877,18 @@ const BIZ_CAT_TYPE = {'Panadería':'entrega','Comida':'entrega','Tienda / Abarro
 const BIZ_CAT_STYLE = {'Uñas':'unas','Pestañas':'unas','Belleza':'unas','Peluquería / Barbería':'citas','Taller / Mecánico':'citas','Gimnasio':'citas'};
 function bizTypeForCatSrv(c){ return BIZ_CAT_TYPE[c] || null; }
 function bizStyleForCatSrv(c){ const t = bizTypeForCatSrv(c); return BIZ_CAT_STYLE[c] || (t==='entrega' ? 'restaurante' : t==='citas' ? 'citas' : 'bazar'); }
-// v1.10.13 (usuario, 2026-12-11: Saborcito corazón quedó en "Otro" =
-// catálogo y no le salía "Ver Menú y Ordenar"): cambiar la categoría
-// recalcula tipo y estilo con el mismo mapa del registro, sin tocar
-// productos, servicios, apartados ni anuncios.
+// v1.10.13: cambiar la categoría recalcula el tipo (pedidos/citas/
+// catálogo). v1.10.45 (usuario): el tipo de perfil elegido entre
+// los 4 (restaurante/bazar/citas/unas) y su configuración se
+// RESPETAN aunque cambie la categoría; solo un negocio viejo sin
+// estilo guardado toma el de la categoría nueva.
 function bizApplyCategory(b, category){
   const cat = String(category || '').trim();
   const type = bizTypeForCatSrv(cat);
   if(!type) return null;
+  const style = bizStyleOrNull(b.style) || bizStyleForCatSrv(cat);
   db.prepare('UPDATE businesses SET category=?, type=?, style=? WHERE id=?')
-    .run(cat, type, bizStyleForCatSrv(cat), b.id);
+    .run(cat, type, style, b.id);
   return db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id);
 }
 const BIZ_STYLES = ['restaurante', 'bazar', 'citas', 'unas']; // v1.7.4: estilos del perfil (NULL = diseño genérico actual)
@@ -1525,7 +1527,7 @@ function publicBusiness(b) {
   // v1.10.12: el teléfono de la cuenta dueña es SOLO del panel admin;
   // jamás sale en payloads de cliente/dueña aunque la fila lo trajera.
   const { owner_phone, owner_name, owner_wa_phone, owner_wa_notice_at, ...bizRow } = b;
-  // v1.10.44: marco de racha de la duena, para pintarlo alrededor
+  // v1.10.45: marco de racha de la duena, para pintarlo alrededor
   // del logo cuadrado del negocio (web y app) sin exponer su cuenta.
   let ownerStreakFrame = null;
   try { const oa = b.owner_account_id ? db.prepare('SELECT streak_frame FROM accounts WHERE id=?').get(b.owner_account_id) : null; ownerStreakFrame = oa ? (oa.streak_frame || null) : null; } catch(e) {}
@@ -2244,7 +2246,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.44' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.45' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -2687,7 +2689,7 @@ async function api(req, res, pathname) {
   }
 
   // Cambiar la categoría de un negocio desde el panel admin
-  // (v1.10.13): recalcula tipo/estilo; productos y demás se quedan.
+  // (v1.10.45): recalcula tipo; perfil elegido y demás se quedan.
   if (pathname === '/api/admin/set-business-category') {
     const a = accountFromToken(body.token || q.get('token'));
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
@@ -3788,13 +3790,14 @@ async function api(req, res, pathname) {
     // v1.7.4: cambiar el estilo del perfil (solo valores válidos; un
     // valor inválido deja el estilo que ya tenía).
     let style = body.style != null ? (bizStyleOrNull(body.style) || b.style) : b.style;
-    // v1.10.13: si la dueña cambia la categoría en su ficha, el tipo
-    // y el estilo se recalculan (Otro→Comida = entrega/restaurante,
-    // con pedidos). Misma categoría = se respeta el estilo elegido.
+    // v1.10.45: cambiar categoría recalcula solo el tipo de
+    // operación; el perfil elegido entre los 4 estilos se respeta
+    // (si en la misma petición manda style válido, ese manda).
+    // Sin estilo guardado, se deriva de la categoría nueva.
     const newCategory = body.category != null ? String(body.category).trim() : b.category;
     const catType = (newCategory && newCategory !== b.category) ? bizTypeForCatSrv(newCategory) : null;
     const newType = catType || b.type;
-    if(catType) style = bizStyleForCatSrv(newCategory);
+    if(catType && !bizStyleOrNull(style)) style = bizStyleForCatSrv(newCategory);
     // v1.8.6: tono del perfil (solo valores de la paleta; un valor
     // inválido deja el tono que ya tenía). Viaja en publicBusiness
     // (spread de la fila), así la lista y la ficha lo traen.
