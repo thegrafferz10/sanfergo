@@ -1217,11 +1217,11 @@ function promoCreditsPayload(accountId) {
 // antes de las 12 cuenta para el periodo que empezo ayer al mediodia.
 // Si se salta un periodo, la racha vuelve a 1. El ciclo termina cada
 // mes: al cambiar el mes del periodo, la racha vuelve a 1.
-// Premios: dia 5 = $10, dia 10 = $15, dia 15 = $30 (gratis), usable en
+// Premios: dia 5 = $20, dia 10 = $30, dia 15 = $50, usable en
 // viaje, mandado o envio de pedido; si cuesta mas paga la diferencia.
 // UN credito a la vez: si ya hay uno disponible/apartado no se otorga
 // otro (la fila business_id=0 se reusa al gastarse).
-const STREAK_REWARDS = { 5: 10, 10: 15, 15: 30 };
+const STREAK_REWARDS = { 5: 20, 10: 30, 15: 50 };
 // Premios intermedios: marcos de perfil dia 3 bronce, 7 plata, 12 oro,
 // 15 diamante (se queda el mas alto); duenos de negocio: dia 7
 // publicidad 3 dias, dia 15 publicidad 1 semana en toda la app.
@@ -1249,7 +1249,7 @@ function streakStatus(acc) {
     next_reward: STREAK_REWARDS[nextDay] || null,
     frame: acc.streak_frame || null, next_frame: STREAK_FRAMES[nextDay] || null,
     next_ads_days: STREAK_ADS_DAYS[nextDay] || null,
-    rewards: [{day:3,frame:'bronce'},{day:5,amount:10},{day:7,frame:'plata',ads_days:3},{day:10,amount:15},{day:12,frame:'oro'},{day:15,amount:30,frame:'diamante',ads_days:7}] };
+    rewards: [{day:3,frame:'bronce'},{day:5,amount:20},{day:7,frame:'plata',ads_days:3},{day:10,amount:30},{day:12,frame:'oro'},{day:15,amount:50,frame:'diamante',ads_days:7}] };
 }
 function grantStreakCredit(acc, day, amount) {
   const existing = db.prepare("SELECT * FROM promo_credits WHERE account_id=? AND business_id=0").get(acc.id);
@@ -2122,7 +2122,7 @@ function ensureStreakLaunchNotice(a){
     const exists = db.prepare(`SELECT id FROM owner_notifications WHERE owner_account_id=? AND type='racha_inicio' LIMIT 1`).get(a.id);
     if(exists) return;
     notifyAccount(a.id, 0, 'racha_inicio', '🔥 ¡Ya empezó la racha diaria en SanFerGo!',
-      'Entra cada día a Negocios y reclama tu premio: día 5 ganas $10, día 10 $15 y día 15 un viaje, mandado o envío gratis de $30 (si cuesta más, pagas la diferencia). También hay marcos de perfil y publicidad para tu negocio. ¡No pierdas tu racha! El día cambia a las 12:00 p.m.',
+      'Entra cada día a Negocios y reclama tu premio: día 5 ganas $20, día 10 $30 y día 15 $50 para viaje, mandado o envío (si cuesta más, pagas la diferencia). También hay marcos de perfil y publicidad para tu negocio. ¡No pierdas tu racha! El día cambia a las 12:00 p.m.',
       'racha-inicio', 'negocios', null);
   } catch(e) {}
 }
@@ -2240,7 +2240,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.42' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.43' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -3511,6 +3511,10 @@ async function api(req, res, pathname) {
     // publicidad avisa debajo de cada tarjeta si ya hay uno en ese
     // formato (en Free, subir otro lo reemplaza).
     out.active_ad_formats = db.prepare(`SELECT DISTINCT format FROM business_ads WHERE business_id=? AND status='aprobado'`).all(b.id).map(r => r.format);
+    // v1.10.43: Promocion del negocio: la duena ve sus anuncios
+    // activos y pausados arriba (pausar/reactivar/borrar); las
+    // opciones de subir van abajo. Cliente/admin no reciben my_ads.
+    out.my_ads = isOwner ? db.prepare(`SELECT * FROM business_ads WHERE business_id=? AND status IN ('aprobado','pausado') ORDER BY id DESC`).all(b.id).map(bizAdPublic) : [];
     out.has_vertical_ad = out.active_ad_formats.includes('vertical') ? 1 : 0; // v1.10.11: aviso-anuncio a la dueña sin vertical
     { const va = db.prepare(`SELECT entries FROM business_ads WHERE business_id=? AND format='vertical' AND status='aprobado' ORDER BY id DESC LIMIT 1`).get(b.id);
       out.vertical_ad_entries = va ? adEntries(va).filter(x => x !== 'home') : null; } // v1.10.14: precarga de casillas al editar
@@ -4212,7 +4216,7 @@ async function api(req, res, pathname) {
     // bienvenida al azar).
     let replaced = 0;
     {
-      const prev = db.prepare(`SELECT id, ads_id FROM business_ads WHERE business_id=? AND format=? AND status='aprobado'`).all(b.id, format);
+      const prev = db.prepare(`SELECT id, ads_id FROM business_ads WHERE business_id=? AND format=? AND status IN ('aprobado','pausado')`).all(b.id, format);
       for (const p of prev) {
         if (p.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(p.ads_id);
         db.prepare(`UPDATE business_ads SET status='rechazado', ads_id=NULL WHERE id=?`).run(p.id);
@@ -4235,6 +4239,70 @@ async function api(req, res, pathname) {
       if (adsId) db.prepare(`UPDATE business_ads SET ads_id=? WHERE id=?`).run(adsId, ad.id);
     }
     return send(res, 200, { ok: true, ad: bizAdPublic(db.prepare('SELECT * FROM business_ads WHERE id=?').get(r.lastInsertRowid)), replaced });
+  }
+  // v1.10.43: la duena pausa/reactiva/borra su anuncio desde
+  // Promocion del negocio. Pausado no sale en perfil ni en toda la
+  // app; reactivar lo vuelve a publicar (Premium: tambien app-wide).
+  // v1.10.43: Borrar negocio (Configuracion, hasta abajo, solo
+  // duena, permanente con confirmacion en el cliente). Borra el
+  // negocio y todo lo suyo: productos, servicios, pedidos, citas,
+  // fotos, colecciones, anuncios, seguidores/me gusta, avisos y
+  // reclamos. Un credito de cita aun disponible se conserva para el
+  // cliente (business_id negativo, ya sin negocio).
+  if (pathname === '/api/delete-business') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede borrarlo.' });
+    if (body.confirm !== true) return send(res, 400, { ok: false, error: 'Confirma que quieres borrar tu negocio para siempre.' });
+    const bid = b.id;
+    const orderReqs = db.prepare('SELECT request_id FROM business_orders WHERE business_id=? AND request_id IS NOT NULL').all(bid);
+    for (const o of orderReqs) db.prepare(`UPDATE requests SET status='cancelado', cancel_reason='negocio_borrado' WHERE id=? AND status='buscando'`).run(o.request_id);
+    db.prepare('DELETE FROM appointment_services WHERE appointment_id IN (SELECT id FROM business_appointments WHERE business_id=?)').run(bid);
+    for (const t of ['business_appointments','business_orders','business_products','business_services','business_photos','business_collections','business_follows','business_likes','business_ads','owner_notifications','payment_claims']) {
+      db.prepare(`DELETE FROM ${t} WHERE business_id=?`).run(bid);
+    }
+    db.prepare('DELETE FROM ads WHERE business_id=?').run(bid);
+    db.prepare(`UPDATE promo_credits SET business_id=?, appointment_id=NULL WHERE business_id=? AND status IN ('available','reserved')`).run(-bid, bid);
+    db.prepare('DELETE FROM promo_credits WHERE business_id=?').run(bid);
+    db.prepare('DELETE FROM businesses WHERE id=?').run(bid);
+    return send(res, 200, { ok: true, deleted: true, business_id: bid, name: b.name });
+  }
+  if (pathname === '/api/my-business-ad-action') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    if (!validId(body.business_id) || !validId(body.ad_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede pausar o borrar su publicidad.' });
+    const ba = db.prepare('SELECT * FROM business_ads WHERE id=? AND business_id=?').get(body.ad_id, b.id);
+    if (!ba) return send(res, 404, { ok: false, error: 'Publicidad no encontrada.' });
+    const action = String(body.action || '');
+    if (!['pause', 'resume', 'delete'].includes(action)) return send(res, 400, { ok: false, error: 'Acción no válida: pause, resume o delete.' });
+    if (action === 'delete') {
+      if (ba.ads_id) db.prepare('DELETE FROM ads WHERE id=? AND business_id=?').run(ba.ads_id, b.id);
+      db.prepare('DELETE FROM business_ads WHERE id=?').run(ba.id);
+      return send(res, 200, { ok: true, deleted: true, ad_id: ba.id });
+    }
+    if (action === 'pause') {
+      if (ba.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(ba.ads_id);
+      db.prepare(`UPDATE business_ads SET status='pausado' WHERE id=?`).run(ba.id);
+    } else {
+      // Reactivar: un solo activo por formato (el otro se pausa).
+      const others = db.prepare(`SELECT id, ads_id FROM business_ads WHERE business_id=? AND format=? AND status='aprobado' AND id<>?`).all(b.id, ba.format, ba.id);
+      for (const o of others) {
+        if (o.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(o.ads_id);
+        db.prepare(`UPDATE business_ads SET status='pausado' WHERE id=?`).run(o.id);
+      }
+      db.prepare(`UPDATE business_ads SET status='aprobado' WHERE id=?`).run(ba.id);
+      const fresh = db.prepare('SELECT * FROM business_ads WHERE id=?').get(ba.id);
+      const adsId = publishBizAdAppWide(fresh);
+      if (adsId) db.prepare('UPDATE business_ads SET ads_id=? WHERE id=?').run(adsId, ba.id);
+      else if (ba.ads_id) db.prepare('UPDATE ads SET active=0 WHERE id=?').run(ba.ads_id);
+    }
+    return send(res, 200, { ok: true, ad: bizAdPublic(db.prepare('SELECT * FROM business_ads WHERE id=?').get(ba.id)) });
   }
   if (pathname === '/api/admin-business-ads') {
     const a = accountFromToken(q.get('token') || body.token);
