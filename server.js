@@ -1525,7 +1525,11 @@ function publicBusiness(b) {
   // v1.10.12: el teléfono de la cuenta dueña es SOLO del panel admin;
   // jamás sale en payloads de cliente/dueña aunque la fila lo trajera.
   const { owner_phone, owner_name, owner_wa_phone, owner_wa_notice_at, ...bizRow } = b;
-  return { ...bizRow, default_section_label: b.default_section_label || null, promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
+  // v1.10.44: marco de racha de la duena, para pintarlo alrededor
+  // del logo cuadrado del negocio (web y app) sin exponer su cuenta.
+  let ownerStreakFrame = null;
+  try { const oa = b.owner_account_id ? db.prepare('SELECT streak_frame FROM accounts WHERE id=?').get(b.owner_account_id) : null; ownerStreakFrame = oa ? (oa.streak_frame || null) : null; } catch(e) {}
+  return { ...bizRow, owner_streak_frame: ownerStreakFrame, default_section_label: b.default_section_label || null, promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
     open: effectiveOpen, open_manual: effectiveOpen, is_premium: premium ? 1 : 0,
     premium_badge: premium ? '★ Premium · Verificado' : null,
     products: businessProducts(b.id), services: businessServices(b.id),
@@ -2240,7 +2244,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.43' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.44' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
