@@ -2246,7 +2246,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.45' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.46' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -5434,6 +5434,61 @@ async function api(req, res, pathname) {
     const newReq = db.prepare('SELECT * FROM requests WHERE id=?').get(r.lastInsertRowid);
     notifyDriversNewRequest(newReq, kind === 'viaje' ? '🛺 Nuevo viaje' : '📦 Nuevo mandado'); // v1.10.37
     return send(res, 200, { ok: true, request: decorateRequest(newReq) });
+  }
+  // v1.10.46 (usuario): Volver a solicitar tras auto-cancelacion por
+  // tiempo (15 min sin chofer). Clona la solicitud vencida del propio
+  // pasajero con los mismos datos/precio/puntos, sin rellenar nada.
+  if (pathname === '/api/re-request') {
+    if (!validId(body.request_id)) return badId(res);
+    const old = db.prepare('SELECT * FROM requests WHERE id=?').get(body.request_id);
+    if (!old) return send(res, 404, { ok: false, error: 'No se encontró la solicitud.' });
+    const acc = accountFromToken(body.token);
+    const owns = (acc && acc.passenger_id && Number(acc.passenger_id) === Number(old.passenger_id))
+      || (body.passenger_id != null && Number(body.passenger_id) === Number(old.passenger_id));
+    if (!owns) return send(res, 403, { ok: false, error: 'Esa solicitud no es tuya.' });
+    if (old.status !== 'cancelado' || old.cancel_reason !== 'sin_chofer' || old.business_order_id)
+      return send(res, 400, { ok: false, error: 'Solo se puede volver a solicitar cuando se canceló por tiempo sin chofer.' });
+    const active = db.prepare(`SELECT id FROM requests WHERE passenger_id=? AND status IN ('buscando','aceptado') LIMIT 1`).get(old.passenger_id);
+    if (active) return send(res, 400, { ok: false, error: 'Ya tienes una solicitud en curso.' });
+    if (old.kind === 'mandado' && mandadosLocked() && !mandadosExempt(acc || db.prepare('SELECT * FROM accounts WHERE passenger_id=?').get(old.passenger_id)))
+      return send(res, 403, mandadosLockError());
+    const p = db.prepare('SELECT * FROM passengers WHERE id=?').get(old.passenger_id);
+    if (!p || !p.face_photo) return send(res, 400, { ok: false, error: 'Falta tu foto de cara (selfie): súbela en tu perfil de pasajero para poder pedir viajes y mandados.' });
+    // Credito de promo: al vencer se libero; si sigue disponible se
+    // vuelve a apartar igual que en la solicitud original.
+    let promoCredit = null, promoDiscount = null, clientPays = null;
+    if (old.promo_credit_id) {
+      const pc = db.prepare('SELECT * FROM promo_credits WHERE id=?').get(old.promo_credit_id);
+      if (pc && pc.status === 'available') { promoCredit = pc; promoDiscount = promoDiscountFor(old.price, pc.amount); clientPays = Math.max(0, old.price - promoDiscount); }
+    }
+    let useFree = 0;
+    if (old.is_free_trip && old.kind === 'viaje' && ownerDriverId()) {
+      const inFlight = db.prepare(`SELECT COUNT(*) c FROM requests WHERE passenger_id=? AND COALESCE(is_free_trip,0)=1 AND status IN ('buscando','aceptado')`).get(p.id).c;
+      if ((p.free_trips || 0) - inFlight > 0) useFree = 1;
+    }
+    let r;
+    try {
+      if (promoCredit) db.exec('BEGIN IMMEDIATE');
+      r = db.prepare(`INSERT INTO requests (kind, passenger_id, passenger_name, passenger_phone, passenger_photo,
+      origin_zone, origin_detail, origin_lat, origin_lng, dest_zone, dest_detail, dest_lat, dest_lng,
+      distance_km, eta_minutes, price, payment_method, passenger_count, description, recipient_phone, recipient_name, order_payment, order_amount, items_json, stops_json, extra_stops,
+      vehicle, is_free_trip, promo_credit_id, promo_discount, client_pays, status, trip_stage)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'buscando', 'confirmado')`).run(
+      old.kind, old.passenger_id, p.name || old.passenger_name, p.phone || old.passenger_phone, p.face_photo,
+      old.origin_zone, old.origin_detail, old.origin_lat, old.origin_lng, old.dest_zone, old.dest_detail, old.dest_lat, old.dest_lng,
+      old.distance_km, old.eta_minutes, old.price, old.payment_method, old.passenger_count || 1, old.description || '',
+      old.recipient_phone, old.recipient_name, old.order_payment, old.order_amount || 0,
+      old.items_json, old.stops_json, old.extra_stops || 0, old.vehicle, useFree,
+      promoCredit ? promoCredit.id : null, promoDiscount, clientPays);
+      if (promoCredit) {
+        const upd = db.prepare(`UPDATE promo_credits SET status='reserved', request_id=? WHERE id=? AND status='available'`).run(r.lastInsertRowid, promoCredit.id);
+        if (!upd.changes) { db.exec('ROLLBACK'); return send(res, 400, { ok: false, error: 'Ese crédito de promoción ya no está disponible.' }); }
+        db.exec('COMMIT');
+      }
+    } catch (e) { if (promoCredit) { try { db.exec('ROLLBACK'); } catch (_) {} } throw e; }
+    const newReq = db.prepare('SELECT * FROM requests WHERE id=?').get(r.lastInsertRowid);
+    notifyDriversNewRequest(newReq, old.kind === 'viaje' ? '🛺 Nuevo viaje' : '📦 Nuevo mandado');
+    return send(res, 200, { ok: true, request: decorateRequest(newReq), re_requested_from: old.id });
   }
   if (pathname === '/api/requests') {
     expireStaleRequests(); // v1.10.8: barrido en lecturas relevantes
