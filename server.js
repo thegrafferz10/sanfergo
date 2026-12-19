@@ -571,6 +571,9 @@ addCol('requests', 'business_order_id', 'INTEGER');
 addCol('business_orders', 'dispatch_retries', 'INTEGER DEFAULT 0'); // v1.10.28 re-búsquedas de chofer
 addCol('business_orders', 'cancel_reason', 'TEXT'); // sin_respuesta
 addCol('business_orders', 'own_delivery', 'INTEGER DEFAULT 0'); // enviado por cuenta del negocio
+addCol('business_orders', 'group_id', 'INTEGER'); // v1.10.48 envío agrupado (request_id compartido)
+addCol('business_orders', 'group_stop', 'INTEGER');
+addCol('requests', 'group_orders_json', 'TEXT'); // paradas del envío agrupado
 addCol('business_orders', 'hidden_by_client', 'INTEGER DEFAULT 0'); // v1.10.29 cliente borra pedido concluido de su lista
 addCol('business_orders', 'prep_minutes', 'INTEGER'); // v1.10.29 tiempo de preparacion elegido al aceptar (20/30/40/50/60, base 30)
 addCol('business_orders', 'accepted_at', 'TEXT');
@@ -1371,7 +1374,7 @@ function expireStaleRequests() {
         }
         db.prepare(`UPDATE requests SET created_at=datetime('now') WHERE id=? AND status='buscando'`).run(r.id);
         db.prepare(`UPDATE offers SET status='expirada' WHERE request_id=? AND status='pendiente'`).run(r.id);
-        db.prepare('UPDATE business_orders SET dispatch_retries=COALESCE(dispatch_retries,0)+1 WHERE id=?').run(o.id);
+        db.prepare('UPDATE business_orders SET dispatch_retries=COALESCE(dispatch_retries,0)+1 WHERE request_id=?').run(r.id);
         const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(o.business_id);
         if (b && b.owner_account_id) notifyAccount(b.owner_account_id, b.id, 'pedido',
           '🛺 Seguimos buscando chofer para tu pedido',
@@ -1474,6 +1477,7 @@ function decorateRequest(r) {
     expired_at: r.expired_at || null,
     expiry_notice: expired ? expiryNoticeFor(r.kind) : null,
     order_prep_minutes: orderPrep, order_ready_at: orderReadyAt,
+    group_orders: (()=>{ try { return r.group_orders_json ? JSON.parse(r.group_orders_json) : null; } catch(e){ return null; } })(),
     max_price: r.kind === 'viaje' ? maxTripPrice(r.distance_km, r.passenger_count) : null };
 }
 // (v1.9.2) Reclamo de pago pendiente: se registra (o se refresca si ya
@@ -2246,7 +2250,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.47' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.48' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -4480,6 +4484,86 @@ async function api(req, res, pathname) {
     }
     return ins.lastInsertRowid;
   }
+
+  // v1.10.48: agrupar 2+ pedidos aceptados del mismo negocio en UN
+  // solo despacho/chofer. Cada cliente conserva su total y su envío
+  // ya cobrados; el chofer recibe la suma de envíos y entrega parada
+  // por parada (cada pedido lleva su estado).
+  if (pathname === '/api/group-orders') {
+    const a = accountFromToken(body.token);
+    if (!a) return send(res, 401, { ok: false, error: 'Inicia sesión primero.' });
+    const ids = [...new Set((Array.isArray(body.order_ids)?body.order_ids:[]).map(x=>parseInt(x,10)).filter(x=>Number.isInteger(x)&&x>0))];
+    if (ids.length < 2) return send(res, 400, { ok: false, error: 'Selecciona al menos 2 pedidos para mandarlos juntos.' });
+    const orders = ids.map(id=>db.prepare('SELECT * FROM business_orders WHERE id=?').get(id));
+    if (orders.some(o=>!o)) return send(res, 404, { ok: false, error: 'Un pedido no existe.' });
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(orders[0].business_id);
+    if (!isBusinessOwner(a, b)) return send(res, 403, { ok: false, error: 'Solo la dueña del negocio puede agrupar sus pedidos.' });
+    if (orders.some(o=>o.business_id!==b.id)) return send(res, 400, { ok: false, error: 'Los pedidos deben ser del mismo negocio.' });
+    if (orders.some(o=>!['aceptado','preparando','listo'].includes(o.status))) return send(res, 400, { ok: false, error: 'Solo se agrupan pedidos aceptados que aún no salen.' });
+    for (const o of orders) {
+      if (o.request_id) {
+        const rq = db.prepare('SELECT status FROM requests WHERE id=?').get(o.request_id);
+        if (rq && rq.status==='aceptado') return send(res, 400, { ok: false, error: 'Un chofer ya aceptó uno de esos pedidos; ya no se puede agrupar.' });
+      }
+    }
+    // cancelar despachos individuales en búsqueda
+    for (const o of orders) if (o.request_id) db.prepare("UPDATE requests SET status='cancelado', cancel_reason='agrupado' WHERE id=? AND status='buscando'").run(o.request_id);
+    const stops = orders.map((o,i)=>{
+      let items=[]; try{items=JSON.parse(o.items_json||'[]');}catch(e){}
+      return { stop:i+1, order_id:o.id, customer_name:o.passenger_name||'', customer_phone:o.passenger_phone||'',
+        zone:o.delivery_zone||'', address:o.delivery_address||'', lat:o.delivery_lat, lng:o.delivery_lng,
+        items:items.map(x=>({name:x.name,qty:x.qty,price:x.price})), products_total:o.products_total,
+        delivery_fee:o.delivery_fee, total:o.total, payment_method:o.payment_method||'efectivo',
+        collect: o.payment_method==='transferencia' ? Math.max(0,o.delivery_fee-(o.promo_discount||0)) : o.total, status:o.status };
+    });
+    const feeSum = stops.reduce((n,x)=>n+(x.delivery_fee||0),0);
+    const collectSum = stops.reduce((n,x)=>n+(x.collect||0),0);
+    const cashProducts = orders.filter(o=>o.payment_method!=='transferencia').reduce((n,o)=>n+(o.products_total||0),0);
+    const desc = '📦 ENVÍO AGRUPADO de '+b.name+' · '+stops.length+' pedidos en un solo viaje. Recoge todo en el negocio y entrega en orden: '
+      + stops.map(x=>'PARADA '+x.stop+': '+x.customer_name+' ('+(x.zone||'')+' · '+(x.address||'')+') — '+x.items.map(i=>i.qty+'× '+i.name).join(', ')+' — cobrar $'+x.collect).join('  |  ');
+    const first = orders[0];
+    const ins = db.prepare(`INSERT INTO requests (kind, passenger_id, passenger_name, passenger_phone,
+      origin_zone, origin_detail, origin_lat, origin_lng, dest_zone, dest_detail, dest_lat, dest_lng,
+      distance_km, eta_minutes, price, payment_method, description, recipient_phone, recipient_name,
+      order_payment, order_amount, items_json, vehicle, client_pays, business_order_id, group_orders_json, status, trip_stage)
+      VALUES ('mandado',NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'mototaxi', ?, ?, ?, 'buscando', 'confirmado')`).run(
+      b.name, b.whatsapp||null, b.name, desc, b.lat!=null?Number(b.lat):null, b.lng!=null?Number(b.lng):null,
+      first.delivery_zone||null, first.delivery_address||null, first.delivery_lat, first.delivery_lng,
+      first.delivery_km, 15, feeSum, 'efectivo', desc,
+      first.passenger_phone||null, first.passenger_name||null,
+      cashProducts>0?'por_pagar':'pagado', cashProducts,
+      JSON.stringify(stops.flatMap(x=>x.items.map(i=>({...i,order_id:x.order_id,customer_name:x.customer_name})))),
+      collectSum, first.id, JSON.stringify(stops));
+    orders.forEach((o,i)=>db.prepare('UPDATE business_orders SET request_id=?, group_id=?, group_stop=? WHERE id=?').run(ins.lastInsertRowid, ins.lastInsertRowid, i+1, o.id));
+    notifyDriversNewRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(ins.lastInsertRowid), '📦 Envío agrupado de '+b.name+' · '+stops.length+' pedidos');
+    return send(res, 200, { ok:true, request_id:ins.lastInsertRowid, stops, delivery_fee_total:feeSum, collect_total:collectSum });
+  }
+  // Chofer marca entregada UNA parada del envío agrupado; el destino
+  // pasa a la siguiente y al entregar la última se finaliza el viaje.
+  if (pathname === '/api/group-order-delivered') {
+    const { driver_id, request_id, order_id } = body;
+    if (!validId(request_id) || !validId(order_id)) return badId(res);
+    const r = db.prepare('SELECT * FROM requests WHERE id=?').get(request_id);
+    if (!r) return send(res, 404, { ok:false, error:'No encontrado.' });
+    if (r.driver_id !== driver_id) return send(res, 403, { ok:false, error:'Solo el conductor asignado.' });
+    const o = db.prepare('SELECT * FROM business_orders WHERE id=? AND request_id=?').get(order_id, request_id);
+    if (!o) return send(res, 404, { ok:false, error:'Esa parada no es de este envío.' });
+    db.prepare("UPDATE business_orders SET status='entregado' WHERE id=?").run(o.id);
+    try { const gs=JSON.parse(r.group_orders_json||'[]'); gs.forEach(x=>{ if(x.order_id===o.id) x.status='entregado'; }); db.prepare('UPDATE requests SET group_orders_json=? WHERE id=?').run(JSON.stringify(gs), request_id); } catch(e){}
+    consumePromoForOrder(o);
+    if (o.account_id) notifyAccount(o.account_id, o.business_id, 'pedido', '✅ Tu pedido fue entregado', 'Pedido de $'+o.total+'. ¡Gracias!', 'pedido-entregado-'+o.id, 'mi_pedido', o.id);
+    const pending = db.prepare("SELECT * FROM business_orders WHERE request_id=? AND status IN ('aceptado','preparando','listo','en_camino') ORDER BY group_stop ASC").all(request_id);
+    if (!pending.length) {
+      db.prepare("UPDATE requests SET trip_stage='entregado', status='finalizado', finished_at=datetime('now') WHERE id=?").run(request_id);
+      consumePromoForRequest(request_id);
+    } else {
+      const nx = pending[0];
+      db.prepare('UPDATE requests SET dest_zone=?, dest_detail=?, dest_lat=?, dest_lng=?, recipient_name=?, recipient_phone=? WHERE id=?')
+        .run(nx.delivery_zone||null, nx.delivery_address||null, nx.delivery_lat, nx.delivery_lng, nx.passenger_name||null, nx.passenger_phone||null, request_id);
+      db.prepare("UPDATE business_orders SET status='en_camino' WHERE id=?").run(nx.id);
+    }
+    return send(res, 200, { ok:true, pending:pending.length, request:decorateRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(request_id)) });
+  }
   // Pedido (entrega y catálogo/bazar v1.10.35): productos y envío SIEMPRE separados.
   // La entrega se hace como un mandado normal que pide el propio negocio.
   // Tope gratis: 30 pedidos/citas al mes por negocio; con Premium, ilimitados.
@@ -4652,7 +4736,11 @@ async function api(req, res, pathname) {
     }
     if (['cancelado','rechazado'].includes(String(body.status))) releasePromoForOrder(o);
     if (['entregado','entregado_por_negocio'].includes(String(body.status))) consumePromoForOrder(o);
-    if (['cancelado','rechazado','entregado_por_negocio'].includes(String(body.status)) && o.request_id) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
+    if (['cancelado','rechazado','entregado_por_negocio'].includes(String(body.status)) && o.request_id) {
+      const others = db.prepare("SELECT COUNT(*) c FROM business_orders WHERE request_id=? AND id<>? AND status IN ('aceptado','preparando','listo','en_camino')").get(o.request_id, o.id).c;
+      if (!others) db.prepare("UPDATE requests SET status='cancelado' WHERE id=? AND status='buscando'").run(o.request_id);
+      else db.prepare('UPDATE business_orders SET group_id=NULL, group_stop=NULL WHERE id=?').run(o.id);
+    }
     if (o.account_id && ['aceptado','rechazado','cancelado','en_camino','entregado','entregado_por_negocio'].includes(String(body.status))) {
       const lbl = { aceptado:'✅ Tu pedido fue aceptado', rechazado:'❌ Tu pedido no fue aceptado', cancelado:'❌ Tu pedido fue cancelado', en_camino:'🛺 Tu pedido va en camino', entregado:'✅ Tu pedido fue entregado', entregado_por_negocio:'🛺 Tu pedido va en camino' }[body.status];
       notifyAccount(o.account_id, b.id, 'pedido', lbl + ' en ' + b.name, String(body.status)==='entregado_por_negocio' ? b.name + ' enviará tu pedido por su cuenta con su chofer de confianza. El pedido quedó concluido en SanFerGo.' : String(body.status)==='aceptado' ? 'Estara listo en unos ' + (db.prepare('SELECT prep_minutes FROM business_orders WHERE id=?').get(o.id).prep_minutes || 30) + ' minutos. Pedido de $' + o.total + '.' : 'Pedido de $' + o.total + ' en ' + b.name + '.', 'pedido-status-' + o.id + '-' + body.status, 'mi_pedido', o.id);
