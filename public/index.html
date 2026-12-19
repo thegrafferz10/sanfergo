@@ -779,7 +779,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.48'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.49'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -9778,6 +9778,7 @@ function paintBizDetail(b){
     // del propio perfil, entre el contacto y "Sus productos" (gratis).
     if(b.approved_ad_banner) html += bizOwnAdBannerHtml(b.approved_ad_banner);
     if(!isOwner && bizCanOrder(b)) html += '<div id="biz-active-order"></div>';
+    if(isOwner && bizCanOrder(b)) html += '<div id="biz-owner-active-orders"></div>'; // v1.10.49 tarjeta pedidos en curso (dueña)
     if(!b.open){
       // (v1.8.6) En negocios de citas el aviso habla de citas, no de
       // pedidos: "puedes ver sus servicios, pero las citas se reciben…".
@@ -9807,6 +9808,7 @@ function paintBizDetail(b){
     box.innerHTML = html;
     if(bizCanOrder(b)) renderBizCart(b);
     if(!isOwner && bizCanOrder(b) && typeof bizCheckActiveOrder==='function') bizCheckActiveOrder(b.id);
+    if(isOwner && bizCanOrder(b) && typeof bizCheckOwnerActiveOrders==='function') bizCheckOwnerActiveOrders(b.id);
     if(typeof bizResumeCart!=='undefined' && bizResumeCart){ bizResumeCart = false; if(Object.keys(bizCart).length) bizCartOpenSheet(); }
     scrollBizMenu();
     // (v1.10.2) Al volver de Agregar/Editar producto el perfil queda
@@ -13444,6 +13446,25 @@ async function bizCheckActiveOrder(bid){
     bizActiveOrderId = j.order.id;
     box.innerHTML = '<div class="card" style="border:2px solid #0f7a3d;background:#f0fdf4"><b>🛍️ Pedido enviado · en curso</b><p class="muted mt">'+esc(bizOrderStatusText(j.order))+' · '+fmt$(j.order.total)+'. No puedes hacer otro pedido aquí hasta que concluya.</p>'+bizOrderEta(j.order)+'<button class="btn" onclick="bizScreen=\'my-orders\';renderNegocios()">Ver mi pedido</button></div>';
     const bar = document.getElementById('biz-cart-bar'); if(bar) bar.innerHTML='';
+  } catch(e){}
+}
+// v1.10.49 (usuario): en el perfil de la DUEÑA, tarjeta como la del
+// cliente ("Pedido enviado · en curso / Ver mi pedido") pero del
+// negocio: cuántos pedidos en curso, estados, cuenta regresiva del
+// que está listo más pronto y botón Ver pedidos -> Pedidos del dueño.
+async function bizCheckOwnerActiveOrders(bid){
+  try {
+    const j = await api('/api/business-orders?business_id='+bid+'&token='+encodeURIComponent(store.token||''));
+    const box = document.getElementById('biz-owner-active-orders'); if(!box) return;
+    const active = (j.orders||[]).filter(o=>['pendiente','aceptado','preparando','listo','en_camino'].includes(o.status));
+    if(!active.length){ box.innerHTML=''; return; }
+    const labels = { pendiente:'por aceptar', aceptado:'preparando', preparando:'preparando', listo:'listo', en_camino:'en camino' };
+    const counts = {};
+    active.forEach(o=>{ const k=labels[o.status]||o.status; counts[k]=(counts[k]||0)+1; });
+    const summary = Object.keys(counts).map(k=>counts[k]+' '+k).join(' · ');
+    const total = active.reduce((n,o)=>n+(o.total||0),0);
+    const next = active.filter(o=>o.ready_at).sort((a,b)=>String(a.ready_at).localeCompare(String(b.ready_at)))[0];
+    box.innerHTML = '<div class="card" style="border:2px solid #0f7a3d;background:#f0fdf4"><b>🛍️ '+(active.length===1?'1 pedido en curso':active.length+' pedidos en curso')+'</b><p class="muted mt">'+esc(summary)+' · '+fmt$(total)+' en total.</p>'+(next?bizOrderEta(next):'')+'<button class="btn" onclick="bizTab=\'pedidos\';openBusinessManage('+bid+')">Ver pedidos</button></div>';
   } catch(e){}
 }
 function reqItemLabel(i){ return (i && typeof i==='object') ? ((i.qty&&i.qty>1?i.qty+'× ':'')+(i.name||'')) : String(i||''); }
