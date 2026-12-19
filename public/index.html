@@ -779,7 +779,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.47'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.48'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -4181,6 +4181,26 @@ function applyHeading(heading){
   liveLastHeading += d * 0.7; // suavizado más reactivo, igual que el taxímetro
   return liveLastHeading;
 }
+
+function groupStopsHtml(r){
+  const stops = r.group_orders; if(!Array.isArray(stops) || stops.length<2) return '';
+  return '<div style="margin-top:8px;background:#f0fdf4;border:2px solid #16a34a;border-radius:14px;padding:10px 12px;max-height:32dvh;overflow:auto">'
+    + '<b>📦 Envío agrupado · '+stops.length+' pedidos, entrega en orden</b>'
+    + stops.map(x=>'<div style="margin-top:8px;border-top:1px solid #bbf7d0;padding-top:8px"><b>Parada '+x.stop+': '+esc(x.customer_name)+'</b>'
+      + '<div class="muted">'+esc(x.zone||'')+' · '+esc(x.address||'')+'</div>'
+      + '<div>'+x.items.map(i=>i.qty+'× '+esc(i.name)).join(', ')+'</div>'
+      + '<div><b>Cobrar '+fmt$(x.collect)+'</b> · total '+fmt$(x.total)+' (envío '+fmt$(x.delivery_fee)+')</div>'
+      + (['comprado','en_viaje'].includes(r.trip_stage) ? '<button class="btn small" onclick="groupOrderDelivered('+r.id+','+x.order_id+')">✅ Entregué la parada '+x.stop+'</button>' : '')
+      + '</div>').join('')
+    + '</div>';
+}
+async function groupOrderDelivered(reqId, orderId){
+  try{
+    const r=await api('/api/group-order-delivered',{driver_id:(myDriver&&myDriver.id),request_id:reqId,order_id:orderId});
+    toast(r.pending ? 'Parada entregada. Sigue la siguiente.' : '📦 Envío agrupado entregado completo.');
+    if(typeof refreshLive==='function') refreshLive();
+  }catch(e){ toast(e.message); }
+}
 function renderLiveStrips(){
   const r = liveReq; if(!r) return;
   chatShowBtn(); // v1.4.78: el botón 💬 solo aparece con el servicio aceptado
@@ -4303,6 +4323,7 @@ function renderLiveStrips(){
       + (miniLinks.length ? '<div class="row live-mini-links">'+miniLinks.join('')+'</div>' : '')
       + callBtn60 + callBtn96
       + (r.kind==='mandado' && !boughtMandado42 ? '<div id="driver-paste-box"></div>' : '')
+      + (typeof groupStopsHtml==='function' ? groupStopsHtml(r) : '')
       + '<div style="margin-top:6px;background:var(--amber);border-radius:14px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-weight:800;color:#111">Precio final</span><b class="big2" style="color:#111">'+fmt$(r.final_price||r.price)+'</b></div>'
       + (typeof promoBreakdownHtml==='function' ? promoBreakdownHtml(r, true) : '') // v1.10.4: total, lo que cubre SanFerGo y lo que paga el cliente
       + (nxt ? '<button onclick="'+btnOn89+'">'+btnLbl89+'</button>' : '<div class="center" style="padding:10px">Servicio terminado ✓</div>')
@@ -12982,7 +13003,9 @@ async function renderBizManage(){
       try {
         const o = await api('/api/business-orders?business_id='+id+'&token='+encodeURIComponent(store.token));
         const orders = o.orders||[]; bizOwnerOrders = orders;
-        tab.innerHTML = '<h3 class="mt2">Pedidos ('+orders.length+')</h3>' + (orders.length ? orders.map(or=>{
+        tab.innerHTML = '<h3 class="mt2">Pedidos ('+orders.length+')</h3>'
+          + '<div class="card white"><b>📦 Mandar varios pedidos en un solo envío</b><p class="muted mt">Marca 2 o más pedidos aceptados y un solo chofer los lleva, parada por parada. Cada cliente paga su total y su envío como ya quedó.</p><button class="btn" onclick="bizGroupOrders()">Agrupar seleccionados en un solo envío</button></div>'
+          + (orders.length ? orders.map(or=>{
           const items = JSON.parse(or.items_json||'[]');
           const st = or.status;
           let actions = '';
@@ -12992,7 +13015,10 @@ async function renderBizManage(){
           if(['aceptado','preparando','listo','en_camino'].includes(st)) actions += or.request_status==='aceptado'
             ? '<button class="btn ghost small" disabled style="opacity:.45;filter:grayscale(1);cursor:not-allowed" title="Un chofer de SanFerGo ya aceptó este pedido">🛺 Enviarlo por mi cuenta</button>' // v1.10.31: chofer aceptado = gris deshabilitado
             : '<button class="btn ghost small" onclick="bizOwnDeliveryAsk('+or.id+')">🛺 Enviarlo por mi cuenta</button>';
-          return '<div class="card white"><b>'+esc(or.customer_name||or.passenger_name||'')+' · '+fmt$(or.total)+'</b>'
+          return '<div class="card white">'
+            + ((['aceptado','preparando','listo'].includes(st) && or.request_status!=='aceptado') ? '<label class="chk"><input type="checkbox" class="biz-group-check" value="'+or.id+'"> Mandar junto con otros pedidos</label>' : '')
+            + (or.group_id ? '<div class="mt" style="background:#dcfce7;border-radius:10px;padding:8px 10px"><b>📦 Envío agrupado · parada '+(or.group_stop||'')+'</b> — un solo chofer lleva los pedidos juntos.</div>' : '')
+            + '<b>'+esc(or.customer_name||or.passenger_name||'')+' · '+fmt$(or.total)+'</b>'
             + '<div class="muted">'+items.map(i=>esc(i.name)+' × '+i.qty+' · '+fmt$(i.price||0)).join(', ')+'</div>'
             + '<div class="muted">Productos '+fmt$(or.products_total)+' + envío '+fmt$(or.delivery_fee)+' · Entrega en '+esc(or.delivery_zone||'')+' · '+esc(or.delivery_address||'')+' · Pago: '+esc(bizOrderPayShort(or.payment_method||'efectivo'))+'</div>'
             + (or.note ? '<div class="muted">Nota: '+esc(or.note)+'</div>' : '')
@@ -13002,7 +13028,10 @@ async function renderBizManage(){
             + (or.request_stage==='llego' ? '<div class="mt" style="background:#dcfce7;border:2px solid #16a34a;border-radius:10px;padding:8px 10px"><b>🛺 ¡El mototaxi ya llegó a recoger el pedido!'+(or.request_driver?' · '+esc(or.request_driver):'')+'</b></div>'
             : or.request_status==='aceptado' ? '<div class="mt" style="background:#dcfce7;border-radius:10px;padding:8px 10px"><b>✅ Chofer aceptó'+(or.request_driver?' · '+esc(or.request_driver):'')+'</b></div>' : '')
             + (or.request_status==='buscando' && or.request_id ? '<button class="btn" style="background:#25D366;color:#fff;margin-top:10px" onclick="hurryOrderOpen('+or.id+')">⚡ ¿Tienes prisa? Notifica a un chofer ahora mismo</button>' : '')
-            + (actions ? '<div class="btnrow">'+actions+'</div>' : '')+'</div>';
+            + (actions ? '<div class="btnrow">'+actions+'</div>' : '')
+            + '<button class="btn ghost small" onclick="bizDeliverySheet('+or.id+')">📍 Ver datos de entrega</button>'
+            + (or.group_id ? '<a class="btn small" style="background:#25D366;color:#fff;display:block;text-align:center" href="'+bizGroupShareLink(or)+'" target="_blank">📲 Compartir envío agrupado por WhatsApp</a>' : '')
+            + '</div>';
         }).join('') : '<p class="muted center mt">Sin pedidos todavía.</p>');
       } catch(e){ tab.innerHTML = '<p class="muted">No se pudieron cargar los pedidos.</p>'; }
       return;
@@ -13288,8 +13317,66 @@ function bizRejectApptSend(id){
   const reason = (custom && custom.value.trim()) || (sel ? sel.value : 'Fecha no disponible');
   closeDialog(); bizConfirmAppt(id, 'rechazar', reason);
 }
+function bizOrderCollect(or){ return or.payment_method==='transferencia' ? Math.max(0,(or.delivery_fee||0)-(or.promo_discount||0)) : or.total; }
+
+function bizDeliveryShareText(or){
+  let items=[]; try{ items=JSON.parse(or.items_json||'[]'); }catch(e){}
+  const maps=(or.delivery_lat!=null&&or.delivery_lng!=null)?'https://www.google.com/maps/dir/?api=1&destination='+or.delivery_lat+','+or.delivery_lng:'';
+  return '📦 Entrega de pedido\n👤 A nombre de: '+(or.passenger_name||or.customer_name||'Cliente')
+    +'\n📞 Teléfono: '+(or.passenger_phone||'—')
+    +'\n📍 Colonia: '+(or.delivery_zone||'—')+'\n🏠 Referencia: '+(or.delivery_address||'—')
+    +(or.note?'\n📝 Nota: '+or.note:'')
+    +'\n🛍️ Pedido: '+items.map(i=>i.name+' × '+i.qty).join(', ')
+    +'\n💵 Cobrar al entregar: '+fmt$(bizOrderCollect(or))
+    +(maps?'\n🧭 Ubicación: '+maps:'');
+}
+function bizDeliveryShareLink(or){ return 'https://wa.me/?text='+encodeURIComponent(bizDeliveryShareText(or)); }
+function bizGroupShareLink(or){
+  const group=(bizOwnerOrders||[]).filter(x=>x.group_id && x.group_id===or.group_id).sort((a,b)=>(a.group_stop||0)-(b.group_stop||0));
+  const list=group.length?group:[or];
+  const txt='📦 Envío agrupado · '+list.length+' pedidos, entregar en orden\n\n'
+    +list.map(x=>'— Parada '+(x.group_stop||'')+' —\n'+bizDeliveryShareText(x)).join('\n\n');
+  return 'https://wa.me/?text='+encodeURIComponent(txt);
+}
+function bizDeliverySheetHtml(or){
+  let items=[]; try{ items=JSON.parse(or.items_json||'[]'); }catch(e){}
+  const phone=String(or.passenger_phone||'').replace(/\D/g,''); const ten=phone.length>10?phone.slice(-10):phone;
+  const hasPin = or.delivery_lat!=null && or.delivery_lng!=null;
+  const maps = hasPin ? 'https://www.google.com/maps/dir/?api=1&destination='+or.delivery_lat+','+or.delivery_lng : null;
+  return '<div style="text-align:left">'
+    + '<p><b>👤 A nombre de:</b> '+esc(or.passenger_name||or.customer_name||'Cliente')+'</p>'
+    + '<p><b>📍 Colonia:</b> '+esc(or.delivery_zone||'—')+'</p>'
+    + '<p><b>🏠 Referencia:</b> '+esc(or.delivery_address||'—')+'</p>'
+    + (or.note ? '<p><b>📝 Nota:</b> '+esc(or.note)+'</p>' : '')
+    + '<p><b>🛍️ Pedido:</b> '+items.map(i=>esc(i.name)+' × '+i.qty).join(', ')+'</p>'
+    + '<p><b>💵 Cobrar al entregar: '+fmt$(bizOrderCollect(or))+'</b> '+(or.payment_method==='transferencia'?'(productos por transferencia; solo el envío en efectivo)':'(efectivo al recibir)')+'</p>'
+    + '<div class="btnrow">'
+    + (ten.length===10 ? '<a class="btn small" href="tel:+52'+ten+'">📞 Llamar</a><a class="btn small" style="background:#25D366;color:#fff" href="https://wa.me/52'+ten+'" target="_blank">💬 WhatsApp</a>' : '')
+    + (maps ? '<a class="btn small" href="'+maps+'" target="_blank">🧭 Abrir en Maps</a>' : '')
+    + '<a class="btn small" style="background:#25D366;color:#fff" href="'+bizDeliveryShareLink(or)+'" target="_blank">📲 Compartir entrega por WhatsApp</a>'
+    + '</div></div>';
+}
+function bizDeliverySheet(oid){
+  const or=(bizOwnerOrders||[]).find(x=>x.id===oid); if(!or) return;
+  openDialog('<h3>📍 Datos de entrega</h3>'+bizDeliverySheetHtml(or)
+    + '<p class="muted mt">Estos datos quedan aquí en Pedidos aunque lo mandes por tu cuenta.</p>'
+    + '<button class="btn ghost" onclick="closeDialog()">Cerrar</button>');
+}
 function bizOwnDeliveryAsk(oid){
-  if(confirm('¿Enviar este pedido por tu cuenta con tu chofer de confianza? El pedido quedará concluido en SanFerGo y se dejará de buscar chofer.')) bizSetOrder(oid, 'entregado_por_negocio');
+  const or=(bizOwnerOrders||[]).find(x=>x.id===oid);
+  openDialog('<h3>🛺 Enviarlo por mi cuenta</h3>'
+    + (or ? bizDeliverySheetHtml(or) : '')
+    + '<p class="muted mt">Al confirmar se deja de buscar chofer en SanFerGo y el pedido queda concluido aquí, pero los datos de entrega siguen visibles en Pedidos con el botón “Ver datos de entrega”.</p>'
+    + '<div class="btnrow"><button class="btn" onclick="closeDialog();bizSetOrder('+oid+',\'entregado_por_negocio\')">Sí, lo mando por mi cuenta</button><button class="btn ghost" onclick="closeDialog()">Cancelar</button></div>');
+}
+async function bizGroupOrders(){
+  const ids=[...document.querySelectorAll('.biz-group-check:checked')].map(x=>parseInt(x.value,10));
+  if(ids.length<2) return toast('Marca al menos 2 pedidos aceptados para mandarlos juntos.');
+  try{
+    const r=await api('/api/group-orders',{token:store.token,order_ids:ids});
+    toast('📦 '+ids.length+' pedidos agrupados: un solo chofer, cobrar '+fmt$(r.collect_total)+' en total.');
+    renderBizManage();
+  }catch(e){ toast(e.message); }
 }
 let bizPrepSel = 30;
 function bizAcceptAsk(oid){
