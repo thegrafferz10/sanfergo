@@ -779,7 +779,7 @@ textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px s
 <script src="maplibre-gl.js"></script>
 <script>
 /* ===== SanFerGo público — lógica del cliente (estado 2026-11-22, v1.4.13) ===== */
-const APP_VERSION = '1.10.49'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
+const APP_VERSION = '1.10.50'; // única fuente de la versión en el cliente: el pie de inicio la muestra y /api/health la confirma
 
 // v1.10.16 (usuario 2026-12-11 22:56): acceso directo en la pantalla
 // de inicio, SOLO web y SOLO en el panel de administrador (para
@@ -4189,7 +4189,7 @@ function groupStopsHtml(r){
     + stops.map(x=>'<div style="margin-top:8px;border-top:1px solid #bbf7d0;padding-top:8px"><b>Parada '+x.stop+': '+esc(x.customer_name)+'</b>'
       + '<div class="muted">'+esc(x.zone||'')+' · '+esc(x.address||'')+'</div>'
       + '<div>'+x.items.map(i=>i.qty+'× '+esc(i.name)).join(', ')+'</div>'
-      + '<div><b>Cobrar '+fmt$(x.collect)+'</b> · total '+fmt$(x.total)+' (envío '+fmt$(x.delivery_fee)+')</div>'
+      + '<div><b>Cobrar '+fmt$(x.collect)+'</b> · total '+fmt$(x.total)+(x.free_delivery ? ' · 🚚 envío gratis, el negocio te paga '+fmt$(x.business_pays_delivery||x.delivery_fee) : ' (envío '+fmt$(x.delivery_fee)+')')+'</div>'
       + (['comprado','en_viaje'].includes(r.trip_stage) ? '<button class="btn small" onclick="groupOrderDelivered('+r.id+','+x.order_id+')">✅ Entregué la parada '+x.stop+'</button>' : '')
       + '</div>').join('')
     + '</div>';
@@ -7947,6 +7947,27 @@ async function adminToggleBizPromo(id, enabled){
     renderAdminStores();
   } catch(e){ toast(e.message); }
 }
+// v1.10.50: colaboración envío gratis en Administrar negocios.
+function adminBizFreeDeliveryHtml(b){
+  if(b.type!=='entrega' && b.type!=='catalogo') return '';
+  const until = b.free_delivery_until ? new Date(b.free_delivery_until) : null;
+  const active = !!b.free_delivery;
+  const expired = !active && until && until <= new Date();
+  const statusTxt = active ? 'Activa hasta el '+until.toLocaleDateString('es-MX') : (expired ? 'Vencida el '+until.toLocaleDateString('es-MX') : 'Inactiva');
+  return '<div class="card" style="background:#f0fdf4;border:1px solid #16a34a;margin-top:8px;padding:10px 12px">'
+    + '<b>🚚 Colaboración envío gratis</b>'
+    + '<div class="muted">'+statusTxt+' · dura un mes · el cliente paga $0 de envío y el negocio le paga el envío por distancia al chofer</div>'
+    + '<button class="btn small" style="margin-top:8px" onclick="adminToggleBizFreeDelivery('+b.id+', '+(active?'false':'true')+')">'+(active?'Desactivar':'Activar')+'</button></div>';
+}
+async function adminToggleBizFreeDelivery(id, enabled){
+  try {
+    const j = await api('/api/admin/set-business-free-delivery', { token: store.token, business_id: id, enabled });
+    const until = j.business && j.business.free_delivery_until ? new Date(j.business.free_delivery_until) : null;
+    toast(enabled ? 'Envío gratis activado por un mes'+(until ? ' · activo hasta el '+until.toLocaleDateString('es-MX') : '')+'. El negocio le paga el envío al chofer.' : 'Envío gratis desactivado. Los pedidos ya hechos conservan su envío gratis.');
+    adminCacheClear('businesses'); adminCacheClearPrefix('biz-catalog-');
+    renderAdminStores();
+  } catch(e){ toast(e.message); }
+}
 function paintAdminDrivers(){
   const box = $('#admin-list'); if(!box) return;
   if(adminIdx >= adminDrivers.length) adminIdx = 0;
@@ -8619,6 +8640,7 @@ async function renderAdminStores(){
           + '<div class="btnrow"><button class="btn small" onclick="adminViewBizCatalog('+b.id+')">Ver catálogo</button>'
           + '<button class="btn amber small" onclick="adminActivateBizPremium('+b.id+')">'+(b.is_premium?'Renovar Premium · $100/mes':'Activar Premium · $100/mes')+'</button></div>'
           + (typeof adminBizPromoHtml==='function' ? adminBizPromoHtml(b) : '') // v1.10.4: promo cita $30 (un mes)
+          + (typeof adminBizFreeDeliveryHtml==='function' ? adminBizFreeDeliveryHtml(b) : '') // v1.10.50 envío gratis
           + '<div class="btnrow"><button class="btn ghost small" onclick="adminSuspendBusiness('+b.id+')">'+(b.status==='suspendido'?'Reactivar':'Suspender')+'</button>'
           + '<button class="btn danger small" onclick="adminDeleteBusiness('+b.id+', \''+esc(b.name).replace(/'/g,"")+'\')">Eliminar</button></div></div>').join('')
           + '<p class="muted center mt">Mostrando '+shown.length+' de '+list.length+' negocio(s)</p>'
@@ -9176,6 +9198,7 @@ function bizMiniBizCard(b){
     + (b.photo?'<img src="'+b.photo+'" alt="">':'<div style="height:110px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:24px">🏪</div>')
     + '<div class="inf"><div class="nm">'+esc(b.name)+'</div>'
     + (b.is_premium ? '<div class="sub">★ Premium · Verificado</div>' : '')
+    + (b.free_delivery ? '<div class="sub" style="color:#16a34a;font-weight:800">🚚 Envío gratis</div>' : '')
     + '<div class="chiprow">'
     + (b.category ? '<span class="chip">'+esc(b.category)+'</span>' : '')
     + '<span class="chip '+(b.open?'':'red')+'">'+(b.open?'ABIERTO':'CERRADO')+'</span></div>'
@@ -9243,6 +9266,7 @@ function renderBizFeed(){
         + ((b.photo||b.logo)?'<img src="'+(b.photo||b.logo)+'" alt="">':'<div style="height:96px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:24px">🏪</div>')
         + '<div class="inf"><div class="nm">'+esc(b.name)+'</div>'
         + (b.is_premium ? '<div class="bz">★ Premium · Verificado</div>' : '')
+        + (b.free_delivery ? '<div class="bz" style="color:#16a34a;font-weight:800">🚚 Envío gratis</div>' : '')
         + '<div class="bz">'+esc(b.category||'')+(b.category?' · ':'')+(b.open?'ABIERTO':'CERRADO')+'</div></div></div>').join('')
       + '</div>';
   }
@@ -9776,6 +9800,11 @@ function paintBizDetail(b){
     }
     // (v1.6.4) La publicidad horizontal aprobada sale como banner dentro
     // del propio perfil, entre el contacto y "Sus productos" (gratis).
+    if(b.free_delivery){
+      html += isOwner
+        ? '<div class="card" style="background:#f0fdf4;border:1px solid #16a34a"><b>🚚 Envío gratis activo en tu negocio</b><p class="muted mt">Tus clientes pagan $0 de envío al pedir por la app y tú le pagas el envío por distancia al chofer.'+(b.free_delivery_until ? ' Activo hasta el '+new Date(b.free_delivery_until).toLocaleDateString('es-MX')+'.' : '')+'</p></div>'
+        : '<div class="card" style="background:#f0fdf4;border:1px solid #16a34a"><b>🚚 ¡Envío gratis!</b><p class="muted mt">Pide por la app y no pagas envío: lo cubre el negocio.</p></div>';
+    }
     if(b.approved_ad_banner) html += bizOwnAdBannerHtml(b.approved_ad_banner);
     if(!isOwner && bizCanOrder(b)) html += '<div id="biz-active-order"></div>';
     if(isOwner && bizCanOrder(b)) html += '<div id="biz-owner-active-orders"></div>'; // v1.10.49 tarjeta pedidos en curso (dueña)
@@ -10639,6 +10668,7 @@ function bizStyledHeaderTopHtml(b, isOwner, isMine){
     + '<div style="font-size:14px">'+r.stars+' <b>Nuevo</b> · <span class="muted">Sin reseñas</span></div>'
     + '<div style="margin-top:2px;font-size:14px;color:#4b5563">'+(r.meta?r.meta+' · ':'')+r.open+editHorario+'</div>'
     + (b.is_premium ? '<div style="margin-top:8px"><span class="chip amber">★ PREMIUM · VERIFICADO</span></div>' : '')
+    + (b.free_delivery ? '<div style="margin-top:8px"><span class="chip" style="background:#dcfce7;color:#14532d">🚚 ENVÍO GRATIS</span></div>' : '')
     + (b.owner_streak_frame ? '<div style="margin-top:8px"><span class="chip">🖼️ Marco '+esc(b.owner_streak_frame)+' de racha</span></div>' : '')
     + '</div>';
 }
@@ -12192,10 +12222,10 @@ async function bizOrderQuote(){
   w.zone = nearestZoneName({ lat:w.lat, lng:w.lng }) || 'Tu zona';
   try {
     const j = await api('/api/order-delivery-quote', { business_id:b.id, delivery_lat:w.lat, delivery_lng:w.lng });
-    w.fee = j.delivery_fee; w.km = j.delivery_km;
+    w.fee = j.delivery_fee; w.km = j.delivery_km; w.freeDelivery = !!j.free_delivery; w.driverFee = j.driver_delivery_fee;
   } catch(e){
-    if(b.lat!=null && b.lng!=null){ w.km = Math.max(0.8, havKm(b.lat,b.lng,w.lat,w.lng)*1.35); w.fee = suggestedPrice(w.km); }
-    else { w.km = null; w.fee = (b.delivery_fee!=null?b.delivery_fee:20); }
+    if(b.lat!=null && b.lng!=null){ w.km = Math.max(0.8, havKm(b.lat,b.lng,w.lat,w.lng)*1.35); w.driverFee = suggestedPrice(w.km); w.freeDelivery = !!b.free_delivery; w.fee = b.free_delivery ? 0 : w.driverFee; }
+    else { w.km = null; w.fee = b.free_delivery ? 0 : (b.delivery_fee!=null?b.delivery_fee:20); w.freeDelivery = !!b.free_delivery; }
   }
 }
 async function bizOrderUseGps(){
@@ -12241,7 +12271,7 @@ function bizOrderQuoteHtml(){
   if(w.lat==null) return '<p class="muted">Toca “Usar mi ubicación” o mueve el pin para calcular tu envío.</p>';
   return '<div class="kv"><span>Zona</span><b>'+esc(w.zone||'Tu zona')+'</b></div>'
     + (w.km!=null ? '<div class="kv"><span>Distancia desde el negocio</span><b>'+Number(w.km).toFixed(1)+' km</b></div>' : '')
-    + '<div class="kv"><span>Envío</span><b>'+fmt$(w.fee||0)+'</b></div>';
+    + '<div class="kv"><span>Envío</span><b>'+(w.freeDelivery ? '🚚 Gratis' : fmt$(w.fee||0))+'</b></div>';
 }
 function bizOrderWizGo(step){
   bizOrderWizSaveInputs();
@@ -12283,10 +12313,10 @@ function bizOrderWizHtml(b, t){
     const rows = t.lines.map(l=>'<div class="kv"><span>'+esc(l.p.name)+' × '+l.qty+'</span><b>'+fmt$(l.line)+'</b></div>').join('');
     return bizOrderWizHead(2,'Tu pedido') + '<div class="card white"><h3>Resumen de tu pedido</h3>' + rows
       + '<div class="kv"><span>Productos</span><b>'+fmt$(t.sub)+'</b></div>'
-      + '<div class="kv"><span>Envío zona '+esc(w.zone||'')+'</span><b>'+fmt$(w.fee||0)+'</b></div>'
+      + '<div class="kv"><span>Envío zona '+esc(w.zone||'')+'</span><b>'+(w.freeDelivery ? '🚚 Gratis' : fmt$(w.fee||0))+'</b></div>'
       + '<div class="kv"><span>Total</span><b>'+fmt$(t.sub+(w.fee||0))+'</b></div></div>';
   }
-  const cred = promoCreditAvailable();
+  const cred = w.freeDelivery ? null : promoCreditAvailable();
   const disc = (cred && w.usePromo !== false) ? promoDiscountFor(w.fee||0, cred) : 0;
   const total = t.sub + (w.fee||0) - disc;
   const opt = (val, title, desc) => '<button type="button" onclick="bizOrderWiz.pay=\''+val+'\';renderBizDetailCartOnly()" style="width:100%;text-align:left;border:2px solid '+(w.pay===val?'#0f7a3d':'#e5e7eb')+';background:'+(w.pay===val?'#e8f5ee':'#fff')+';border-radius:14px;padding:14px;margin-top:10px;cursor:pointer"><b>'+(w.pay===val?'● ':'○ ')+title+'</b><br><span class="muted">'+desc+'</span></button>';
@@ -12295,7 +12325,7 @@ function bizOrderWizHtml(b, t){
   return bizOrderWizHead(3,'Pago')
     + '<h3>Método de pago</h3>'
     + opt('efectivo','Efectivo al recibir','El chofer lleva '+fmt$(t.sub)+' para pagar al negocio y tú le pagas '+fmt$(total)+' en total al recibir.')
-    + opt('transferencia','Transferencia','Pagas los productos con transferencia directo al negocio; el chofer no lleva dinero y solo le pagas el envío '+fmt$(w.fee||0)+' en efectivo.')
+    + opt('transferencia','Transferencia', w.freeDelivery ? 'Pagas los productos con transferencia directo al negocio; el envío es gratis, no le pagas nada al chofer.' : 'Pagas los productos con transferencia directo al negocio; el chofer no lleva dinero y solo le pagas el envío '+fmt$(w.fee||0)+' en efectivo.')
     + (w.pay==='transferencia'
       ? (b.bank_clabe
         ? '<button type="button" class="btn ghost" style="margin-top:10px" onclick="bizOrderWiz.showBank=!bizOrderWiz.showBank;renderBizDetailCartOnly()">'+(w.showBank?'Ocultar datos':'Ver datos para transferir')+'</button>'
@@ -12309,7 +12339,7 @@ function bizOrderWizHtml(b, t){
 // del paso se desplaza detras (sticky bottom).
 function bizOrderWizFooter(b, t){
   const w = bizOrderWiz; if(!w) return '';
-  const credF = promoCreditAvailable(); const discF = (credF && w.usePromo !== false) ? promoDiscountFor(w.fee||0, credF) : 0;
+  const credF = w.freeDelivery ? null : promoCreditAvailable(); const discF = (credF && w.usePromo !== false) ? promoDiscountFor(w.fee||0, credF) : 0;
   const total = t.sub + (w.fee||0) - discF;
   if(w.step===1) return '<button type="button" class="btn" style="margin:0" onclick="bizOrderWizGo(2)">Continuar</button>';
   if(w.step===2) return '<button type="button" class="btn" style="margin:0" onclick="bizOrderWizGo(3)">Continuar</button>'
@@ -12349,7 +12379,7 @@ function renderBizCart(b){
     + '<b style="min-width:56px;text-align:right">' + fmt$(l.line) + '</b>'
     + '<button class="btn ghost small" style="width:auto;margin:0" onclick="bizCartDel(' + l.p.id + ')">Quitar</button></span></div>').join('');
   const totals = '<div class="kv"><span>Productos (para ' + esc(b.name) + ')</span><b>' + fmt$(t.sub) + '</b></div>'
-    + '<div class="kv"><span>Envío</span><b>Por calcular según tu zona</b></div>';
+    + '<div class="kv"><span>Envío</span><b>'+(b.free_delivery ? '🚚 Gratis' : 'Por calcular según tu zona')+'</b></div>';
   const body = bizOrderShow
     ? bizOrderWizHtml(b, t)
     : rows + totals
@@ -12385,7 +12415,7 @@ async function bizOrder(bid){
     await api('/api/create-order', { token: store.token, business_id: bid, items,
       customer_name: w.name.trim(), customer_phone: w.phone.trim(), delivery_zone: w.zone || '',
       delivery_address: w.ref || '', delivery_lat: w.lat, delivery_lng: w.lng,
-      payment_method: w.pay || 'efectivo', note: w.note || '', use_promo_credit: !!(promoCreditAvailable() && w.usePromo !== false), promo_credit_id: (promoCreditAvailable() && w.usePromo !== false) ? promoCreditAvailable().id : undefined });
+      payment_method: w.pay || 'efectivo', note: w.note || '', use_promo_credit: !!(!w.freeDelivery && promoCreditAvailable() && w.usePromo !== false), promo_credit_id: (!w.freeDelivery && promoCreditAvailable() && w.usePromo !== false) ? promoCreditAvailable().id : undefined });
     bizCart = {}; bizCartSave(); refreshPromoCredits(); bizOrderShow = false; bizCartSheet = false; bizOrderWiz = null; bizOrderDone = true;
     renderBizDetail(true);
   } catch(e){ toast(e.message); }
@@ -13022,7 +13052,7 @@ async function renderBizManage(){
             + (or.group_id ? '<div class="mt" style="background:#dcfce7;border-radius:10px;padding:8px 10px"><b>📦 Envío agrupado · parada '+(or.group_stop||'')+'</b> — un solo chofer lleva los pedidos juntos.</div>' : '')
             + '<b>'+esc(or.customer_name||or.passenger_name||'')+' · '+fmt$(or.total)+'</b>'
             + '<div class="muted">'+items.map(i=>esc(i.name)+' × '+i.qty+' · '+fmt$(i.price||0)).join(', ')+'</div>'
-            + '<div class="muted">Productos '+fmt$(or.products_total)+' + envío '+fmt$(or.delivery_fee)+' · Entrega en '+esc(or.delivery_zone||'')+' · '+esc(or.delivery_address||'')+' · Pago: '+esc(bizOrderPayShort(or.payment_method||'efectivo'))+'</div>'
+            +  '<div class="muted">Productos '+fmt$(or.products_total)+(or.free_delivery ? ' · 🚚 Envío gratis para el cliente: tú le pagas '+fmt$(or.business_pays_delivery||or.delivery_fee)+' al chofer' : ' + envío '+fmt$(or.delivery_fee))+' · Entrega en '+esc(or.delivery_zone||'')+' · '+esc(or.delivery_address||'')+' · Pago: '+esc(bizOrderPayShort(or.payment_method||'efectivo'))+'</div>'
             + (or.note ? '<div class="muted">Nota: '+esc(or.note)+'</div>' : '')
             + '<div class="muted">Estado: <b>'+esc(bizOrderStatusText(or))+'</b> · '+fmtDateTime(or.created_at)+'</div>'
             + bizOrderEta(or)
@@ -13319,7 +13349,7 @@ function bizRejectApptSend(id){
   const reason = (custom && custom.value.trim()) || (sel ? sel.value : 'Fecha no disponible');
   closeDialog(); bizConfirmAppt(id, 'rechazar', reason);
 }
-function bizOrderCollect(or){ return or.payment_method==='transferencia' ? Math.max(0,(or.delivery_fee||0)-(or.promo_discount||0)) : or.total; }
+function bizOrderCollect(or){ return or.payment_method==='transferencia' ? (or.free_delivery ? 0 : Math.max(0,(or.delivery_fee||0)-(or.promo_discount||0))) : or.total; }
 
 function bizDeliveryShareText(or){
   let items=[]; try{ items=JSON.parse(or.items_json||'[]'); }catch(e){}
@@ -13329,7 +13359,7 @@ function bizDeliveryShareText(or){
     +'\n📍 Colonia: '+(or.delivery_zone||'—')+'\n🏠 Referencia: '+(or.delivery_address||'—')
     +(or.note?'\n📝 Nota: '+or.note:'')
     +'\n🛍️ Pedido: '+items.map(i=>i.name+' × '+i.qty).join(', ')
-    +'\n💵 Cobrar al entregar: '+fmt$(bizOrderCollect(or))
+    +'\n💵 Cobrar al entregar: '+fmt$(bizOrderCollect(or))+(or.free_delivery?'\n🚚 Envío gratis para el cliente: el negocio paga '+fmt$(or.business_pays_delivery||or.delivery_fee)+' al chofer':'')
     +(maps?'\n🧭 Ubicación: '+maps:'');
 }
 function bizDeliveryShareLink(or){ return 'https://wa.me/?text='+encodeURIComponent(bizDeliveryShareText(or)); }
@@ -13351,7 +13381,7 @@ function bizDeliverySheetHtml(or){
     + '<p><b>🏠 Referencia:</b> '+esc(or.delivery_address||'—')+'</p>'
     + (or.note ? '<p><b>📝 Nota:</b> '+esc(or.note)+'</p>' : '')
     + '<p><b>🛍️ Pedido:</b> '+items.map(i=>esc(i.name)+' × '+i.qty).join(', ')+'</p>'
-    + '<p><b>💵 Cobrar al entregar: '+fmt$(bizOrderCollect(or))+'</b> '+(or.payment_method==='transferencia'?'(productos por transferencia; solo el envío en efectivo)':'(efectivo al recibir)')+'</p>'
+    + '<p><b>💵 Cobrar al entregar: '+fmt$(bizOrderCollect(or))+'</b> '+(or.free_delivery?'(🚚 envío gratis para el cliente; el negocio paga '+fmt$(or.business_pays_delivery||or.delivery_fee)+' al chofer)':or.payment_method==='transferencia'?'(productos por transferencia; solo el envío en efectivo)':'(efectivo al recibir)')+'</p>'
     + '<div class="btnrow">'
     + (ten.length===10 ? '<a class="btn small" href="tel:+52'+ten+'">📞 Llamar</a><a class="btn small" style="background:#25D366;color:#fff" href="https://wa.me/52'+ten+'" target="_blank">💬 WhatsApp</a>' : '')
     + (maps ? '<a class="btn small" href="'+maps+'" target="_blank">🧭 Abrir en Maps</a>' : '')
@@ -13501,7 +13531,7 @@ function bizOrderCard(o){
     + (o.counter_offer_id ? '<div class="mt" style="background:#fef3c7;border:1px solid #f59e0b;border-radius:12px;padding:10px 12px"><b>🛺 '+esc(o.counter_driver||'Un chofer')+' contraoferta el envío en '+fmt$(o.counter_price)+'</b><div class="muted">Era '+fmt$(o.delivery_fee)+'. Si aceptas, tu total cambia.</div><div class="btnrow"><button class="btn small" onclick="bizOrderCounter('+o.request_id+','+o.counter_offer_id+',\'acepta\')">Aceptar '+fmt$(o.counter_price)+'</button><button class="btn ghost small" onclick="bizOrderCounter('+o.request_id+','+o.counter_offer_id+',\'rechaza\')">Rechazar</button></div></div>' : '')
     + '<div class="mt">'+items.map(i=>esc(i.name)+' × '+i.qty+' · '+fmt$((i.price||0)*i.qty)).join('<br>')+'</div>'
     + '<div class="kv"><span>Productos (para el negocio)</span><b>'+fmt$(o.products_total)+'</b></div>'
-    + '<div class="kv"><span>Envío (para el mototaxista)</span><b>'+fmt$(o.delivery_fee)+'</b></div>'
+    + '<div class="kv"><span>Envío</span><b>'+(o.free_delivery ? '🚚 Gratis (lo paga el negocio)' : fmt$(o.delivery_fee)+' (para el mototaxista)')+'</b></div>'
     + '<div class="kv"><span>Total</span><b>'+fmt$(o.total)+'</b></div>'
     + '<div class="muted">Entrega en '+esc(o.delivery_zone||'')+' · '+esc(o.delivery_address||'')+' · Pagas con '+bizOrderPayShort(o.payment_method)+'.</div>'
     + (o.payment_method==='transferencia' ? bizBankHtml(o.business_bank_name, o.business_bank_clabe, o.business_bank_holder, o.products_total, o.business_whatsapp) : '')
