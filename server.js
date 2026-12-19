@@ -586,6 +586,10 @@ addCol('accounts', 'status', "TEXT DEFAULT 'activo'"); // v1.4.30: 'activo' | 's
 addCol('accounts', 'suspend_reason', 'TEXT'); // v1.4.30: motivo de la suspensión (opcional); se borra al reactivar
 addCol('businesses', 'promo_cita_30', 'INTEGER DEFAULT 0'); // v1.10.4: promo cita $30 en este negocio (la prende el admin, dura UN MES)
 addCol('businesses', 'promo_cita_30_until', 'TEXT'); // v1.10.4: hasta cuándo dura la promo (activación + 30 días); vencida ya no otorga créditos nuevos
+addCol('businesses', 'free_delivery', 'INTEGER DEFAULT 0'); // v1.10.50: colaboración envío gratis (la prende el admin, dura UN MES)
+addCol('businesses', 'free_delivery_until', 'TEXT'); // v1.10.50: vigencia de la colaboración envío gratis
+addCol('business_orders', 'free_delivery', 'INTEGER DEFAULT 0'); // v1.10.50: pedido con envío gratis para el cliente
+addCol('business_orders', 'business_pays_delivery', 'REAL DEFAULT 0'); // v1.10.50: lo que el negocio le paga al chofer por el envío
 addCol('requests', 'promo_credit_id', 'INTEGER'); // v1.10.4: crédito de promo cita apartado/usado en este servicio
 addCol('requests', 'promo_discount', 'REAL'); // v1.10.4: lo que cubre SanFerGo (min($30, precio))
 addCol('requests', 'client_pays', 'REAL'); // v1.10.4: lo que paga el cliente (precio - descuento; el sobrante NO se guarda)
@@ -1188,6 +1192,14 @@ const PROMO_CITA_DAYS = 30; // la promo dura UN MES desde que el admin la activa
 function bizPromoActive(b) {
   return !!(b && b.promo_cita_30 && b.promo_cita_30_until && new Date(b.promo_cita_30_until) > new Date());
 }
+// v1.10.50: colaboración envío gratis (comida/entrega y catálogo).
+// El admin la prende por negocio por UN MES, igual que la promo cita.
+// Cliente paga $0 de envío; el chofer gana el envío por distancia y
+// se lo paga el NEGOCIO (business_pays_delivery en cada pedido).
+const FREE_DELIVERY_DAYS = 30;
+function bizFreeDeliveryActive(b) {
+  return !!(b && (b.type === 'entrega' || b.type === 'catalogo') && b.free_delivery && b.free_delivery_until && new Date(b.free_delivery_until) > new Date());
+}
 function promoStatsForBusiness(bid) {
   const rows = db.prepare(`SELECT status, COUNT(*) c FROM promo_credits WHERE business_id=? GROUP BY status`).all(bid);
   const by = {}; for (const r of rows) by[r.status] = r.c;
@@ -1535,7 +1547,7 @@ function publicBusiness(b) {
   // del logo cuadrado del negocio (web y app) sin exponer su cuenta.
   let ownerStreakFrame = null;
   try { const oa = b.owner_account_id ? db.prepare('SELECT streak_frame FROM accounts WHERE id=?').get(b.owner_account_id) : null; ownerStreakFrame = oa ? (oa.streak_frame || null) : null; } catch(e) {}
-  return { ...bizRow, owner_streak_frame: ownerStreakFrame, default_section_label: b.default_section_label || null, promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
+  return { ...bizRow, owner_streak_frame: ownerStreakFrame, default_section_label: b.default_section_label || null, promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null, free_delivery: bizFreeDeliveryActive(b) ? 1 : 0, free_delivery_until: b.free_delivery_until || null, latitude: b.lat != null ? b.lat : null, longitude: b.lng != null ? b.lng : null,
     open: effectiveOpen, open_manual: effectiveOpen, is_premium: premium ? 1 : 0,
     premium_badge: premium ? '★ Premium · Verificado' : null,
     products: businessProducts(b.id), services: businessServices(b.id),
@@ -1675,7 +1687,7 @@ const ADMIN_BUSINESS_COLS = `b.id, b.owner_account_id, b.name, b.type, b.descrip
   (SELECT notified_at FROM admin_business_wa_notices n WHERE n.business_id=b.id) AS owner_wa_notice_at,
   b.status, b.open, b.open_manual_at, b.category, b.colony, b.schedule, b.delivery_fee,
   b.views, b.premium_until, b.created_at, b.style, b.accent_color, b.lat, b.lng, b.default_section_label,
-  b.promo_cita_30, b.promo_cita_30_until,
+  b.promo_cita_30, b.promo_cita_30_until, b.free_delivery, b.free_delivery_until,
   (b.photo IS NOT NULL AND b.photo <> '') AS has_photo,
   (b.logo IS NOT NULL AND b.logo <> '') AS has_logo,
   (SELECT COUNT(*) FROM business_follows bf WHERE bf.business_id=b.id) AS followers,
@@ -1717,6 +1729,7 @@ function publicBusinessAdminLight(b, extras) {
     open: effectiveOpen, open_manual: effectiveOpen,
     is_premium: premium ? 1 : 0, premium_badge: premium ? '★ Premium · Verificado' : null,
     promo_cita_30: bizPromoActive(b) ? 1 : 0, promo_cita_30_until: b.promo_cita_30_until || null,
+    free_delivery: bizFreeDeliveryActive(b) ? 1 : 0, free_delivery_until: b.free_delivery_until || null,
     followers: b.followers || 0, likes: b.likes || 0,
     collections: ex.collections || [],
     products_count: b.products_count || 0, services_count: b.services_count || 0,
@@ -2250,7 +2263,7 @@ async function api(req, res, pathname) {
     }
   } catch (e) { /* si falla, la subida y el filtro app-wide lo cubren */ }
 
-  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.49' });
+  if (pathname === '/api/health') return send(res, 200, { ok: true, app: 'SanFerGo', version: '1.10.50' });
   // Config pública para el cliente (v1.4.17): el client ID de Google es un
   // identificador público (no un secreto) y emailCode dice si el código por
   // correo está activado; el cliente esconde o muestra cada opción según esto.
@@ -3727,6 +3740,21 @@ async function api(req, res, pathname) {
     db.prepare('UPDATE businesses SET promo_cita_30=?, promo_cita_30_until=? WHERE id=?').run(enabled ? 1 : 0, until, b.id);
     return send(res, 200, { ok: true, business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id)), promo_stats: promoStatsForBusiness(b.id) });
   }
+  // v1.10.50: el admin prende/apaga la colaboración envío gratis de
+  // un negocio de comida/entrega o catálogo (un mes, como la cita).
+  // Apagarla no cambia pedidos ya hechos: conservan su envío gratis.
+  if (pathname === '/api/admin/set-business-free-delivery') {
+    const a = accountFromToken(body.token);
+    if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
+    if (!validId(body.business_id)) return badId(res);
+    const b = db.prepare('SELECT * FROM businesses WHERE id=?').get(body.business_id);
+    if (!b) return send(res, 404, { ok: false, error: 'Negocio no encontrado.' });
+    if (b.type !== 'entrega' && b.type !== 'catalogo') return send(res, 400, { ok: false, error: 'La colaboración de envío gratis es solo para negocios de comida/entrega o catálogo.' });
+    const enabled = body.enabled === true || body.enabled === 1 || body.enabled === '1';
+    const until = enabled ? new Date(Date.now() + FREE_DELIVERY_DAYS * 24 * 3600 * 1000).toISOString() : null;
+    db.prepare('UPDATE businesses SET free_delivery=?, free_delivery_until=? WHERE id=?').run(enabled ? 1 : 0, until, b.id);
+    return send(res, 200, { ok: true, business: publicBusiness(db.prepare('SELECT * FROM businesses WHERE id=?').get(b.id)) });
+  }
   if (pathname === '/api/approve-business') {
     const a = accountFromToken(body.token);
     if (!a || a.role !== 'admin') return send(res, 403, { ok: false, error: 'Solo el administrador de SanFerGo puede hacer esto.' });
@@ -4447,7 +4475,7 @@ async function api(req, res, pathname) {
     if (!b || b.status !== 'activo') return send(res, 404, { ok: false, error: 'Negocio no encontrado o no activo.' });
     if (!bizHasPin(b)) { notifyOwnerNoLocation(b); return send(res, 400, { ok: false, error: NO_LOCATION_ERROR, code: 'no_location' }); }
     const q = orderDeliveryQuote(b, body.delivery_lat, body.delivery_lng);
-    return send(res, 200, { ok: true, delivery_fee: q.fee, delivery_km: q.km, by_distance: q.byDistance });
+    const freeDel = bizFreeDeliveryActive(b); return send(res, 200, { ok: true, delivery_fee: freeDel ? 0 : q.fee, driver_delivery_fee: q.fee, free_delivery: freeDel ? 1 : 0, delivery_km: q.km, by_distance: q.byDistance });
   }
   // v1.10.27: despacho a choferes como mandado (Enviar) cuando el
   // negocio ACEPTA/prepara. Efectivo: chofer LLEVA $productos para
@@ -4471,10 +4499,10 @@ async function api(req, res, pathname) {
       o.delivery_zone || null, o.delivery_address || null, o.delivery_lat, o.delivery_lng,
       o.delivery_km, o.delivery_km ? Math.max(3, Math.round(o.delivery_km * 3.5)) : 10, o.delivery_fee,
       efectivo ? 'efectivo' : 'transferencia',
-      'Pedido ' + b.name + ': ' + descItems + (o.note ? ' · Nota: ' + o.note : ''),
+      'Pedido ' + b.name + ': ' + descItems + (o.note ? ' · Nota: ' + o.note : '') + (o.free_delivery ? ' · 🚚 ENVÍO GRATIS para el cliente: el negocio te paga el envío de $' + o.delivery_fee : ''),
       o.passenger_phone || null, o.passenger_name || null,
       efectivo ? 'por_pagar' : 'pagado', efectivo ? o.products_total : 0,
-      o.items_json, efectivo ? o.total : Math.max(0, o.delivery_fee - (o.promo_discount || 0)), o.id);
+      o.items_json, efectivo ? o.total : (o.free_delivery ? 0 : Math.max(0, o.delivery_fee - (o.promo_discount || 0))), o.id);
     db.prepare('UPDATE business_orders SET request_id=? WHERE id=?').run(ins.lastInsertRowid, o.id);
     notifyDriversNewRequest(db.prepare('SELECT * FROM requests WHERE id=?').get(ins.lastInsertRowid), '🛍️ Nuevo pedido de ' + b.name); // v1.10.37
     if (o.promo_credit_id) {
@@ -4514,13 +4542,13 @@ async function api(req, res, pathname) {
         zone:o.delivery_zone||'', address:o.delivery_address||'', lat:o.delivery_lat, lng:o.delivery_lng,
         items:items.map(x=>({name:x.name,qty:x.qty,price:x.price})), products_total:o.products_total,
         delivery_fee:o.delivery_fee, total:o.total, payment_method:o.payment_method||'efectivo',
-        collect: o.payment_method==='transferencia' ? Math.max(0,o.delivery_fee-(o.promo_discount||0)) : o.total, status:o.status };
+        collect: o.payment_method==='transferencia' ? (o.free_delivery ? 0 : Math.max(0,o.delivery_fee-(o.promo_discount||0))) : o.total, free_delivery:o.free_delivery?1:0, business_pays_delivery:o.business_pays_delivery||0, status:o.status };
     });
     const feeSum = stops.reduce((n,x)=>n+(x.delivery_fee||0),0);
     const collectSum = stops.reduce((n,x)=>n+(x.collect||0),0);
     const cashProducts = orders.filter(o=>o.payment_method!=='transferencia').reduce((n,o)=>n+(o.products_total||0),0);
     const desc = '📦 ENVÍO AGRUPADO de '+b.name+' · '+stops.length+' pedidos en un solo viaje. Recoge todo en el negocio y entrega en orden: '
-      + stops.map(x=>'PARADA '+x.stop+': '+x.customer_name+' ('+(x.zone||'')+' · '+(x.address||'')+') — '+x.items.map(i=>i.qty+'× '+i.name).join(', ')+' — cobrar $'+x.collect).join('  |  ');
+      + stops.map(x=>'PARADA '+x.stop+': '+x.customer_name+' ('+(x.zone||'')+' · '+(x.address||'')+') — '+x.items.map(i=>i.qty+'× '+i.name).join(', ')+' — cobrar $'+x.collect+(x.free_delivery?' · envío gratis, el negocio te paga $'+x.business_pays_delivery:'')).join('  |  ');
     const first = orders[0];
     const ins = db.prepare(`INSERT INTO requests (kind, passenger_id, passenger_name, passenger_phone,
       origin_zone, origin_detail, origin_lat, origin_lng, dest_zone, dest_detail, dest_lat, dest_lng,
@@ -4597,11 +4625,12 @@ async function api(req, res, pathname) {
     // v1.10.27: envío VALIDADO en servidor desde coords (nunca el del
     // cliente); sin coords/pin cae al costo configurado del negocio.
     const quote = orderDeliveryQuote(b, body.delivery_lat, body.delivery_lng);
-    const deliveryFee = quote.fee;
+    const deliveryFee = quote.fee; // envío del chofer (por distancia)
+    const freeDel = bizFreeDeliveryActive(b); // v1.10.50 cliente $0, negocio paga al chofer
     const payMethod = body.payment_method === 'transferencia' ? 'transferencia' : 'efectivo';
     // v1.10.33: credito (racha/cita) descuenta SOLO el envio; paga diferencia.
     let orderCredit = null, orderDiscount = 0;
-    if (body.use_promo_credit === true || body.use_promo_credit === 1 || body.use_promo_credit === '1' || body.promo_credit_id != null) {
+    if (!freeDel && (body.use_promo_credit === true || body.use_promo_credit === 1 || body.use_promo_credit === '1' || body.promo_credit_id != null)) {
       if (!a) return send(res, 400, { ok: false, error: 'Inicia sesión para usar tu crédito.' });
       orderCredit = body.promo_credit_id != null
         ? db.prepare("SELECT * FROM promo_credits WHERE id=? AND account_id=? AND status='available'").get(body.promo_credit_id, a.id)
@@ -4614,18 +4643,18 @@ async function api(req, res, pathname) {
     const zoneTxt = String(body.delivery_zone || '').trim() || null;
     const addrTxt = String(body.delivery_address || body.detail || '').trim() || null;
     if (!addrTxt) return send(res, 400, { ok: false, error: 'Pon una referencia de tu casa para que el chofer te encuentre.' }); // v1.10.30 referencia obligatoria
-    const r = db.prepare(`INSERT INTO business_orders (business_id, account_id, passenger_name, passenger_phone, items_json, products_total, delivery_fee, total, status, detail, delivery_zone, delivery_address, payment_method, note, delivery_lat, delivery_lng, delivery_km, promo_credit_id, promo_discount)
-      VALUES (?,?,?,?,?,?,?,?, 'pendiente', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, a ? a.id : null, custName, custPhone, JSON.stringify(cleanItems), productsTotal, deliveryFee, productsTotal + deliveryFee - orderDiscount,
+    const r = db.prepare(`INSERT INTO business_orders (business_id, account_id, passenger_name, passenger_phone, items_json, products_total, delivery_fee, total, status, detail, delivery_zone, delivery_address, payment_method, note, delivery_lat, delivery_lng, delivery_km, promo_credit_id, promo_discount, free_delivery, business_pays_delivery)
+      VALUES (?,?,?,?,?,?,?,?, 'pendiente', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, a ? a.id : null, custName, custPhone, JSON.stringify(cleanItems), productsTotal, deliveryFee, productsTotal + (freeDel ? 0 : deliveryFee - orderDiscount),
       String(body.detail || body.delivery_address || '').trim() || null,
       zoneTxt, addrTxt, payMethod, String(body.note || '').trim() || null,
-      quote.lat, quote.lng, quote.km, orderCredit ? orderCredit.id : null, orderDiscount);
+      quote.lat, quote.lng, quote.km, orderCredit ? orderCredit.id : null, orderDiscount, freeDel ? 1 : 0, freeDel ? deliveryFee : 0);
     if (orderCredit) {
       const updC = db.prepare("UPDATE promo_credits SET status='reserved' WHERE id=? AND status='available'").run(orderCredit.id);
       if (!updC.changes) { db.prepare('DELETE FROM business_orders WHERE id=?').run(r.lastInsertRowid); return send(res, 400, { ok: false, error: 'Ese crédito ya no está disponible.' }); }
     }
     if (b.owner_account_id && (!a || a.id !== b.owner_account_id)) {
       notifyAccount(b.owner_account_id, b.id, 'pedido', '🛍️ Nuevo pedido en ' + b.name,
-        (custName || 'Un cliente') + ' pidió ' + cleanItems.map(i=>i.qty + '× ' + i.name).join(', ') + ' · Total $' + (productsTotal + deliveryFee - orderDiscount) + '. Revísalo en Pedidos.',
+        (custName || 'Un cliente') + ' pidió ' + cleanItems.map(i=>i.qty + '× ' + i.name).join(', ') + ' · Total $' + (productsTotal + (freeDel ? 0 : deliveryFee - orderDiscount)) + (freeDel ? ' · 🚚 Envío gratis: tú le pagas $' + deliveryFee + ' al chofer' : '') + '. Revísalo en Pedidos.',
         'pedido-' + r.lastInsertRowid, 'pedidos', r.lastInsertRowid);
     }
     return send(res, 200, { ok: true, order: db.prepare('SELECT * FROM business_orders WHERE id=?').get(r.lastInsertRowid) });
@@ -5842,6 +5871,7 @@ async function api(req, res, pathname) {
       const peD = negotiatedPriceError(offeredPrice, r);
       if (peD) return send(res, 400, { ok: false, error: peD });
     }
+    if (kind === 'contraoferta' && r.business_order_id) { const boF = db.prepare('SELECT free_delivery FROM business_orders WHERE id=?').get(r.business_order_id); if (boF && boF.free_delivery) return send(res, 400, { ok: false, error: 'Este pedido tiene envío gratis pagado por el negocio: acepta el envío ofrecido, no se contraoferta al cliente.' }); }
     const offer = insertOffer(kind === 'contraoferta' ? 'contraoferta' : 'acepta', offeredPrice);
     if (kind === 'contraoferta' && r.business_order_id) {
       const bo = db.prepare('SELECT * FROM business_orders WHERE id=?').get(r.business_order_id);
@@ -5890,9 +5920,9 @@ async function api(req, res, pathname) {
         if (bo) {
           let disc = bo.promo_discount || 0;
           if (bo.promo_credit_id) { const pc = db.prepare('SELECT amount FROM promo_credits WHERE id=?').get(bo.promo_credit_id); disc = promoDiscountFor(finalPrice, pc ? pc.amount : disc); }
-          const total = bo.products_total + finalPrice - disc;
-          db.prepare(`UPDATE business_orders SET delivery_fee=?, total=?, promo_discount=? WHERE id=?`).run(finalPrice, total, disc, bo.id);
-          db.prepare(`UPDATE requests SET promo_discount=?, client_pays=? WHERE id=?`).run(bo.promo_credit_id ? disc : r.promo_discount, bo.payment_method==='transferencia' ? Math.max(0, finalPrice - disc) : total, request_id);
+          const total = bo.free_delivery ? bo.products_total : bo.products_total + finalPrice - disc;
+          db.prepare(`UPDATE business_orders SET delivery_fee=?, total=?, promo_discount=?, business_pays_delivery=? WHERE id=?`).run(finalPrice, total, disc, bo.free_delivery ? finalPrice : 0, bo.id);
+          db.prepare(`UPDATE requests SET promo_discount=?, client_pays=? WHERE id=?`).run(bo.promo_credit_id ? disc : r.promo_discount, bo.free_delivery ? (bo.payment_method==='transferencia' ? 0 : total) : (bo.payment_method==='transferencia' ? Math.max(0, finalPrice - disc) : total), request_id);
         }
       }
       return send(res, 200, { ok: true, request: req2 });
